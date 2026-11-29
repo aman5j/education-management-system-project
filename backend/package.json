@@ -49,6 +49,7 @@
     "test:tenant-batch-controller": "node --test src/scripts/testTenantBatchController.js",
     "test:tenant-batch-routes": "node --test src/scripts/testTenantBatchRoutes.js",
     "test:tenant-batch-mount": "node --test src/scripts/testTenantBatchMount.js",
+    "test:tenant-batch-http": "node src/scripts/testTenantBatchHttp.js",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
