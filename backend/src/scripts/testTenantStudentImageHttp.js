@@ -5,6 +5,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import path from "node:path";
 import assert from "node:assert/strict";
+import jwt from "jsonwebtoken";
 
 dotenv.config();
 dns.setServers(["1.1.1.1", "8.8.8.8"]);
@@ -769,6 +770,41 @@ const run = async () => {
   });
 
   assertStatus(invalidToken, 401, "Invalid access token");
+
+    const expiredToken = jwt.sign(
+    {
+      sub: String(adminA._id),
+      instituteId: String(instituteA._id),
+      tenantKey: instituteA.collectionPrefix,
+      role: "admin",
+      type: "access",
+    },
+    process.env.TENANT_JWT_ACCESS_SECRET,
+    {
+      expiresIn: "-1s",
+      issuer: "ems-tenant",
+      audience: "ems-tenant-user",
+    }
+  );
+
+  const expiredTokenResponse = await requestHttp({
+    hostname: hostA,
+    path: `/api/tenant/students/${studentA._id}/profile-image`,
+    token: expiredToken,
+  });
+
+  assertStatus(
+    expiredTokenResponse,
+    401,
+    "Expired tenant access token"
+  );
+
+  assert.equal(
+    expiredTokenResponse.body?.code,
+    "TENANT_ACCESS_TOKEN_EXPIRED"
+  );
+
+  pass("Expired tenant access tokens are rejected");
 
   pass("Missing and invalid tenant tokens are rejected");
 
