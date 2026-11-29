@@ -53,7 +53,9 @@ const getStudent = async (req) => {
   return { student };
 };
 
+
 const cleanupImage = async (
+  service,
   context,
   imageType,
   fileName
@@ -62,7 +64,7 @@ const cleanupImage = async (
   if (!isManagedImage(fileName)) return;
 
   try {
-    await tenantStudentImageService.deleteImage(
+    await service.deleteImage(
       context,
       imageType,
       fileName
@@ -74,6 +76,7 @@ const cleanupImage = async (
     );
   }
 };
+
 
 const getImageUrl = (studentId, imageType) =>
   `/api/tenant/students/${studentId}/${imageType === "profileImage" ? "profile-image" : "signature"}`;
@@ -153,6 +156,7 @@ export const createTenantStudentImageController = ({
           result.student[field] = previousImage;
 
           await cleanupImage(
+            service,
             context,
             imageType,
             savedImage.fileName
@@ -164,6 +168,7 @@ export const createTenantStudentImageController = ({
 
         // Delete only an older image managed by this service.
         await cleanupImage(
+          service,
           context,
           imageType,
           previousImage
@@ -184,6 +189,7 @@ export const createTenantStudentImageController = ({
       } catch (error) {
         if (savedImage) {
           await cleanupImage(
+            service,
             req.tenantContext,
             imageType,
             savedImage.fileName
@@ -357,6 +363,7 @@ export const createTenantStudentImageController = ({
         await result.student.save();
 
         await cleanupImage(
+          service,
           context,
           imageType,
           previousImage
