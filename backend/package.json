@@ -53,6 +53,7 @@
     "test:tenant-student-controller": "node --test src/scripts/testTenantStudentController.js",
     "test:tenant-student-routes": "node --test src/scripts/testTenantStudentRoutes.js",
     "test:tenant-student-mount": "node --test src/scripts/testTenantStudentMount.js",
+    "test:tenant-student-http": "node src/scripts/testTenantStudentHttp.js",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
