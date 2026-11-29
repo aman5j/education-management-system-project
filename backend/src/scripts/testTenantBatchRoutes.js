@@ -16,13 +16,8 @@ const resolver = marker("resolveTenant");
 const attach = marker("attachTenantModels");
 const authenticate = marker("authenticateTenant");
 
-const permissions = [];
-
-const requirePermission = (permission) => {
-  const middleware = marker(`permission:${permission}`);
-  permissions.push(permission);
-  return middleware;
-};
+const requirePermission = (permission) =>
+  marker(`permission:${permission}`);
 
 const router = createTenantBatchRouter({
   resolveTenantMiddleware: resolver,
@@ -31,13 +26,46 @@ const router = createTenantBatchRouter({
   requirePermissionMiddleware: requirePermission,
 });
 
-const getRoute = (method, path) =>
+const getRoute = (path) =>
   router.stack.find(
     (layer) =>
       layer.route &&
-      layer.route.path === path &&
-      layer.route.methods[method]
+      layer.route.path === path
   )?.route;
+
+const getMethodHandlers = (path, method) => {
+  const route = getRoute(path);
+
+  if (!route) return [];
+
+  return route.stack.filter(
+    (layer) => layer.method === method
+  );
+};
+
+const assertPermissionBeforeController = (
+  path,
+  method,
+  permission
+) => {
+  const handlers = getMethodHandlers(path, method);
+
+  assert.equal(
+    handlers.length,
+    2,
+    `${method.toUpperCase()} ${path} should have permission and controller handlers`
+  );
+
+  assert.equal(
+    handlers[0].handle.marker,
+    `permission:${permission}`
+  );
+
+  assert.equal(
+    typeof handlers[1].handle,
+    "function"
+  );
+};
 
 test("registers trusted tenant middleware before authentication", () => {
   assert.equal(router.stack[0].handle, resolver);
@@ -45,69 +73,77 @@ test("registers trusted tenant middleware before authentication", () => {
   assert.equal(router.stack[2].handle, authenticate);
 });
 
-test("registers Batch list and create endpoints", () => {
-  const route = getRoute("get", "/");
-  assert.ok(route);
-  assert.ok(getRoute("post", "/"));
-
-  assert.equal(
-    route.stack[0].handle.marker,
-    "permission:batches.view"
+test("registers Batch list and create endpoints with correct permissions", () => {
+  assertPermissionBeforeController(
+    "/",
+    "get",
+    "batches.view"
   );
 
-  const postRoute = getRoute("post", "/");
-  assert.equal(
-    postRoute.stack[0].handle.marker,
-    "permission:batches.create"
+  assertPermissionBeforeController(
+    "/",
+    "post",
+    "batches.create"
   );
 });
 
-test("registers Batch detail, update and delete endpoints", () => {
-  assert.ok(getRoute("get", "/:id"));
-  assert.ok(getRoute("put", "/:id"));
-  assert.ok(getRoute("delete", "/:id"));
-
-  assert.equal(
-    getRoute("get", "/:id").stack[0].handle.marker,
-    "permission:batches.view"
+test("registers Batch detail, update and delete endpoints with correct permissions", () => {
+  assertPermissionBeforeController(
+    "/:id",
+    "get",
+    "batches.view"
   );
 
-  assert.equal(
-    getRoute("put", "/:id").stack[0].handle.marker,
-    "permission:batches.update"
+  assertPermissionBeforeController(
+    "/:id",
+    "put",
+    "batches.update"
   );
 
-  assert.equal(
-    getRoute("delete", "/:id").stack[0].handle.marker,
-    "permission:batches.delete"
+  assertPermissionBeforeController(
+    "/:id",
+    "delete",
+    "batches.delete"
   );
 });
 
-test("permission middleware is present before every controller", () => {
-  for (const layer of router.stack) {
-    if (!layer.route) continue;
+test("permission middleware is before every Batch controller", () => {
+  const checks = [
+    ["/", "get", "batches.view"],
+    ["/", "post", "batches.create"],
+    ["/:id", "get", "batches.view"],
+    ["/:id", "put", "batches.update"],
+    ["/:id", "delete", "batches.delete"],
+  ];
 
-    assert.ok(layer.route.stack.length >= 2);
-
-    assert.match(
-      layer.route.stack[0].handle.marker,
-      /^permission:batches\./
-    );
-
-    assert.equal(
-      typeof layer.route.stack[1].handle,
-      "function"
+  for (const [path, method, permission] of checks) {
+    assertPermissionBeforeController(
+      path,
+      method,
+      permission
     );
   }
 });
 
-test("does not register browser-controlled tenant selectors", () => {
+test("registers only the expected Batch paths and no tenant selectors", () => {
   const registeredPaths = router.stack
     .filter((layer) => layer.route)
-    .map((layer) => layer.route.path);
+    .map((layer) => layer.route.path)
+    .sort();
 
   assert.deepEqual(
-    registeredPaths.sort(),
-    ["/", "/", "/:id", "/:id", "/:id"].sort()
+    registeredPaths,
+    ["/", "/:id"]
+  );
+
+  assert.equal(
+    router.stack.some(
+      (layer) =>
+        layer.route &&
+        /instituteId|collectionPrefix|tenantId/.test(
+          String(layer.route.path)
+        )
+    ),
+    false
   );
 });

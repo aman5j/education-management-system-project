@@ -50,16 +50,20 @@ const createBatchDocument = (overrides = {}) => ({
   status: "Upcoming",
   saved: false,
   deleted: false,
+
   async save() {
     this.saved = true;
     return this;
   },
+
   async deleteOne() {
     this.deleted = true;
   },
+
   toObject() {
     return { ...this };
   },
+
   ...overrides,
 });
 
@@ -130,10 +134,29 @@ const createRequest = ({
     aggregate(pipeline) {
       calls.admissionAggregate.push(pipeline);
 
+      // Single-batch count used by getTenantBatch/update/delete.
       if (pipeline.some((stage) => stage.$count)) {
         return Promise.resolve(
           assignedStudentCount
             ? [{ total: assignedStudentCount }]
+            : []
+        );
+      }
+
+      // Grouped batch listing aggregation used by getTenantBatches.
+      if (
+        pipeline.some(
+          (stage) =>
+            stage.$group &&
+            stage.$group.assignedStudents
+        )
+      ) {
+        return Promise.resolve(
+          assignedStudentCount
+            ? [{
+                _id: new mongoose.Types.ObjectId(BATCH_ID),
+                assignedStudents: assignedStudentCount,
+              }]
             : []
         );
       }
@@ -170,10 +193,12 @@ const failNext = (error) => {
 
 test("lists tenant batches with pagination and accurate available seats", async () => {
   const batch = createBatchDocument();
+
   const req = createRequest({
     batches: [batch],
     assignedStudentCount: 7,
   });
+
   const res = createResponse();
 
   await getTenantBatches(req, res, failNext);
@@ -182,12 +207,15 @@ test("lists tenant batches with pagination and accurate available seats", async 
   assert.equal(res.body.success, true);
   assert.equal(res.body.data.batches.length, 1);
   assert.equal(res.body.data.batches[0].available_seats, 23);
+
   assert.deepEqual(res.body.data.pagination, {
     page: 1,
     limit: 10,
     total: 1,
     totalPages: 1,
   });
+
+  assert.equal(req.calls.admissionAggregate.length, 1);
 });
 
 test("applies course, status, search and pagination filters", async () => {
@@ -202,6 +230,7 @@ test("applies course, status, search and pagination filters", async () => {
       sortOrder: "asc",
     },
   });
+
   const res = createResponse();
 
   await getTenantBatches(req, res, failNext);
@@ -218,28 +247,45 @@ test("rejects invalid course filter and batch status", async () => {
   const invalidCourse = createRequest({
     query: { course_id: "bad-id" },
   });
+
   const courseResponse = createResponse();
 
-  await getTenantBatches(invalidCourse, courseResponse, failNext);
+  await getTenantBatches(
+    invalidCourse,
+    courseResponse,
+    failNext
+  );
 
   assert.equal(courseResponse.statusCode, 400);
-  assert.equal(courseResponse.body.errorCode, "INVALID_COURSE_ID");
+  assert.equal(
+    courseResponse.body.errorCode,
+    "INVALID_COURSE_ID"
+  );
 
   const invalidStatus = createRequest({
     query: { status: "Pending" },
   });
+
   const statusResponse = createResponse();
 
-  await getTenantBatches(invalidStatus, statusResponse, failNext);
+  await getTenantBatches(
+    invalidStatus,
+    statusResponse,
+    failNext
+  );
 
   assert.equal(statusResponse.statusCode, 400);
-  assert.equal(statusResponse.body.errorCode, "INVALID_BATCH_STATUS");
+  assert.equal(
+    statusResponse.body.errorCode,
+    "INVALID_BATCH_STATUS"
+  );
 });
 
 test("returns a tenant batch with available seats calculated from admissions", async () => {
   const req = createRequest({
     assignedStudentCount: 8,
   });
+
   const res = createResponse();
 
   await getTenantBatch(req, res, failNext);
@@ -252,13 +298,17 @@ test("rejects invalid batch ID and returns 404 for missing batch", async () => {
   const invalid = createRequest({
     params: { id: "invalid" },
   });
+
   const invalidResponse = createResponse();
 
   await getTenantBatch(invalid, invalidResponse, failNext);
 
   assert.equal(invalidResponse.statusCode, 400);
 
-  const missing = createRequest({ batch: null });
+  const missing = createRequest({
+    batch: null,
+  });
+
   const missingResponse = createResponse();
 
   await getTenantBatch(missing, missingResponse, failNext);
@@ -275,14 +325,21 @@ test("creates a batch after validating its tenant Course", async () => {
       status: "Upcoming",
     },
   });
+
   const res = createResponse();
 
   await createTenantBatch(req, res, failNext);
 
   assert.equal(res.statusCode, 201);
   assert.equal(req.calls.batchCreate.length, 1);
-  assert.equal(req.calls.batchCreate[0].batch_name, "Evening Batch");
-  assert.equal(req.calls.batchCreate[0].available_seats, 25);
+  assert.equal(
+    req.calls.batchCreate[0].batch_name,
+    "Evening Batch"
+  );
+  assert.equal(
+    req.calls.batchCreate[0].available_seats,
+    25
+  );
 });
 
 test("rejects invalid batch creation data and missing tenant Course", async () => {
@@ -293,6 +350,7 @@ test("rejects invalid batch creation data and missing tenant Course", async () =
       max_seats: 0,
     },
   });
+
   const invalidResponse = createResponse();
 
   await createTenantBatch(invalid, invalidResponse, failNext);
@@ -308,6 +366,7 @@ test("rejects invalid batch creation data and missing tenant Course", async () =
       max_seats: 20,
     },
   });
+
   const missingCourseResponse = createResponse();
 
   await createTenantBatch(
@@ -322,13 +381,16 @@ test("rejects invalid batch creation data and missing tenant Course", async () =
 
 test("rejects duplicate batch names within the same course", async () => {
   const req = createRequest({
-    duplicate: { _id: "6b098f3ecfef527d1a4a93c4" },
+    duplicate: {
+      _id: "6b098f3ecfef527d1a4a93c4",
+    },
     body: {
       course_id: COURSE_ID,
       batch_name: "Morning Batch",
       max_seats: 20,
     },
   });
+
   const res = createResponse();
 
   await createTenantBatch(req, res, failNext);
@@ -340,6 +402,7 @@ test("rejects duplicate batch names within the same course", async () => {
 
 test("updates a batch and recalculates available seats", async () => {
   const batch = createBatchDocument();
+
   const req = createRequest({
     batch,
     assignedStudentCount: 5,
@@ -351,6 +414,7 @@ test("updates a batch and recalculates available seats", async () => {
       status: "Ongoing",
     },
   });
+
   const res = createResponse();
 
   await updateTenantBatch(req, res, failNext);
@@ -365,6 +429,7 @@ test("updates a batch and recalculates available seats", async () => {
 
 test("prevents reducing maximum seats below assigned students", async () => {
   const batch = createBatchDocument();
+
   const req = createRequest({
     batch,
     assignedStudentCount: 12,
@@ -375,6 +440,7 @@ test("prevents reducing maximum seats below assigned students", async () => {
       max_seats: 10,
     },
   });
+
   const res = createResponse();
 
   await updateTenantBatch(req, res, failNext);
@@ -402,6 +468,7 @@ test("prevents moving a batch that has admissions to another course", async () =
       max_seats: 30,
     },
   });
+
   const res = createResponse();
 
   await updateTenantBatch(req, res, failNext);
@@ -413,11 +480,13 @@ test("prevents moving a batch that has admissions to another course", async () =
 
 test("prevents deleting a batch referenced by admissions", async () => {
   const batch = createBatchDocument();
+
   const req = createRequest({
     batch,
     admissionCount: 2,
     assignedStudentCount: 2,
   });
+
   const res = createResponse();
 
   await deleteTenantBatch(req, res, failNext);
@@ -429,11 +498,13 @@ test("prevents deleting a batch referenced by admissions", async () => {
 
 test("deletes a batch when no admissions reference it", async () => {
   const batch = createBatchDocument();
+
   const req = createRequest({
     batch,
     admissionCount: 0,
     assignedStudentCount: 0,
   });
+
   const res = createResponse();
 
   await deleteTenantBatch(req, res, failNext);
@@ -448,21 +519,33 @@ test("rejects invalid update and delete IDs", async () => {
   });
 
   const updateResponse = createResponse();
+
   await updateTenantBatch(req, updateResponse, failNext);
+
   assert.equal(updateResponse.statusCode, 400);
 
   const deleteResponse = createResponse();
+
   await deleteTenantBatch(req, deleteResponse, failNext);
+
   assert.equal(deleteResponse.statusCode, 400);
 });
 
 test("uses only tenant model accessor and does not import global models", async () => {
-  const source = await import("node:fs/promises");
-  const code = await source.readFile(
-    new URL("../controllers/tenantBatch.controller.js", import.meta.url),
+  const fs = await import("node:fs/promises");
+
+  const code = await fs.readFile(
+    new URL(
+      "../controllers/tenantBatch.controller.js",
+      import.meta.url
+    ),
     "utf8"
   );
 
   assert.match(code, /req\.getTenantModel/);
-  assert.doesNotMatch(code, /from\s+["']\.\.\/models\/(Batch|Course|Student|StudentAdmission)\.js["']/);
+
+  assert.doesNotMatch(
+    code,
+    /from\s+["']\.\.\/models\/(Batch|Course|Student|StudentAdmission)\.js["']/
+  );
 });
