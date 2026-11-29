@@ -299,6 +299,15 @@ export const createTenantStudentImageController = ({
           );
         }
 
+        if (error.message === "TENANT_MODEL_ACCESSOR_UNAVAILABLE") {
+          return sendError(
+            res,
+            503,
+            error.message,
+            "Institute data services are unavailable."
+          );
+        }
+
         return next(error);
       }
     };
@@ -383,6 +392,15 @@ export const createTenantStudentImageController = ({
             503,
             error.message,
             "Institute context is unavailable."
+          );
+        }
+
+        if (error.message === "TENANT_MODEL_ACCESSOR_UNAVAILABLE") {
+          return sendError(
+            res,
+            503,
+            error.message,
+            "Institute data services are unavailable."
           );
         }
 

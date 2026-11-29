@@ -381,6 +381,34 @@ test("rejects missing tenant model accessor", async () => {
   );
 });
 
+test("rejects missing tenant model accessor when deleting an image", async () => {
+  const fixture = createFixture({
+    profileImage: MANAGED_FILE,
+  });
+
+  fixture.req.getTenantModel = undefined;
+
+  const res = createResponse();
+
+  await fixture.controller.deleteProfileImage(
+    fixture.req,
+    res,
+    next
+  );
+
+  assert.equal(res.statusCode, 503);
+  assert.equal(
+    res.body.code,
+    "TENANT_MODEL_ACCESSOR_UNAVAILABLE"
+  );
+
+  // The database image reference must remain unchanged.
+  assert.equal(fixture.student.profileImage, MANAGED_FILE);
+
+  // No image file should be deleted.
+  assert.equal(fixture.calls.deleted.length, 0);
+});
+
 test("rejects missing tenant context", async () => {
   const fixture = createFixture();
   fixture.req.tenantContext = undefined;
