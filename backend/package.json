@@ -54,6 +54,10 @@
     "test:tenant-student-routes": "node --test src/scripts/testTenantStudentRoutes.js",
     "test:tenant-student-mount": "node --test src/scripts/testTenantStudentMount.js",
     "test:tenant-student-http": "node src/scripts/testTenantStudentHttp.js",
+    "test:tenant-student-image-service": "node --test src/scripts/testTenantStudentImageService.js",
+    "test:tenant-student-image-upload": "node --test src/scripts/testTenantStudentImageUpload.js",
+    "test:tenant-student-image-controller": "node --test src/scripts/testTenantStudentImageController.js",
+    "test:tenant-student-image-routes": "node --test src/scripts/testTenantStudentImageRoutes.js",
     "lint": "eslint .",
     "format": "prettier --write ."
   },

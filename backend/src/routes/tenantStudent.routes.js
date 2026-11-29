@@ -17,6 +17,17 @@ import {
   requireTenantPermission,
 } from "../middleware/tenantAuthorization.middleware.js";
 
+import tenantStudentImageUpload from "../middleware/tenantStudentImageUpload.middleware.js";
+
+import {
+  uploadTenantStudentProfileImage,
+  getTenantStudentProfileImage,
+  deleteTenantStudentProfileImage,
+  uploadTenantStudentSignature,
+  getTenantStudentSignature,
+  deleteTenantStudentSignature,
+} from "../controllers/tenantStudentImage.controller.js";
+
 import {
   getTenantAttendanceRoster,
   getTenantStudents,
@@ -32,6 +43,7 @@ export const createTenantStudentRouter = ({
   attachTenantModelsMiddleware = attachTenantModels,
   authenticateTenantMiddleware = authenticateTenant,
   requirePermissionMiddleware = requireTenantPermission,
+  imageUploadMiddleware = tenantStudentImageUpload,
 } = {}) => {
   const router = express.Router();
 
@@ -42,12 +54,66 @@ export const createTenantStudentRouter = ({
 
   router.use(authenticateTenantMiddleware);
 
-  // Keep this before /:id.
+  // ------------------------------------
+  // Tenant Student profile image
+  // ------------------------------------
+
+  router.get(
+    "/:id/profile-image",
+    requirePermissionMiddleware("students.view"),
+    getTenantStudentProfileImage
+  );
+
+  router.post(
+    "/:id/profile-image",
+    requirePermissionMiddleware("students.update"),
+    imageUploadMiddleware,
+    uploadTenantStudentProfileImage
+  );
+
+  router.delete(
+    "/:id/profile-image",
+    requirePermissionMiddleware("students.update"),
+    deleteTenantStudentProfileImage
+  );
+
+  // ------------------------------------
+  // Tenant Student signature
+  // ------------------------------------
+
+  router.get(
+    "/:id/signature",
+    requirePermissionMiddleware("students.view"),
+    getTenantStudentSignature
+  );
+
+  router.post(
+    "/:id/signature",
+    requirePermissionMiddleware("students.update"),
+    imageUploadMiddleware,
+    uploadTenantStudentSignature
+  );
+
+  router.delete(
+    "/:id/signature",
+    requirePermissionMiddleware("students.update"),
+    deleteTenantStudentSignature
+  );
+
+  // ------------------------------------
+  // Attendance roster
+  // Keep before /:id.
+  // ------------------------------------
+
   router.get(
     "/attendance-roster",
     requirePermissionMiddleware("attendance.view"),
     getTenantAttendanceRoster
   );
+
+  // ------------------------------------
+  // Student CRUD
+  // ------------------------------------
 
   router
     .route("/")
