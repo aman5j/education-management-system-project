@@ -154,6 +154,15 @@ const createRequest = ({
       calls.admissionDistinct.push({ field, filter });
       return admissions;
     },
+
+    exists: async (filter) => {
+      calls.dependencyChecks.push({
+        name: "StudentAdmission",
+        filter,
+      });
+
+      return Boolean(dependencies.StudentAdmission);
+    },
   };
 
   const Batch = {
@@ -571,7 +580,7 @@ test("deletes a student when no linked records exist", async () => {
 
   assert.equal(res.statusCode, 200);
   assert.equal(student.deleted, true);
-  assert.equal(req.calls.dependencyChecks.length, 12);
+  assert.equal(req.calls.dependencyChecks.length, 13);
 });
 
 test("attendance roster uses active tenant admissions", async () => {
