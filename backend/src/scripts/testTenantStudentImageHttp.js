@@ -616,15 +616,19 @@ const run = async () => {
     isActive: true,
   });
 
+
   const studentA = await createStudent(StudentA, {
     rollNo: `IMG-A-${tag}`,
+    firstName: "Image Tenant A",
     email: `img-a-${tag}@example.test`,
   });
 
   const studentB = await createStudent(StudentB, {
     rollNo: `IMG-B-${tag}`,
+    firstName: "Image Tenant B",
     email: `img-b-${tag}@example.test`,
   });
+
 
   const adminA = await createAccount(UserA, {
     name: "HTTP Image Admin",
