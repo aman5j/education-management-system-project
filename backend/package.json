@@ -50,6 +50,9 @@
     "test:tenant-batch-routes": "node --test src/scripts/testTenantBatchRoutes.js",
     "test:tenant-batch-mount": "node --test src/scripts/testTenantBatchMount.js",
     "test:tenant-batch-http": "node src/scripts/testTenantBatchHttp.js",
+    "test:tenant-student-controller": "node --test src/scripts/testTenantStudentController.js",
+    "test:tenant-student-routes": "node --test src/scripts/testTenantStudentRoutes.js",
+    "test:tenant-student-mount": "node --test src/scripts/testTenantStudentMount.js",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
