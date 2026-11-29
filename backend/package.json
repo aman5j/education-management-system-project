@@ -46,6 +46,9 @@
     "test:tenant-course-subject-isolation": "node src/scripts/testTenantCourseSubjectIsolation.js",
     "test:tenant-course-subject-mount": "node --test src/scripts/testTenantCourseSubjectMount.js",
     "test:tenant-course-subject-http": "node src/scripts/testTenantCourseSubjectHttp.js",
+    "test:tenant-batch-controller": "node --test src/scripts/testTenantBatchController.js",
+    "test:tenant-batch-routes": "node --test src/scripts/testTenantBatchRoutes.js",
+    "test:tenant-batch-mount": "node --test src/scripts/testTenantBatchMount.js",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
