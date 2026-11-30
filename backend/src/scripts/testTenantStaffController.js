@@ -161,12 +161,22 @@ const createRequest = ({
     },
   };
 
-  const Role = {
-    findOne(filter) {
-      calls.roleFindOne.push(filter);
-      return makeQuery(role);
-    },
-  };
+
+const Role = {
+  findOne(filter) {
+    calls.roleFindOne.push(filter);
+
+    const matches =
+      role &&
+      String(role._id) === String(filter._id) &&
+      role.roleType === filter.roleType &&
+      role.isSystem === filter.isSystem &&
+      role.isActive === filter.isActive;
+
+    return makeQuery(matches ? role : null);
+  },
+};
+
 
   const models = { User, Role };
 
