@@ -65,6 +65,7 @@
     "test:tenant-admission-http": "node src/scripts/testTenantAdmissionHttp.js",
     "test:tenant-staff-controller": "node --test src/scripts/testTenantStaffController.js",
     "test:tenant-staff-routes": "node --test src/scripts/testTenantStaffRoutes.js",
+    "test:tenant-staff-mount": "node --test src/scripts/testTenantStaffMount.js",
     "lint": "eslint .",
     "format": "prettier --write ."
   },

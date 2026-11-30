@@ -18,6 +18,7 @@ import tenantSubjectRoutes from "./routes/tenantSubject.routes.js";
 import tenantBatchRoutes from "./routes/tenantBatch.routes.js";
 import tenantStudentRoutes from "./routes/tenantStudent.routes.js";
 import tenantAdmissionRoutes from "./routes/tenantAdmission.routes.js";
+import tenantStaffRoutes from "./routes/tenantStaff.routes.js";
 
 
 import { resolveTenant } from "./middleware/tenantResolver.middleware.js";
@@ -368,6 +369,15 @@ app.use(
   tenantAdmissionRoutes
 );
 
+/*
+ * Tenant Staff Management
+ * Must be mounted before the generic /api/tenant
+ * Student Document router.
+ */
+app.use(
+  "/api/tenant/staff",
+  tenantStaffRoutes
+);
 
 /*
  * Phase 4D — Batch 3B-3C
