@@ -73,6 +73,7 @@
     "test:tenant-role-mount": "node --test src/scripts/testTenantRoleMount.js",
     "test:tenant-role-http": "node src/scripts/testTenantRoleHttp.js",
     "test:tenant-role-regression": "node src/scripts/testTenantRoleRegression.js",
+    "test:tenant-attendance-readiness": "node --test src/scripts/testTenantAttendanceReadiness.js",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
