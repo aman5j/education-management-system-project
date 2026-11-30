@@ -19,6 +19,8 @@ import tenantBatchRoutes from "./routes/tenantBatch.routes.js";
 import tenantStudentRoutes from "./routes/tenantStudent.routes.js";
 import tenantAdmissionRoutes from "./routes/tenantAdmission.routes.js";
 import tenantStaffRoutes from "./routes/tenantStaff.routes.js";
+import tenantRoleRoutes from "./routes/tenantRole.routes.js";
+
 
 
 import { resolveTenant } from "./middleware/tenantResolver.middleware.js";
@@ -378,6 +380,20 @@ app.use(
   "/api/tenant/staff",
   tenantStaffRoutes
 );
+
+
+/*
+ * Phase 4E — Batch 4E-2C
+ * Tenant Role Management APIs
+ *
+ * Must remain before the generic /api/tenant
+ * Student Document router.
+ */
+app.use(
+  "/api/tenant/roles",
+  tenantRoleRoutes
+);
+
 
 /*
  * Phase 4D — Batch 3B-3C
