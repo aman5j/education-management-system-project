@@ -59,6 +59,7 @@
     "test:tenant-student-image-controller": "node --test src/scripts/testTenantStudentImageController.js",
     "test:tenant-student-image-routes": "node --test src/scripts/testTenantStudentImageRoutes.js",
     "test:tenant-student-image-http": "node src/scripts/testTenantStudentImageHttp.js",
+    "test:tenant-admission-controller": "node --test src/scripts/testTenantAdmissionController.js",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
