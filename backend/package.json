@@ -67,6 +67,7 @@
     "test:tenant-staff-routes": "node --test src/scripts/testTenantStaffRoutes.js",
     "test:tenant-staff-mount": "node --test src/scripts/testTenantStaffMount.js",
     "test:tenant-staff-http": "node src/scripts/testTenantStaffHttp.js",
+    "test:tenant-role-readiness": "node --test src/scripts/testTenantRoleReadiness.js",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
