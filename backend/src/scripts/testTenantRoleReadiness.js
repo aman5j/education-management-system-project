@@ -161,12 +161,12 @@ test("Legacy Role routes remain Admin-only", () => {
 test("Legacy Role API remains mounted and Tenant Staff API remains separate", () => {
   assert.match(
     appSource,
-    /app\.use\("\/api\/roles",\s*roleRoutes\)/
+    /app\.use\(\s*"\/api\/roles"\s*,\s*roleRoutes\s*\)/
   );
 
   assert.match(
     appSource,
-    /app\.use\("\/api\/tenant\/staff",\s*tenantStaffRoutes\)/
+    /app\.use\(\s*"\/api\/tenant\/staff"\s*,\s*tenantStaffRoutes\s*\)/
   );
 
   assert.match(
