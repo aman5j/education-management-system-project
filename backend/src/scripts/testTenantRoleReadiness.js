@@ -171,7 +171,7 @@ test("Legacy Role API remains mounted and Tenant Staff API remains separate", ()
 
   assert.match(
     tenantStaffRoutes,
-    /requireTenantPermission\("users\.view"\)/
+    /requirePermissionMiddleware\("users\.view"\)/
   );
 });
 
