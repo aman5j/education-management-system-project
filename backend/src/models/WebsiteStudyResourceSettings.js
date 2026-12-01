@@ -42,7 +42,6 @@ const websiteStudyResourceSettingsSchema = new mongoose.Schema(
   { timestamps: true, versionKey: false }
 );
 
-export default 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -53,7 +52,8 @@ websiteStudyResourceSettingsSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+export default mongoose.model(
   "WebsiteStudyResourceSettings",
   websiteStudyResourceSettingsSchema
 );

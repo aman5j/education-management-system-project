@@ -54,7 +54,6 @@ batchSchema.index({
   batch_name: "text",
 });
 
-const Batch = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -65,7 +64,8 @@ batchSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const Batch = mongoose.model(
   "Batch",
   batchSchema
 );

@@ -250,7 +250,6 @@ studentSchema.index({
 // MODEL
 // ==========================================
 
-const Student = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -261,7 +260,8 @@ studentSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const Student = mongoose.model(
   "Student",
   studentSchema
 );

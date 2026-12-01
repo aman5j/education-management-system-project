@@ -106,7 +106,6 @@ roleSchema.pre("validate", function validateSystemRole(next) {
   next();
 });
 
-const Role = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -117,6 +116,7 @@ roleSchema.add({
     default: null,
   },
 });
-mongoose.model("Role", roleSchema);
+
+const Role = mongoose.model("Role", roleSchema);
 
 export default Role;

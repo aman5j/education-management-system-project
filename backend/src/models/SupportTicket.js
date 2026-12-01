@@ -106,7 +106,6 @@ supportTicketSchema.index({ student_id: 1, createdAt: -1 });
 supportTicketSchema.index({ status: 1, priority: 1, createdAt: -1 });
 supportTicketSchema.index({ category: 1, createdAt: -1 });
 
-const SupportTicket = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -117,7 +116,8 @@ supportTicketSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const SupportTicket = mongoose.model(
   "SupportTicket",
   supportTicketSchema
 );

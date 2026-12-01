@@ -75,7 +75,6 @@ practiceTestSchema.index({
   createdAt: -1,
 });
 
-const PracticeTest = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -86,7 +85,8 @@ practiceTestSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const PracticeTest = mongoose.model(
   "PracticeTest",
   practiceTestSchema
 );

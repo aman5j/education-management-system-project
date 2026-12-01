@@ -72,7 +72,6 @@ attendanceSchema.index({
   attendance_date: 1,
 });
 
-const Attendance = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -83,7 +82,8 @@ attendanceSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const Attendance = mongoose.model(
   "Attendance",
   attendanceSchema
 );

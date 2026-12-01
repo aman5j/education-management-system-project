@@ -90,7 +90,6 @@ const websitePartnerSettingsSchema = new mongoose.Schema(
   }
 );
 
-export default 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -101,7 +100,8 @@ websitePartnerSettingsSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+export default mongoose.model(
   "WebsitePartnerSettings",
   websitePartnerSettingsSchema
 );

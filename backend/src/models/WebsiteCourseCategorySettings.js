@@ -32,7 +32,6 @@ const websiteCourseCategorySettingsSchema = new mongoose.Schema(
   }
 );
 
-export default 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -43,7 +42,8 @@ websiteCourseCategorySettingsSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+export default mongoose.model(
   "WebsiteCourseCategorySettings",
   websiteCourseCategorySettingsSchema
 );

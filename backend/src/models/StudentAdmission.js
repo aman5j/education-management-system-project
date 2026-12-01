@@ -163,7 +163,6 @@ studentAdmissionSchema.index({
   batch_id: 1,
 });
 
-const StudentAdmission = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -174,7 +173,8 @@ studentAdmissionSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const StudentAdmission = mongoose.model(
   "StudentAdmission",
   studentAdmissionSchema
 );

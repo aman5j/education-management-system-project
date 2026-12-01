@@ -100,7 +100,6 @@ noteSchema.index({
   createdAt: -1,
 });
 
-const Note = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -111,6 +110,7 @@ noteSchema.add({
     default: null,
   },
 });
-mongoose.model("Note", noteSchema);
+
+const Note = mongoose.model("Note", noteSchema);
 
 export default Note;

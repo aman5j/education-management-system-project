@@ -41,7 +41,6 @@ const websiteContactSettingsSchema = new mongoose.Schema(
   }
 );
 
-export default 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -52,7 +51,8 @@ websiteContactSettingsSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+export default mongoose.model(
   "WebsiteContactSettings",
   websiteContactSettingsSchema
 );

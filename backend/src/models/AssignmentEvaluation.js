@@ -95,7 +95,6 @@ assignmentEvaluationSchema.index({
   status: 1,
 });
 
-const AssignmentEvaluation = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -106,7 +105,8 @@ assignmentEvaluationSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const AssignmentEvaluation = mongoose.model(
   "AssignmentEvaluation",
   assignmentEvaluationSchema
 );

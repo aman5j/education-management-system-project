@@ -65,7 +65,6 @@ examAccessRequestSchema.index(
 
 examAccessRequestSchema.index({ status: 1, requestedAt: -1 });
 
-const ExamAccessRequest = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -76,7 +75,8 @@ examAccessRequestSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const ExamAccessRequest = mongoose.model(
   "ExamAccessRequest",
   examAccessRequestSchema
 );

@@ -33,7 +33,6 @@ const websiteBannerImageSchema = new mongoose.Schema(
   }
 );
 
-export default 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -44,7 +43,8 @@ websiteBannerImageSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+export default mongoose.model(
   "WebsiteBannerImage",
   websiteBannerImageSchema
 );

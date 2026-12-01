@@ -89,7 +89,6 @@ const expenseSchema = new mongoose.Schema(
 expenseSchema.index({ expenseDate: -1, category: 1 });
 expenseSchema.index({ createdAt: -1 });
 
-const Expense = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -100,7 +99,8 @@ expenseSchema.add({
     default: null,
   },
 });
-mongoose.model("Expense", expenseSchema);
+
+const Expense = mongoose.model("Expense", expenseSchema);
 
 export { expenseCategories };
 export default Expense;

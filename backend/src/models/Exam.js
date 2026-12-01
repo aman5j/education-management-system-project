@@ -111,7 +111,6 @@ const examSchema = new mongoose.Schema(
 
 examSchema.index({ course_id: 1, createdAt: -1 });
 
-const Exam = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -122,6 +121,7 @@ examSchema.add({
     default: null,
   },
 });
-mongoose.model("Exam", examSchema);
+
+const Exam = mongoose.model("Exam", examSchema);
 
 export default Exam;

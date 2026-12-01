@@ -163,7 +163,6 @@ assignmentSchema.index({
   createdAt: -1,
 });
 
-const Assignment = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -174,6 +173,7 @@ assignmentSchema.add({
     default: null,
   },
 });
-mongoose.model("Assignment", assignmentSchema);
+
+const Assignment = mongoose.model("Assignment", assignmentSchema);
 
 export default Assignment;

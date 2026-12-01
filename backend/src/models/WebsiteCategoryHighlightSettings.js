@@ -68,7 +68,6 @@ const websiteCategoryHighlightSettingsSchema = new mongoose.Schema(
   }
 );
 
-export default 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -79,7 +78,8 @@ websiteCategoryHighlightSettingsSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+export default mongoose.model(
   "WebsiteCategoryHighlightSettings",
   websiteCategoryHighlightSettingsSchema
 );

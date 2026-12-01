@@ -58,7 +58,6 @@ categorySchema.index(
   }
 );
 
-const Category = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -69,7 +68,8 @@ categorySchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const Category = mongoose.model(
   "Category",
   categorySchema
 );

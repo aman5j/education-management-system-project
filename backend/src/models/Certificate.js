@@ -281,7 +281,6 @@ certificateSchema.index({
   certificateNo: "text",
 });
 
-const Certificate = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -292,7 +291,8 @@ certificateSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const Certificate = mongoose.model(
   "Certificate",
   certificateSchema
 );

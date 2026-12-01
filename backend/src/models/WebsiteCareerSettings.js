@@ -126,7 +126,6 @@ const websiteCareerSettingsSchema = new mongoose.Schema(
   }
 );
 
-export default 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -137,7 +136,8 @@ websiteCareerSettingsSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+export default mongoose.model(
   "WebsiteCareerSettings",
   websiteCareerSettingsSchema
 );

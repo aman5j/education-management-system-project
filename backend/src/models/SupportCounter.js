@@ -18,7 +18,6 @@ const supportCounterSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-const SupportCounter = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -29,7 +28,8 @@ supportCounterSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const SupportCounter = mongoose.model(
   "SupportCounter",
   supportCounterSchema
 );

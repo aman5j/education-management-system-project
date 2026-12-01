@@ -40,7 +40,6 @@ const supportMessageSchema = new mongoose.Schema(
 
 supportMessageSchema.index({ ticket_id: 1, createdAt: 1 });
 
-const SupportMessage = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -51,7 +50,8 @@ supportMessageSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const SupportMessage = mongoose.model(
   "SupportMessage",
   supportMessageSchema
 );

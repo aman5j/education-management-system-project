@@ -34,7 +34,6 @@ const instituteLogoSchema = new mongoose.Schema(
   }
 );
 
-export default 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -45,4 +44,5 @@ instituteLogoSchema.add({
     default: null,
   },
 });
-mongoose.model("InstituteLogo", instituteLogoSchema);
+
+export default mongoose.model("InstituteLogo", instituteLogoSchema);

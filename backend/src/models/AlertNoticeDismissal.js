@@ -30,7 +30,6 @@ alertNoticeDismissalSchema.index(
   { unique: true }
 );
 
-export default 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -41,7 +40,8 @@ alertNoticeDismissalSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+export default mongoose.model(
   "AlertNoticeDismissal",
   alertNoticeDismissalSchema
 );

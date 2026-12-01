@@ -173,7 +173,6 @@ courseSchema.index({
   displayOrder: 1,
 });
 
-const Course = 
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
@@ -184,7 +183,8 @@ courseSchema.add({
     default: null,
   },
 });
-mongoose.model(
+
+const Course = mongoose.model(
   "Course",
   courseSchema
 );
