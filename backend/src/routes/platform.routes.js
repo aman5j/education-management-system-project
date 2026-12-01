@@ -13,22 +13,70 @@ import {
 } from "../controllers/platformDashboard.controller.js";
 
 import {
+  listPlatformInstitutes,
+  getPlatformInstitute,
+  createPlatformInstitute,
+  updatePlatformInstitute,
+  updatePlatformInstituteStatus,
+} from "../controllers/platformInstitute.controller.js";
+
+import {
   authenticatePlatform,
 } from "../middleware/platformAuth.middleware.js";
 
 const router = express.Router();
 
-// Platform authentication
+// --------------------------------------------------
+// PLATFORM AUTHENTICATION
+// --------------------------------------------------
+
 router.post("/auth/login", platformLogin);
 router.post("/auth/refresh", platformRefresh);
 router.post("/auth/logout", platformLogout);
 router.get("/auth/me", authenticatePlatform, platformMe);
 
-// Protected platform dashboard
+// --------------------------------------------------
+// PROTECTED PLATFORM DASHBOARD
+// --------------------------------------------------
+
 router.get(
   "/dashboard",
   authenticatePlatform,
   getPlatformDashboard
+);
+
+// --------------------------------------------------
+// PROTECTED INSTITUTE MANAGEMENT
+// --------------------------------------------------
+
+router.get(
+  "/institutes",
+  authenticatePlatform,
+  listPlatformInstitutes
+);
+
+router.get(
+  "/institutes/:id",
+  authenticatePlatform,
+  getPlatformInstitute
+);
+
+router.post(
+  "/institutes",
+  authenticatePlatform,
+  createPlatformInstitute
+);
+
+router.put(
+  "/institutes/:id",
+  authenticatePlatform,
+  updatePlatformInstitute
+);
+
+router.patch(
+  "/institutes/:id/status",
+  authenticatePlatform,
+  updatePlatformInstituteStatus
 );
 
 export default router;
