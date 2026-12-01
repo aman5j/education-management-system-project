@@ -43,7 +43,8 @@ const modelsDirectory = path.resolve(
 );
 
 const TARGET_INSTITUTE_ID = "6b043c48e57a8a80613964cf";
-const EXPECTED_TOTAL = 1516;
+// Use the live database count.
+// The number of records can change during normal development.
 
 const MODEL_NAMES = [
   "AlertNotice",
@@ -275,10 +276,12 @@ const inspectAll = async (models) => {
 };
 
 const validateCurrentData = ({ summary }) => {
-  if (summary.total !== EXPECTED_TOTAL) {
-    stop(
-      `Expected ${EXPECTED_TOTAL} documents; found ${summary.total}.`
-    );
+  if (summary.total === 0) {
+    stop("No institute-owned documents were found.");
+  }
+
+  if (summary.missing + summary.assigned !== summary.total) {
+    stop("Some documents have unexpected ownership values.");
   }
 
   if (summary.conflicting > 0) {
@@ -323,17 +326,19 @@ const applyMigration = async (models) => {
 
   const after = await inspectAll(models);
 
-  if (
-    after.summary.missing !== 0 ||
-    after.summary.conflicting !== 0 ||
-    after.summary.assigned !== EXPECTED_TOTAL
-  ) {
+if (
+  after.summary.missing !== 0 ||
+  after.summary.conflicting !== 0 ||
+  after.summary.assigned !== before.summary.total
+) {
     stop(
       "Migration completed with unexpected ownership counts. Run --verify and inspect the output."
     );
   }
 
-  print("SUCCESS — ALL 1,516 RECORDS ASSIGNED.");
+  print(
+  `SUCCESS — ALL ${after.summary.assigned} RECORDS ASSIGNED.`
+);
 };
 
 const verifyMigration = async (models) => {
@@ -342,15 +347,17 @@ const verifyMigration = async (models) => {
   const result = await inspectAll(models);
 
   if (
-    result.summary.total !== EXPECTED_TOTAL ||
+    result.summary.total === 0 ||
     result.summary.missing !== 0 ||
     result.summary.conflicting !== 0 ||
-    result.summary.assigned !== EXPECTED_TOTAL
+    result.summary.assigned !== result.summary.total
   ) {
     stop("Ownership verification failed.");
   }
 
-  print("PASS — ALL RECORDS BELONG TO IT LEARNING INSTITUTE.");
+  print(
+    `PASS — ALL ${result.summary.total} RECORDS BELONG TO IT LEARNING INSTITUTE.`
+  );
 };
 
 const rollbackMigration = async (models) => {
@@ -358,10 +365,11 @@ const rollbackMigration = async (models) => {
 
   const before = await inspectAll(models);
 
-  if (
-    before.summary.total !== EXPECTED_TOTAL ||
-    before.summary.conflicting !== 0
-  ) {
+if (
+  before.summary.total === 0 ||
+  before.summary.conflicting !== 0 ||
+  before.summary.missing + before.summary.assigned !== before.summary.total
+) {
     stop(
       "Unexpected records or ownership values found. Rollback stopped."
     );
