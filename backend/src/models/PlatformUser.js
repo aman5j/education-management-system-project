@@ -83,16 +83,11 @@ platformUserSchema.methods.toSafeObject = function () {
   };
 };
 
-// Internal Mongoose model name remains PlatformUser.
-// Actual MongoDB collection name is explicitly superadmins.
+// Always bind this model to the central platform connection.
 const getPlatformUserModel = (connection) => {
   return (
     connection.models.PlatformUser ||
-    connection.model(
-      "PlatformUser",
-      platformUserSchema,
-      "superadmins"
-    )
+    connection.model("PlatformUser", platformUserSchema)
   );
 };
 

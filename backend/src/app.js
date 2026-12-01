@@ -8,24 +8,6 @@ import path from "path";
 import { fileURLToPath } from "url"; // Needed for ES modules path resolution
 import platformRoutes from "./routes/platform.routes.js";
 
-// superadmin part urls 
-import tenantAuthRoutes from "./routes/tenantAuth.routes.js";
-import tenantStudentDocumentRoutes from "./routes/tenantStudentDocument.routes.js";
-import tenantInstituteSettingsRoutes from "./routes/tenantInstituteSettings.routes.js";
-import tenantCategoryRoutes from "./routes/tenantCategory.routes.js";
-import tenantCourseRoutes from "./routes/tenantCourse.routes.js";
-import tenantSubjectRoutes from "./routes/tenantSubject.routes.js";
-import tenantBatchRoutes from "./routes/tenantBatch.routes.js";
-import tenantStudentRoutes from "./routes/tenantStudent.routes.js";
-import tenantAdmissionRoutes from "./routes/tenantAdmission.routes.js";
-import tenantStaffRoutes from "./routes/tenantStaff.routes.js";
-import tenantRoleRoutes from "./routes/tenantRole.routes.js";
-
-
-
-import { resolveTenant } from "./middleware/tenantResolver.middleware.js";
-import { attachTenantModels } from "./middleware/tenantModelContext.middleware.js";
-
 
 import authRoutes from "./routes/auth.routes.js";
 
@@ -108,8 +90,6 @@ import courseEnquiryRoutes from "./routes/courseEnquiry.routes.js";
 import websiteFooterRoutes from "./routes/websiteFooter.routes.js";
 
 
-
-
 // import receiptUploadRoutes from
 //   "./routes/receiptUpload.routes.js";
 
@@ -127,39 +107,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-
-
-const trustProxySetting = process.env.TRUST_PROXY?.trim();
-
-if (trustProxySetting) {
-  let trustProxyValue;
-
-  if (trustProxySetting === "true") {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error(
-        "TRUST_PROXY=true is not allowed in production. " +
-        "Configure a specific trusted proxy hop count or IP range."
-      );
-    }
-
-    trustProxyValue = true;
-  } else if (trustProxySetting === "false") {
-    trustProxyValue = false;
-  } else if (/^\d+$/.test(trustProxySetting)) {
-    trustProxyValue = Number(trustProxySetting);
-
-    if (trustProxyValue > 10) {
-      throw new Error(
-        "TRUST_PROXY hop count cannot exceed 10."
-      );
-    }
-  } else {
-    trustProxyValue = trustProxySetting;
-  }
-
-  app.set("trust proxy", trustProxyValue);
-}
-
 
 // app.use(
 //   "/uploads",
@@ -295,135 +242,6 @@ app.get("/api/health", (req, res) => {
     environment: process.env.NODE_ENV,
   });
 });
-
-/*
- * Phase 4B — Tenant Authentication
- *
- * 1. Resolve institute from trusted hostname.
- * 2. Register only that institute's model set.
- * 3. Handle tenant authentication routes.
- */
-app.use(
-  "/api/tenant/auth",
-  resolveTenant,
-  attachTenantModels,
-  tenantAuthRoutes
-);
-
-
-/*
- * Phase 4E — Batch 2F-1
- * Tenant Course Management APIs
- *
- * Must be mounted before the generic /api/tenant
- * Student Document router to avoid duplicate
- * tenant resolution and authentication.
- */
-app.use(
-  "/api/tenant/courses",
-  tenantCourseRoutes
-);
-
-/*
- * Phase 4E — Batch 2F-1
- * Tenant Subject Management APIs
- */
-app.use(
-  "/api/tenant/subjects",
-  tenantSubjectRoutes
-);
-
-
-/*
- * Phase 4E — Batch 3
- * Tenant Batch Management APIs
- *
- * Keep this specific tenant router before the generic
- * /api/tenant Student Document router.
- */
-app.use(
-  "/api/tenant/batches",
-  tenantBatchRoutes
-);
-
-/*
- * Phase 4E — Batch 4B
- * Tenant Student Management APIs
- *
- * Keep this specific router before the generic
- * /api/tenant Student Document router.
- */
-app.use(
-  "/api/tenant/students",
-  tenantStudentRoutes
-);
-
-
-/*
- * Phase 4E — Batch 4D
- * Tenant Admission Management APIs
- *
- * Keep this specific router before the generic
- * /api/tenant Student Document router.
- */
-app.use(
-  "/api/tenant/admissions",
-  tenantAdmissionRoutes
-);
-
-/*
- * Tenant Staff Management
- * Must be mounted before the generic /api/tenant
- * Student Document router.
- */
-app.use(
-  "/api/tenant/staff",
-  tenantStaffRoutes
-);
-
-
-/*
- * Phase 4E — Batch 4E-2C
- * Tenant Role Management APIs
- *
- * Must remain before the generic /api/tenant
- * Student Document router.
- */
-app.use(
-  "/api/tenant/roles",
-  tenantRoleRoutes
-);
-
-
-/*
- * Phase 4D — Batch 3B-3C
- * Tenant Student Document APIs
- *
- * Tenant resolver, model accessor and authentication
- * are applied inside tenantStudentDocument.routes.js.
- */
-app.use(
-  "/api/tenant",
-  tenantStudentDocumentRoutes
-);
-
-/*
- * Phase 4E — Batch 1A
- * Tenant Institute Settings APIs
- */
-app.use(
-  "/api/tenant/institute-settings",
-  tenantInstituteSettingsRoutes
-);
-
-/*
- * Phase 4E — Batch 1B
- * Tenant Category Management APIs
- */
-app.use(
-  "/api/tenant/categories",
-  tenantCategoryRoutes
-);
 
 app.use("/api/auth", authRoutes);
 // !!!!! INSERTION START: CENTRAL PLATFORM ROUTES !!!!!

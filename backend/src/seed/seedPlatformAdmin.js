@@ -1,9 +1,5 @@
 
 import dotenv from "dotenv";
-import dns from "dns";
-
-dns.setServers(["1.1.1.1", "8.8.8.8"]);
-
 
 dotenv.config();
 
@@ -14,8 +10,11 @@ import connectPlatformDB, {
 import getPlatformUserModel from "../models/PlatformUser.js";
 
 const seedPlatformAdmin = async () => {
-  const email = process.env.PLATFORM_ADMIN_EMAIL
-    ?.trim()
+  const email = (
+    process.env.PLATFORM_ADMIN_EMAIL ||
+    "amanprajapati190@gmail.com"
+  )
+    .trim()
     .toLowerCase();
 
   const name =
@@ -24,36 +23,31 @@ const seedPlatformAdmin = async () => {
 
   const password = process.env.PLATFORM_ADMIN_PASSWORD;
 
-  if (!email) {
+  if (!password) {
     throw new Error(
-      "Set PLATFORM_ADMIN_EMAIL in backend/.env."
+      "Set PLATFORM_ADMIN_PASSWORD in your backend .env file before running this script."
     );
   }
 
-  if (!password || password.length < 12) {
+  if (password.length < 12) {
     throw new Error(
-      "Set a private PLATFORM_ADMIN_PASSWORD with at least 12 characters."
+      "Platform Super Admin password must contain at least 12 characters."
     );
   }
 
-  // Connect directly to the shared Atlas database.
   await connectPlatformDB();
 
   const connection = getPlatformConnection();
+  const PlatformUser = getPlatformUserModel(connection);
 
-  const PlatformUser =
-    getPlatformUserModel(connection);
-
-  const existingUser = await PlatformUser.findOne({
-    email,
-  });
+  const existingUser = await PlatformUser.findOne({ email });
 
   if (existingUser) {
     console.log(
       `Platform Super Admin already exists: ${email}`
     );
     console.log(
-      "Existing account was not overwritten."
+      "No changes were made to the existing account."
     );
     return;
   }
@@ -74,7 +68,6 @@ const seedPlatformAdmin = async () => {
   console.log(`Role: ${user.role}`);
   console.log(`Status: ${user.status}`);
   console.log("Password: securely hashed in MongoDB");
-  console.log("Database: ems_platform");
   console.log("======================================");
 };
 

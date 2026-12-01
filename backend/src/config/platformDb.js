@@ -1,53 +1,58 @@
 
 import mongoose from "mongoose";
 
-const EXPECTED_DATABASE = "education_management_system";
+let platformConnection;
+let connectionPromise;
 
 const connectPlatformDB = async () => {
-  const mongoUri = process.env.MONGO_URI;
+  const mongoUri = process.env.PLATFORM_MONGO_URI;
 
   if (!mongoUri) {
-    throw new Error("MONGO_URI is required.");
-  }
-
-  // Reuse the main EMS MongoDB connection.
-  // Connect here as well so standalone seed scripts work.
-  if (mongoose.connection.readyState !== 1) {
-    await mongoose.connect(mongoUri, {
-      serverSelectionTimeoutMS: 15000,
-    });
-  }
-
-  const connection = mongoose.connection;
-
-  if (connection.name !== EXPECTED_DATABASE) {
     throw new Error(
-      `EMS central database must be ${EXPECTED_DATABASE}. ` +
-      `Connected to ${connection.name || "unknown"}.`
+      "PLATFORM_MONGO_URI is required for the central platform database."
     );
   }
 
-  console.log(
-    `Platform and EMS connected to the same database: ${connection.name}`
-  );
+  if (
+    platformConnection &&
+    platformConnection.readyState === 1
+  ) {
+    return platformConnection;
+  }
 
-  return connection;
+  if (connectionPromise) {
+    return connectionPromise;
+  }
+
+  platformConnection = mongoose.createConnection(mongoUri, {
+    serverSelectionTimeoutMS: 10000,
+  });
+
+  connectionPromise = platformConnection.asPromise()
+    .then((connection) => {
+      console.log(
+        `Platform MongoDB connected: ${connection.name}`
+      );
+
+      return connection;
+    })
+    .catch((error) => {
+      platformConnection = null;
+      connectionPromise = null;
+      throw error;
+    });
+
+  return connectionPromise;
 };
 
 export const getPlatformConnection = () => {
-  const connection = mongoose.connection;
-
-  if (
-    connection.readyState !== 1 ||
-    connection.name !== EXPECTED_DATABASE
-  ) {
+  if (!platformConnection || platformConnection.readyState !== 1) {
     throw new Error(
-      "The central education_management_system database is not connected."
+      "Platform database is not connected."
     );
   }
 
-  return connection;
+  return platformConnection;
 };
 
 export default connectPlatformDB;
-
