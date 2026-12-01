@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FiArrowLeft,
@@ -193,30 +193,30 @@ const initialFooterSettings = {
 
 /* Sections are grouped so the sidebar is easier to scan. */
 const editorSections = [
-  { id: "header", label: "Header", phase: 2, icon: FiLayout, group: "Top of page" },
-  { id: "menu", label: "Menu", phase: 3, icon: FiMenu, group: "Top of page" },
-  { id: "banner", label: "Banner", phase: 4, icon: FiImage, group: "Top of page" },
+  { id: "header", label: "Header", phase: 2, icon: FiLayout, group: "Top of page", desc: "Logo, contact details and top bar" },
+  { id: "menu", label: "Menu", phase: 3, icon: FiMenu, group: "Top of page", desc: "Navigation links and dropdown items" },
+  { id: "banner", label: "Banner", phase: 4, icon: FiImage, group: "Top of page", desc: "Homepage slider images" },
 
-  { id: "categories", label: "Category Highlights", phase: 5, icon: FiGrid, group: "Courses" },
-  { id: "coursescategory", label: "Course Categories", phase: 6, icon: FiImage, group: "Courses" },
-  { id: "courses", label: "Trending Courses", phase: 7, icon: FiBookOpen, group: "Courses" },
-  { id: "resources", label: "Study Resources", phase: 8, icon: FiLayers, group: "Courses" },
+  { id: "categories", label: "Category Highlights", phase: 5, icon: FiGrid, group: "Courses", desc: "Highlight cards shown under the banner" },
+  { id: "coursescategory", label: "Course Categories", phase: 6, icon: FiImage, group: "Courses", desc: "Choose which course categories appear" },
+  { id: "courses", label: "Trending Courses", phase: 7, icon: FiBookOpen, group: "Courses", desc: "Pick the courses shown as trending" },
+  { id: "resources", label: "Study Resources", phase: 8, icon: FiLayers, group: "Courses", desc: "Study material cards with buttons" },
 
-  { id: "certificate", label: "Certificate Section", phase: 9, icon: FiAward, group: "Trust & Proof" },
-  { id: "partners", label: "Partners", phase: 10, icon: FiBriefcase, group: "Trust & Proof" },
-  { id: "placements", label: "Placement Stories", phase: 11, icon: FiUsers, group: "Trust & Proof" },
-  { id: "testimonials", label: "Testimonials", phase: 15, icon: FiMessageSquare, group: "Trust & Proof" },
+  { id: "certificate", label: "Certificate Section", phase: 9, icon: FiAward, group: "Trust & Proof", desc: "Certificate image, text and button" },
+  { id: "partners", label: "Partners", phase: 10, icon: FiBriefcase, group: "Trust & Proof", desc: "Partner logos and slider options" },
+  { id: "placements", label: "Placement Stories", phase: 11, icon: FiUsers, group: "Trust & Proof", desc: "Student success stories" },
+  { id: "testimonials", label: "Testimonials", phase: 15, icon: FiMessageSquare, group: "Trust & Proof", desc: "What your students say about you" },
 
-  { id: "team", label: "Our Team", phase: 12, icon: FiUsers, group: "Community" },
-  { id: "videos", label: "Free Videos", phase: 13, icon: FiVideo, group: "Community" },
-  { id: "careers", label: "Careers", phase: 14, icon: FiBriefcase, group: "Community" },
+  { id: "team", label: "Our Team", phase: 12, icon: FiUsers, group: "Community", desc: "Team members and their designations" },
+  { id: "videos", label: "Free Videos", phase: 13, icon: FiVideo, group: "Community", desc: "Free YouTube videos for visitors" },
+  { id: "careers", label: "Careers", phase: 14, icon: FiBriefcase, group: "Community", desc: "Open job positions" },
 
-  { id: "contact", label: "Contact Us", phase: 16, icon: FiPhone, group: "Bottom of page" },
-  { id: "footer", label: "Footer", phase: 17, icon: FiLayers, group: "Bottom of page" },
+  { id: "contact", label: "Contact Us", phase: 16, icon: FiPhone, group: "Bottom of page", desc: "Contact form heading and short text" },
+  { id: "footer", label: "Footer", phase: 17, icon: FiLayers, group: "Bottom of page", desc: "Footer text, links and social icons" },
 
-  { id: "pages", label: "Pages Management", phase: 18, icon: FiGlobe, group: "Advanced" },
-  { id: "media", label: "Media Library", phase: 19, icon: FiImage, group: "Advanced" },
-  { id: "seo", label: "SEO Settings", phase: 20, icon: FiSettings, group: "Advanced" },
+  { id: "pages", label: "Pages Management", phase: 18, icon: FiGlobe, group: "Advanced", desc: "Create and manage website pages" },
+  { id: "media", label: "Media Library", phase: 19, icon: FiImage, group: "Advanced", desc: "All uploaded images in one place" },
+  { id: "seo", label: "SEO Settings", phase: 20, icon: FiSettings, group: "Advanced", desc: "Page titles and search engine settings" },
 ];
 
 const sameData = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -243,6 +243,7 @@ const WebsiteEditor = () => {
 
   const [activeSection, setActiveSection] = useState("header");
   const [panelOpen, setPanelOpen] = useState(false);
+  const stageRef = useRef(null);
   const [previewDevice, setPreviewDevice] = useState("desktop");
   const [sectionQuery, setSectionQuery] = useState("");
 
@@ -840,9 +841,206 @@ const WebsiteEditor = () => {
   /* Sidebar / header helpers                                          */
   /* ---------------------------------------------------------------- */
 
+  /* Texts and images that identify a section inside the preview. */
+  const getSectionHints = (sectionId) => {
+    const texts = [];
+    const images = [];
+    const ignoredWords = ["active", "inactive", "published", "draft"];
+
+    const collect = (object) => {
+      if (!object) return;
+
+      Object.values(object).forEach((value) => {
+        if (typeof value !== "string") return;
+
+        const trimmed = value.trim();
+        if (!trimmed) return;
+
+        if (/\.(png|jpe?g|webp|svg|gif)(\?|$)/i.test(trimmed)) {
+          images.push(trimmed);
+          return;
+        }
+
+        if (
+          trimmed.length >= 3 &&
+          trimmed.length <= 80 &&
+          !/^(https?:|\/)/i.test(trimmed) &&
+          !/^[a-f0-9]{24}$/i.test(trimmed) &&
+          !ignoredWords.includes(trimmed.toLowerCase())
+        ) {
+          texts.push(trimmed);
+        }
+      });
+    };
+
+    switch (sectionId) {
+      case "certificate":
+        collect({ title: certificateSection.title });
+        collect({ image: certificateSection.imageUrl });
+        break;
+      case "partners":
+        collect({ heading: partners.heading });
+        (partners.logos || []).forEach((item) => collect(item));
+        break;
+      case "placements":
+        collect({ heading: placementStories.heading });
+        (placementStories.stories || []).forEach((item) => collect(item));
+        break;
+      case "team":
+        collect({ heading: team.heading });
+        (team.members || []).forEach((item) => collect(item));
+        break;
+      case "videos":
+        collect({ heading: freeVideos.heading });
+        break;
+      case "careers":
+        collect({ heading: careers.heading });
+        break;
+      case "testimonials":
+        collect({ heading: testimonials.heading });
+        break;
+      case "contact":
+        collect({ heading: contactUs.heading });
+        break;
+      case "resources":
+        (studyResources.items || []).forEach((item) => collect(item));
+        break;
+      case "categories":
+        (categoryHighlights.items || []).forEach((item) => collect(item));
+        break;
+      case "coursescategory":
+        availableCourseCategories
+          .filter((item) =>
+            courseCategories.selectedCategoryIds.includes(String(item._id))
+          )
+          .forEach((item) => collect(item));
+        break;
+      case "courses":
+        trendingCourses.selectedCourseIds.forEach((selectedId) =>
+          collect(
+            availableTrendingCourses.find(
+              (item) => String(item._id) === String(selectedId)
+            )
+          )
+        );
+        break;
+      default:
+        break;
+    }
+
+    return { texts, images };
+  };
+
+  /* Scrolls the live preview so the chosen section is at the top. */
+  const scrollPreviewToSection = (sectionId) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const normalize = (value) =>
+      String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
+
+    const goTo = (element) => {
+      const target = element.closest("section") || element;
+      const gap = target === element ? 80 : 16;
+
+      // Stage scrolls on desktop; on small screens the page itself scrolls.
+      if (stage.scrollHeight <= stage.clientHeight + 1) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+
+      const top =
+        target.getBoundingClientRect().top -
+        stage.getBoundingClientRect().top +
+        stage.scrollTop -
+        gap;
+
+      stage.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    };
+
+    // 1) Explicit marker: <section data-section="partners">
+    const marked = stage.querySelector(`[data-section="${sectionId}"]`);
+    if (marked) {
+      goTo(marked);
+      return;
+    }
+
+    // 2) Top and bottom sections
+    if (["header", "menu", "banner"].includes(sectionId)) {
+      stage.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    if (sectionId === "footer") {
+      const footerElement = stage.querySelector("footer");
+      if (footerElement) {
+        goTo(footerElement);
+      } else {
+        stage.scrollTo({ top: stage.scrollHeight, behavior: "smooth" });
+      }
+      return;
+    }
+
+    // 3) Find the section by its content (text or image) in the preview.
+    //    Header, menu and footer are ignored so a menu link never matches.
+    const hints = getSectionHints(sectionId);
+    const isIgnored = (node) => node.closest("header, nav, footer");
+
+    const textNodes = Array.from(
+      stage.querySelectorAll(
+        "h1, h2, h3, h4, h5, h6, p, span, strong, a, li, div, label"
+      )
+    ).filter(
+      (node) =>
+        !isIgnored(node) &&
+        (node.children.length === 0 || /^H[1-6]$/.test(node.tagName))
+    );
+
+    const imageNodes = Array.from(stage.querySelectorAll("img")).filter(
+      (node) => !isIgnored(node)
+    );
+
+    const matches = [];
+
+    hints.texts
+      .map(normalize)
+      .filter((text) => text.length >= 3)
+      .forEach((text) => {
+        const node = textNodes.find((item) =>
+          normalize(item.textContent).includes(text)
+        );
+        if (node) matches.push(node);
+      });
+
+    hints.images.forEach((source) => {
+      const fileName = source.split("?")[0].split("/").pop();
+      if (!fileName) return;
+
+      const node = imageNodes.find((item) =>
+        (item.getAttribute("src") || "").includes(fileName)
+      );
+      if (node) matches.push(node);
+    });
+
+    if (!matches.length) return;
+
+    // Use the match that appears first on the page.
+    matches.sort((first, second) =>
+      first.compareDocumentPosition(second) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+        ? -1
+        : 1
+    );
+
+    goTo(matches[0]);
+  };
+
   const openSection = (sectionId) => {
     setActiveSection(sectionId);
     setPanelOpen(true);
+
+    // Wait one tick so the preview is up to date, then bring it into view.
+    window.setTimeout(() => scrollPreviewToSection(sectionId), 80);
   };
 
   const handleLogoUpload = async (event) => {
@@ -1593,6 +1791,10 @@ const WebsiteEditor = () => {
               </button>
 
               <h2 className="we-panel-title">{selectedSection.label}</h2>
+
+              {selectedSection.desc && (
+                <p className="we-panel-desc">{selectedSection.desc}</p>
+              )}
             </div>
 
             <div className="we-panel-body" key={selectedSection.id}>
@@ -1735,7 +1937,7 @@ const WebsiteEditor = () => {
           </div>
         </div>
 
-        <div className="website-editor-preview-stage">
+        <div className="website-editor-preview-stage" ref={stageRef}>
           <div className={`we-preview-frame we-preview-${previewDevice}`}>
             <div className="we-preview-browser">
               <div className="we-browser-dots">

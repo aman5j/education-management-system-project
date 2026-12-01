@@ -3608,7 +3608,6 @@
   }
 }
 
-
 /* =====================================================================
    WEBSITE EDITOR — CLEAN & SIMPLE
    Left sidebar = section list  ->  tap a section  ->  its settings
@@ -4260,4 +4259,171 @@
 
 @media (prefers-reduced-motion: reduce) {
   .website-editor * { animation: none !important; transition: none !important; }
+}
+
+/* =====================================================================
+   INNER CONTENT POLISH (all section editors)
+   ===================================================================== */
+
+.we-panel-desc {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--we-text-soft);
+}
+
+.we-panel-body::-webkit-scrollbar { width: 8px; }
+.we-panel-body::-webkit-scrollbar-thumb {
+  background: var(--we-border-strong);
+  border-radius: 8px;
+}
+.we-panel-body::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- File upload button ---------- */
+.we-panel-body input[type="file"] {
+  max-width: 100%;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--we-text-faint);
+  cursor: pointer;
+}
+
+.we-panel-body input[type="file"]::file-selector-button {
+  margin-right: 12px;
+  padding: 8px 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--we-primary-soft);
+  color: var(--we-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.we-panel-body input[type="file"]::file-selector-button:hover {
+  background: var(--we-primary);
+  color: #fff;
+}
+
+.we-panel-body input[type="file"]:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ---------- Checkbox ---------- */
+.we-panel-body input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--we-border-strong);
+  border-radius: 5px;
+  background: #fff no-repeat center / 12px;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.we-panel-body input[type="checkbox"]:hover { border-color: var(--we-primary); }
+
+.we-panel-body input[type="checkbox"]:checked {
+  border-color: var(--we-primary);
+  background-color: var(--we-primary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+}
+
+.we-panel-body input[type="checkbox"]:focus-visible,
+.we-panel-body input[type="radio"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--we-primary-soft);
+}
+
+.we-panel-body input[type="checkbox"]:disabled,
+.we-panel-body input[type="radio"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------- Radio ---------- */
+.we-panel-body input[type="radio"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--we-border-strong);
+  border-radius: 50%;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.we-panel-body input[type="radio"]:hover { border-color: var(--we-primary); }
+
+.we-panel-body input[type="radio"]:checked {
+  border-color: var(--we-primary);
+  background: radial-gradient(circle, var(--we-primary) 0 42%, #fff 46%);
+}
+
+/* ---------- Dropdown ---------- */
+.we-panel-body select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 36px;
+  background-color: #fff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%236b7280' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px;
+  cursor: pointer;
+}
+
+/* ---------- Text fields ---------- */
+.we-panel-body input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="hidden"]):hover,
+.we-panel-body select:hover,
+.we-panel-body textarea:hover {
+  border-color: #b6bdc9;
+}
+
+.we-panel-body input:disabled:not([type="checkbox"]):not([type="radio"]),
+.we-panel-body select:disabled,
+.we-panel-body textarea:disabled {
+  background: var(--we-bg);
+  color: var(--we-text-faint);
+  cursor: not-allowed;
+}
+
+.we-panel-body input[type="range"] {
+  width: 100%;
+  accent-color: var(--we-primary);
+}
+
+/* ---------- Buttons: keyboard focus + hover feedback ---------- */
+.we-panel-body button:focus-visible {
+  outline: 2px solid var(--we-primary);
+  outline-offset: 2px;
+}
+
+.we-panel-body button:not(:disabled):active { transform: translateY(1px); }
+
+/* ---------- Images (previews, thumbnails) ---------- */
+.we-panel-body img {
+  max-width: 100%;
+  object-fit: contain;
+}
+
+/* ---------- Section titles inside an editor ---------- */
+.we-panel-body h3,
+.we-panel-body h4 {
+  padding-top: 4px;
+  color: var(--we-text);
+}
+
+.we-panel-body hr {
+  border: 0;
+  border-top: 1px solid var(--we-border);
 }
