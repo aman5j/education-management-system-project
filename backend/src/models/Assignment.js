@@ -163,6 +163,17 @@ assignmentSchema.index({
   createdAt: -1,
 });
 
-const Assignment = mongoose.model("Assignment", assignmentSchema);
+const Assignment = 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+assignmentSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model("Assignment", assignmentSchema);
 
 export default Assignment;

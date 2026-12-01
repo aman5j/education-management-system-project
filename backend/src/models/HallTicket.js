@@ -90,6 +90,17 @@ hallTicketSchema.index(
 
 hallTicketSchema.index({ course_id: 1, examDate: 1 });
 
-const HallTicket = mongoose.model("HallTicket", hallTicketSchema);
+const HallTicket = 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+hallTicketSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model("HallTicket", hallTicketSchema);
 
 export default HallTicket;

@@ -86,7 +86,18 @@ paymentSchema.index({
   receipt_no: 1,
 });
 
-const Payment = mongoose.model(
+const Payment = 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+paymentSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model(
   "Payment",
   paymentSchema
 );

@@ -63,4 +63,15 @@ alertNoticeSchema.index({
   endAt: 1,
 });
 
-export default mongoose.model("AlertNotice", alertNoticeSchema);
+export default 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+alertNoticeSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model("AlertNotice", alertNoticeSchema);

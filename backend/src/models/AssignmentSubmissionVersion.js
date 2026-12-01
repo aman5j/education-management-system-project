@@ -114,7 +114,18 @@ assignmentSubmissionVersionSchema.index({
   submittedAt: -1,
 });
 
-const AssignmentSubmissionVersion = mongoose.model(
+const AssignmentSubmissionVersion = 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+assignmentSubmissionVersionSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model(
   "AssignmentSubmissionVersion",
   assignmentSubmissionVersionSchema
 );

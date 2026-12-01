@@ -75,7 +75,18 @@ practiceTestSchema.index({
   createdAt: -1,
 });
 
-const PracticeTest = mongoose.model(
+const PracticeTest = 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+practiceTestSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model(
   "PracticeTest",
   practiceTestSchema
 );

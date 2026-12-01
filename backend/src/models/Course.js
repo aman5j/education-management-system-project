@@ -173,7 +173,18 @@ courseSchema.index({
   displayOrder: 1,
 });
 
-const Course = mongoose.model(
+const Course = 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+courseSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model(
   "Course",
   courseSchema
 );

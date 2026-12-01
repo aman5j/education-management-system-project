@@ -107,6 +107,17 @@ subjectSchema.index(
   { name: "subject_name_status" }
 );
 
-const Subject = mongoose.model("Subject", subjectSchema);
+const Subject = 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+subjectSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model("Subject", subjectSchema);
 
 export default Subject;

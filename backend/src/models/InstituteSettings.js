@@ -74,7 +74,18 @@ const instituteSettingsSchema = new mongoose.Schema(
   }
 );
 
-const InstituteSettings = mongoose.model(
+const InstituteSettings = 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+instituteSettingsSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model(
   "InstituteSettings",
   instituteSettingsSchema
 );

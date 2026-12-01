@@ -75,7 +75,18 @@ notificationSchema.index({
 });
 
 const Notification =
-  mongoose.model(
+  
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+notificationSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model(
     "Notification",
     notificationSchema
   );

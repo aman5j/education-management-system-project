@@ -32,7 +32,18 @@ const websiteTrendingCourseSettingsSchema = new mongoose.Schema(
   }
 );
 
-export default mongoose.model(
+export default 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+websiteTrendingCourseSettingsSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model(
   "WebsiteTrendingCourseSettings",
   websiteTrendingCourseSettingsSchema
 );

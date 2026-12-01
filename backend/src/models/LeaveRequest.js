@@ -93,7 +93,18 @@ leaveRequestSchema.index({
   to_date: 1,
 });
 
-const LeaveRequest = mongoose.model(
+const LeaveRequest = 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+leaveRequestSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model(
   "LeaveRequest",
   leaveRequestSchema
 );

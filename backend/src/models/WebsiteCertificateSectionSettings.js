@@ -107,7 +107,18 @@ const websiteCertificateSectionSettingsSchema = new mongoose.Schema(
   }
 );
 
-export default mongoose.model(
+export default 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+websiteCertificateSectionSettingsSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model(
   "WebsiteCertificateSectionSettings",
   websiteCertificateSectionSettingsSchema
 );

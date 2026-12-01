@@ -42,7 +42,18 @@ const websiteStudyResourceSettingsSchema = new mongoose.Schema(
   { timestamps: true, versionKey: false }
 );
 
-export default mongoose.model(
+export default 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+websiteStudyResourceSettingsSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model(
   "WebsiteStudyResourceSettings",
   websiteStudyResourceSettingsSchema
 );

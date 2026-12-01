@@ -288,6 +288,17 @@ examResultSchema.index(
 
 examResultSchema.index({ course_id: 1, resultStatus: 1 });
 
-const ExamResult = mongoose.model("ExamResult", examResultSchema);
+const ExamResult = 
+// ==========================================
+// Institute ownership metadata
+// Added by EMS Institute Ownership Phase
+// ==========================================
+examResultSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+mongoose.model("ExamResult", examResultSchema);
 
 export default ExamResult;
