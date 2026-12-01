@@ -3607,3 +3607,73 @@
     min-height: 160px;
   }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+.website-editor-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.website-editor-preview-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--we-bg);
+}
+
+.we-preview-frame {
+  width: 100%;
+  background: #fff;
+  border: 1px solid var(--we-border-strong);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(17, 24, 39, 0.06);
+  overflow: hidden;
+}

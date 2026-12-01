@@ -19,14 +19,10 @@ import {
   FiPhone,
   FiLayers,
   FiSettings,
-  FiMonitor,
-  FiTablet,
-  FiSmartphone,
   FiSave,
   FiX,
   FiLock,
   FiRefreshCw,
-  FiExternalLink,
 } from "react-icons/fi";
 
 import websiteEditorService from "../../../services/websiteEditorService";
@@ -250,7 +246,6 @@ const WebsiteEditor = () => {
 
   const [activeSection, setActiveSection] = useState("header");
   const [expandedSection, setExpandedSection] = useState("header");
-  const [previewDevice, setPreviewDevice] = useState("desktop");
 
   const [header, setHeader] = useState(initialHeader);
   const [savedHeader, setSavedHeader] = useState(initialHeader);
@@ -2080,7 +2075,7 @@ const WebsiteEditor = () => {
       </aside>
 
       <main className="website-editor-main">
-        <div className="website-editor-preview-toolbar">
+        {/* <div className="website-editor-preview-toolbar">
           <div>
             <span>WEBSITE PREVIEW</span>
             <h1>{selectedSection?.label || "Website Editor"}</h1>
@@ -2128,12 +2123,10 @@ const WebsiteEditor = () => {
               Open Preview in New Tab
             </button>
           </div>
-        </div>
+        </div> */}
 
         <div className="website-editor-preview-stage">
-          <div
-            className={`we-preview-frame we-preview-${previewDevice}`}
-          >
+          <div className="we-preview-frame">
             <div className="we-preview-browser">
               <div className="we-browser-dots">
                 <span />
