@@ -22,6 +22,11 @@ import mongoose from "mongoose";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
+import dns from "dns";
+
+dns.setServers(["1.1.1.1", "8.8.8.8"]);
+
+
 
 import connectPlatformDB, {
   getPlatformConnection,
