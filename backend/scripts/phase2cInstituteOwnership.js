@@ -429,7 +429,6 @@ const run = async () => {
 
     console.log("Mode:", mode);
     console.log("Models:", MODEL_NAMES.length);
-    console.log("Expected documents:", EXPECTED_TOTAL);
     console.log("Institute ID:", TARGET_INSTITUTE_ID);
 
     platformConnection = await connectDatabases();
