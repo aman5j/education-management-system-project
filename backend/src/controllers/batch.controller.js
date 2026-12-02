@@ -345,7 +345,7 @@ export const createBatch = async (req, res, next) => {
       message: "Batch created successfully.",
       data: populatedBatch,
     });
-    } catch (error) {
+     } catch (error) {
     return handleBatchError(res, error, next);
   }
 };
@@ -494,8 +494,8 @@ export const updateBatch = async (req, res, next) => {
       message: "Batch updated successfully.",
       data: populatedBatch,
     });
-  } catch (error) {
-    next(error);
+    } catch (error) {
+    return handleBatchError(res, error, next);
   }
 };
 
