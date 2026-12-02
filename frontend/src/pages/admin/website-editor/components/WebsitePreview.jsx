@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-
+import BannerPreview from "./BannerPreview";
 import {
   FiPhone,
   FiMail,
@@ -242,68 +242,7 @@ const visibleCourseCategories = Array.isArray(courseCategories)
       </header>
 
       {/* Homepage Banner Preview */}
-      <section className="we-preview-banner">
-        {activeBanner?.imageUrl ? (
-          <>
-            <img
-              className="we-preview-banner-image"
-              src={activeBanner.imageUrl}
-              alt={`Homepage banner slide ${safeBannerIndex + 1}`}
-              onError={(event) => {
-                console.error("Website preview banner failed:", {
-                  slide: safeBannerIndex + 1,
-                  imageUrl: event.currentTarget.src,
-                  version: activeBanner.imageVersion,
-                });
-              }}
-            />
-
-            {bannerSlides.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  className="we-preview-banner-arrow previous"
-                  onClick={showPreviousBanner}
-                  aria-label="Previous banner slide"
-                >
-                  <FiChevronLeft />
-                </button>
-
-                <button
-                  type="button"
-                  className="we-preview-banner-arrow next"
-                  onClick={showNextBanner}
-                  aria-label="Next banner slide"
-                >
-                  <FiChevronRight />
-                </button>
-
-                <div className="we-preview-banner-dots">
-                  {bannerSlides.map((slide, index) => (
-                    <button
-                      type="button"
-                      key={slide.key}
-                      className={
-                        index === safeBannerIndex ? "active" : ""
-                      }
-                      aria-label={`Show banner slide ${index + 1}`}
-                      onClick={() => setActiveBannerIndex(index)}
-                    />
-                  ))}
-                </div>
-              </>
-            )}
-          </>
-        ) : (
-          <div className="we-preview-banner-empty">
-            <FiImage />
-            <strong>Homepage Banner Preview</strong>
-            <span>
-              Upload banner slides from the Banner section.
-            </span>
-          </div>
-        )}
-      </section>
+     <BannerPreview slides={bannerSlides} />
 
       {/* Phase 5: Category Highlights */}
       {visibleHighlights.length > 0 && (

@@ -1,0 +1,607 @@
+/* =====================================================================
+   BANNER CONTROLS  (sidebar > Banner)
+   Place this file next to BannerControls.jsx.
+   All classes are prefixed with "bc-" so nothing else is affected.
+   ===================================================================== */
+
+.bc {
+  --bc-primary: var(--we-primary, #2563eb);
+  --bc-primary-hover: var(--we-primary-hover, #1d4ed8);
+  --bc-primary-soft: var(--we-primary-soft, #eff4ff);
+  --bc-bg: var(--we-bg, #f5f6f8);
+  --bc-hover: var(--we-hover, #f3f4f6);
+  --bc-border: var(--we-border, #e5e7eb);
+  --bc-border-strong: var(--we-border-strong, #d1d5db);
+  --bc-text: var(--we-text, #111827);
+  --bc-soft: var(--we-text-soft, #4b5563);
+  --bc-faint: var(--we-text-faint, #9ca3af);
+  --bc-danger: var(--we-danger, #dc2626);
+  --bc-danger-soft: var(--we-danger-soft, #fef2f2);
+
+  /* Smooth, natural easing used for every animation */
+  --bc-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--bc-text);
+}
+
+.bc *,
+.bc *::before,
+.bc *::after {
+  box-sizing: border-box;
+}
+
+/* Hidden file inputs */
+.bc .bc-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------- Intro ---------- */
+.bc-intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bc .bc-intro h4 {
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.bc .bc-intro p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--bc-soft);
+}
+
+.bc-count {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bc-hover);
+  color: var(--bc-soft);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Empty state / drop zone ---------- */
+.bc .bc-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 36px 20px;
+  border: 1.5px dashed var(--bc-border-strong);
+  border-radius: 14px;
+  background: var(--bc-bg);
+  color: var(--bc-soft);
+  font: inherit;
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s, transform 0.2s var(--bc-ease);
+}
+
+.bc .bc-empty:hover:not(:disabled),
+.bc .bc-empty.is-dragging {
+  border-color: var(--bc-primary);
+  background: var(--bc-primary-soft);
+}
+
+.bc .bc-empty.is-dragging {
+  transform: scale(1.015);
+}
+
+.bc .bc-empty:disabled {
+  cursor: progress;
+  opacity: 0.8;
+}
+
+.bc .bc-empty strong {
+  font-size: 15px;
+  color: var(--bc-text);
+}
+
+.bc .bc-empty small {
+  color: var(--bc-faint);
+  font-size: 12px;
+}
+
+.bc-empty-icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 6px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid var(--bc-border);
+  color: var(--bc-primary);
+  font-size: 22px;
+  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.06);
+}
+
+/* ---------- Slider viewer ---------- */
+.bc-viewer {
+  position: relative;
+  aspect-ratio: 16 / 8;
+  border-radius: 14px;
+  background: #0f172a;
+  overflow: hidden;
+  outline: none;
+  box-shadow: 0 6px 20px rgba(17, 24, 39, 0.12);
+  isolation: isolate;
+}
+
+.bc-viewer:focus-visible {
+  box-shadow: 0 0 0 3px var(--bc-primary-soft), 0 0 0 5px var(--bc-primary);
+}
+
+.bc-track {
+  display: flex;
+  height: 100%;
+  transition: transform 0.55s var(--bc-ease);
+  will-change: transform;
+}
+
+.bc-slide {
+  position: relative;
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.bc .bc-slide img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  user-select: none;
+  /* Gentle zoom-out on the slide that comes into view */
+  transform: scale(1.08);
+  opacity: 0.6;
+  transition: transform 0.9s var(--bc-ease), opacity 0.55s var(--bc-ease);
+}
+
+.bc .bc-slide.is-active img {
+  transform: scale(1);
+  opacity: 1;
+}
+
+.bc-slide-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--bc-bg);
+  color: var(--bc-faint);
+  font-size: 13px;
+}
+
+.bc-slide-empty svg {
+  font-size: 28px;
+}
+
+/* Soft shade at the bottom so the dots stay readable */
+.bc-viewer::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 56px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.45), transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.bc-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.66);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Arrows ---------- */
+.bc .bc-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--bc-text);
+  font-size: 19px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  transform: translateY(-50%) scale(0.85);
+  transition: opacity 0.25s var(--bc-ease), transform 0.25s var(--bc-ease),
+    background 0.15s;
+}
+
+.bc .bc-arrow--prev {
+  left: 10px;
+}
+
+.bc .bc-arrow--next {
+  right: 10px;
+}
+
+.bc-viewer:hover .bc-arrow,
+.bc-viewer:focus-within .bc-arrow {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+
+.bc .bc-arrow:hover {
+  background: #fff;
+  transform: translateY(-50%) scale(1.08);
+}
+
+.bc .bc-arrow:active {
+  transform: translateY(-50%) scale(0.95);
+}
+
+/* Always visible on touch screens (no hover) */
+@media (hover: none) {
+  .bc .bc-arrow {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
+  }
+}
+
+/* ---------- Dots ---------- */
+.bc-dots {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transform: translateX(-50%);
+}
+
+.bc .bc-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  transition: width 0.35s var(--bc-ease), background 0.25s;
+}
+
+.bc .bc-dot:hover {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.bc .bc-dot.is-active {
+  width: 22px;
+  background: #fff;
+}
+
+/* ---------- Uploading overlay ---------- */
+.bc-uploading {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.6);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  animation: bc-fade 0.2s ease;
+}
+
+.bc-uploading svg {
+  font-size: 24px;
+}
+
+.bc-spin {
+  animation: bc-spin 0.9s linear infinite;
+}
+
+@keyframes bc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes bc-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---------- Toolbar ---------- */
+.bc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bc-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bc .bc-btn {
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--bc-border-strong);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--bc-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s,
+    transform 0.15s var(--bc-ease);
+}
+
+.bc .bc-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.bc .bc-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bc .bc-btn--primary {
+  flex: 1;
+  border-color: transparent;
+  background: var(--bc-primary);
+  color: #fff;
+}
+
+.bc .bc-btn--primary:hover:not(:disabled) {
+  background: var(--bc-primary-hover);
+}
+
+.bc .bc-btn--icon {
+  width: 38px;
+  padding: 0;
+  font-size: 16px;
+  color: var(--bc-soft);
+}
+
+.bc .bc-btn--icon:hover:not(:disabled) {
+  border-color: var(--bc-primary);
+  background: var(--bc-primary-soft);
+  color: var(--bc-primary);
+}
+
+.bc .bc-btn--danger:hover:not(:disabled) {
+  border-color: #fecaca;
+  background: var(--bc-danger-soft);
+  color: var(--bc-danger);
+}
+
+/* ---------- Thumbnails ---------- */
+.bc-thumbs-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bc-thumbs-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--bc-faint);
+}
+
+.bc-thumbs {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding: 4px 2px 8px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+
+.bc-thumbs::-webkit-scrollbar {
+  height: 6px;
+}
+
+.bc-thumbs::-webkit-scrollbar-thumb {
+  background: var(--bc-border-strong);
+  border-radius: 6px;
+}
+
+.bc .bc-thumb {
+  position: relative;
+  flex: none;
+  width: 92px;
+  height: 56px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: var(--bc-hover);
+  overflow: hidden;
+  cursor: pointer;
+  scroll-snap-align: center;
+  opacity: 0.7;
+  transition: opacity 0.2s, border-color 0.2s, transform 0.25s var(--bc-ease),
+    box-shadow 0.2s;
+  animation: bc-pop 0.35s var(--bc-ease) both;
+}
+
+.bc .bc-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+}
+
+.bc .bc-thumb:hover {
+  opacity: 1;
+  transform: translateY(-2px);
+}
+
+.bc .bc-thumb.is-active {
+  opacity: 1;
+  border-color: var(--bc-primary);
+  box-shadow: 0 0 0 3px var(--bc-primary-soft);
+}
+
+.bc-thumb-num {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  min-width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.7);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.bc .bc-thumb.is-active .bc-thumb-num {
+  background: var(--bc-primary);
+}
+
+.bc-thumb-empty {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--bc-faint);
+  font-size: 18px;
+}
+
+/* "Add" tile at the end of the strip */
+.bc .bc-thumb--add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1.5px dashed var(--bc-border-strong);
+  background: var(--bc-bg);
+  color: var(--bc-soft);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 1;
+}
+
+.bc .bc-thumb--add svg {
+  font-size: 18px;
+}
+
+.bc .bc-thumb--add:hover:not(:disabled),
+.bc .bc-thumb--add.is-dragging {
+  border-color: var(--bc-primary);
+  background: var(--bc-primary-soft);
+  color: var(--bc-primary);
+}
+
+.bc .bc-thumb--add:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+@keyframes bc-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 0.7;
+    transform: none;
+  }
+}
+
+.bc .bc-thumb.is-active {
+  animation-name: bc-pop-active;
+}
+
+@keyframes bc-pop-active {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- Footer note ---------- */
+.bc .bc-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bc-bg);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--bc-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bc *,
+  .bc *::before,
+  .bc *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

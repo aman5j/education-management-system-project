@@ -1,18 +1,52 @@
-
+import { useState } from "react";
 import {
   FiPlus,
   FiTrash2,
-  FiChevronUp,
-  FiChevronDown,
+  FiArrowUp,
+  FiArrowDown,
+  FiEye,
+  FiEyeOff,
   FiMenu,
-  FiChevronRight,
+  FiLink,
+  FiChevronDown,
+  FiCornerDownRight,
+  FiExternalLink,
+  FiAlertCircle,
 } from "react-icons/fi";
+
+import "../menu.css";
+
+const MAX_ITEMS = 25;
+const MAX_CHILDREN = 15;
 
 const createKey = (prefix = "menu") =>
   `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
+/* Small on/off switch used for "Visible" and "Open in new tab". */
+function Toggle({ checked, onChange, label }) {
+  return (
+    <label className="mc-toggle">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span className="mc-toggle-track" aria-hidden="true" />
+      <span className="mc-toggle-text">{label}</span>
+    </label>
+  );
+}
+
 export default function MenuControls({ menu, onChange }) {
   const items = Array.isArray(menu?.items) ? menu.items : [];
+
+  // Which menu cards are expanded (keyed by item key).
+  const [openCards, setOpenCards] = useState({});
+
+  const getId = (item, index) => item.key || `item-${index}`;
+
+  const toggleCard = (id) =>
+    setOpenCards((current) => ({ ...current, [id]: !current[id] }));
 
   const updateItems = (nextItems) => {
     onChange(nextItems);
@@ -21,20 +55,20 @@ export default function MenuControls({ menu, onChange }) {
   const updateItem = (index, field, value) => {
     updateItems(
       items.map((item, itemIndex) =>
-        itemIndex === index
-          ? { ...item, [field]: value }
-          : item
+        itemIndex === index ? { ...item, [field]: value } : item
       )
     );
   };
 
   const addItem = () => {
-    if (items.length >= 25) return;
+    if (items.length >= MAX_ITEMS) return;
+
+    const key = createKey();
 
     updateItems([
       ...items,
       {
-        key: createKey(),
+        key,
         label: "",
         url: "",
         isVisible: true,
@@ -42,6 +76,9 @@ export default function MenuControls({ menu, onChange }) {
         children: [],
       },
     ]);
+
+    // Open the new card so it can be filled in straight away.
+    setOpenCards((current) => ({ ...current, [key]: true }));
   };
 
   const removeItem = (index) => {
@@ -66,7 +103,7 @@ export default function MenuControls({ menu, onChange }) {
     const item = items[index];
     const children = item.children || [];
 
-    if (children.length >= 15) return;
+    if (children.length >= MAX_CHILDREN) return;
 
     updateItem(index, "children", [
       ...children,
@@ -100,265 +137,361 @@ export default function MenuControls({ menu, onChange }) {
   };
 
   return (
-    <div className="we-menu-controls">
-      <div className="we-control-block">
-        <div className="we-menu-heading">
-          <div>
-            <h4>Navigation Menu</h4>
-            <p>Manage the links displayed in your website header.</p>
-          </div>
-
-          <span className="we-menu-count">
-            {items.length}/25
-          </span>
+    <div className="mc">
+      {/* ---------- Intro + add button ---------- */}
+      <div className="mc-intro">
+        <div className="mc-intro-text">
+          <h4>Navigation menu</h4>
+          <p>Links shown in your website header. Use the arrows to reorder.</p>
         </div>
 
-        <div className="we-menu-info">
-          <FiMenu />
-          <span>
-            Drag-free ordering: use the arrow controls to move menu
-            items up or down.
-          </span>
-        </div>
-
-        <button
-          type="button"
-          className="we-menu-add-button"
-          onClick={addItem}
-          disabled={items.length >= 25}
-        >
-          <FiPlus />
-          Add Menu Item
-        </button>
+        <span className="mc-count">
+          {items.length}/{MAX_ITEMS}
+        </span>
       </div>
 
+      <button
+        type="button"
+        className="mc-add-main"
+        onClick={addItem}
+        disabled={items.length >= MAX_ITEMS}
+      >
+        <FiPlus />
+        Add menu item
+      </button>
+
+      {/* ---------- Empty state ---------- */}
       {items.length === 0 && (
-        <div className="we-menu-empty">
-          <FiMenu />
+        <div className="mc-empty">
+          <span className="mc-empty-icon">
+            <FiMenu />
+          </span>
           <strong>No menu items yet</strong>
-          <span>Add your first navigation item to get started.</span>
+          <span>Add your first navigation link to get started.</span>
         </div>
       )}
 
-      {items.map((item, index) => (
-        <div className="we-menu-item-card" key={item.key}>
-          <div className="we-menu-item-top">
-            <div className="we-menu-item-number">
-              {index + 1}
-            </div>
+      {/* ---------- Menu items ---------- */}
+      <div className="mc-list">
+        {items.map((item, index) => {
+          const id = getId(item, index);
+          const isOpen = Boolean(openCards[id]);
+          const children = item.children || [];
+          const isVisible = item.isVisible !== false;
+          const isIncomplete = !item.label?.trim() || !item.url?.trim();
 
-            <strong>
-              {item.label?.trim() || `Menu Item ${index + 1}`}
-            </strong>
-
-            <div className="we-menu-order-actions">
-              <button
-                type="button"
-                title="Move up"
-                aria-label="Move menu item up"
-                disabled={index === 0}
-                onClick={() => moveItem(index, -1)}
-              >
-                <FiChevronUp />
-              </button>
-
-              <button
-                type="button"
-                title="Move down"
-                aria-label="Move menu item down"
-                disabled={index === items.length - 1}
-                onClick={() => moveItem(index, 1)}
-              >
-                <FiChevronDown />
-              </button>
-
-              <button
-                type="button"
-                className="danger"
-                title="Delete menu item"
-                aria-label="Delete menu item"
-                onClick={() => removeItem(index)}
-              >
-                <FiTrash2 />
-              </button>
-            </div>
-          </div>
-
-          <label className="we-control-field">
-            Menu Label
-            <input
-              type="text"
-              value={item.label || ""}
-              maxLength={40}
-              placeholder="e.g. About Us"
-              onChange={(event) =>
-                updateItem(index, "label", event.target.value)
-              }
-            />
-          </label>
-
-          <label className="we-control-field">
-            Menu URL
-            <input
-              type="text"
-              value={item.url || ""}
-              maxLength={500}
-              placeholder="e.g. /about"
-              onChange={(event) =>
-                updateItem(index, "url", event.target.value)
-              }
-            />
-          </label>
-
-          <div className="we-menu-item-options">
-            <label>
-              <input
-                type="checkbox"
-                checked={item.isVisible !== false}
-                onChange={(event) =>
-                  updateItem(index, "isVisible", event.target.checked)
-                }
-              />
-              <span>Visible</span>
-            </label>
-
-            <label>
-              <input
-                type="checkbox"
-                checked={Boolean(item.openInNewTab)}
-                onChange={(event) =>
-                  updateItem(index, "openInNewTab", event.target.checked)
-                }
-              />
-              <span>Open in new tab</span>
-            </label>
-          </div>
-
-          <div className="we-submenu-section">
-            <div className="we-submenu-heading">
-              <div>
-                <FiChevronRight />
-                <strong>Dropdown Items</strong>
-                <span>
-                  {(item.children || []).length}/15
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => addChild(index)}
-                disabled={(item.children || []).length >= 15}
-              >
-                <FiPlus />
-                Add Submenu
-              </button>
-            </div>
-
-            {(item.children || []).map((child, childIndex) => (
+          return (
+            <div
+              className={`mc-card ${isOpen ? "is-open" : ""} ${
+                isVisible ? "" : "is-hidden"
+              }`}
+              key={id}
+            >
+              {/* Card header (click to expand / collapse) */}
               <div
-                className="we-submenu-item"
-                key={child.key}
+                className="mc-card-head"
+                role="button"
+                tabIndex={0}
+                aria-expanded={isOpen}
+                onClick={() => toggleCard(id)}
+                onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget) return;
+
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    toggleCard(id);
+                  }
+                }}
               >
-                <div className="we-submenu-item-heading">
-                  <strong>
-                    Submenu {childIndex + 1}
+                <span className="mc-number">{index + 1}</span>
+
+                <div className="mc-card-info">
+                  <strong className="mc-card-title">
+                    {item.label?.trim() || `Menu item ${index + 1}`}
                   </strong>
+
+                  <div className="mc-card-meta">
+                    <span className="mc-card-url">
+                      {item.url?.trim() || "No link set"}
+                    </span>
+
+                    {!isVisible && <span className="mc-tag">Hidden</span>}
+
+                    {item.openInNewTab && (
+                      <span className="mc-tag">
+                        <FiExternalLink /> New tab
+                      </span>
+                    )}
+
+                    {children.length > 0 && (
+                      <span className="mc-tag">
+                        {children.length} dropdown
+                        {children.length > 1 ? "s" : ""}
+                      </span>
+                    )}
+
+                    {!isOpen && isIncomplete && (
+                      <span className="mc-tag mc-tag--warn">
+                        <FiAlertCircle /> Incomplete
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className="mc-actions"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className="mc-icon-btn"
+                    title={isVisible ? "Hide from menu" : "Show in menu"}
+                    aria-label={isVisible ? "Hide menu item" : "Show menu item"}
+                    onClick={() => updateItem(index, "isVisible", !isVisible)}
+                  >
+                    {isVisible ? <FiEye /> : <FiEyeOff />}
+                  </button>
 
                   <button
                     type="button"
-                    title="Delete submenu"
-                    aria-label="Delete submenu"
-                    onClick={() => removeChild(index, childIndex)}
+                    className="mc-icon-btn"
+                    title="Move up"
+                    aria-label="Move menu item up"
+                    disabled={index === 0}
+                    onClick={() => moveItem(index, -1)}
+                  >
+                    <FiArrowUp />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="mc-icon-btn"
+                    title="Move down"
+                    aria-label="Move menu item down"
+                    disabled={index === items.length - 1}
+                    onClick={() => moveItem(index, 1)}
+                  >
+                    <FiArrowDown />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="mc-icon-btn mc-icon-btn--danger"
+                    title="Delete menu item"
+                    aria-label="Delete menu item"
+                    onClick={() => removeItem(index)}
                   >
                     <FiTrash2 />
                   </button>
                 </div>
 
-                <label className="we-control-field">
-                  Submenu Label
-                  <input
-                    type="text"
-                    value={child.label || ""}
-                    maxLength={40}
-                    placeholder="e.g. Our Mission"
-                    onChange={(event) =>
-                      updateChild(
-                        index,
-                        childIndex,
-                        "label",
-                        event.target.value
-                      )
-                    }
-                  />
-                </label>
-
-                <label className="we-control-field">
-                  Submenu URL
-                  <input
-                    type="text"
-                    value={child.url || ""}
-                    maxLength={500}
-                    placeholder="e.g. /about/mission"
-                    onChange={(event) =>
-                      updateChild(
-                        index,
-                        childIndex,
-                        "url",
-                        event.target.value
-                      )
-                    }
-                  />
-                </label>
-
-                <div className="we-menu-item-options">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={child.isVisible !== false}
-                      onChange={(event) =>
-                        updateChild(
-                          index,
-                          childIndex,
-                          "isVisible",
-                          event.target.checked
-                        )
-                      }
-                    />
-                    <span>Visible</span>
-                  </label>
-
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(child.openInNewTab)}
-                      onChange={(event) =>
-                        updateChild(
-                          index,
-                          childIndex,
-                          "openInNewTab",
-                          event.target.checked
-                        )
-                      }
-                    />
-                    <span>Open in new tab</span>
-                  </label>
-                </div>
+                <FiChevronDown className="mc-chevron" aria-hidden="true" />
               </div>
-            ))}
 
-            {(item.children || []).length === 0 && (
-              <p className="we-submenu-empty">
-                No dropdown items. Add a submenu if required.
-              </p>
-            )}
-          </div>
-        </div>
-      ))}
+              {/* Card body */}
+              {isOpen && (
+                <div className="mc-card-body">
+                  <div className="mc-field">
+                    <div className="mc-field-top">
+                      <label htmlFor={`${id}-label`}>Menu label</label>
+                      <span className="mc-counter">
+                        {(item.label || "").length}/40
+                      </span>
+                    </div>
 
-      <div className="we-menu-footer-note">
-        Maximum 25 main menu items and 15 submenu items per menu.
-        Changes are saved using the Website Editor's Save Draft button.
+                    <input
+                      id={`${id}-label`}
+                      className="mc-input"
+                      type="text"
+                      value={item.label || ""}
+                      maxLength={40}
+                      placeholder="e.g. About Us"
+                      onChange={(event) =>
+                        updateItem(index, "label", event.target.value)
+                      }
+                    />
+                  </div>
+
+                  <div className="mc-field">
+                    <div className="mc-field-top">
+                      <label htmlFor={`${id}-url`}>Link (URL)</label>
+                    </div>
+
+                    <div className="mc-input-wrap">
+                      <FiLink />
+                      <input
+                        id={`${id}-url`}
+                        className="mc-input mc-input--icon"
+                        type="text"
+                        value={item.url || ""}
+                        maxLength={500}
+                        placeholder="e.g. /about"
+                        onChange={(event) =>
+                          updateItem(index, "url", event.target.value)
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mc-toggles">
+                    <Toggle
+                      label="Visible"
+                      checked={isVisible}
+                      onChange={(value) =>
+                        updateItem(index, "isVisible", value)
+                      }
+                    />
+
+                    <Toggle
+                      label="Open in new tab"
+                      checked={Boolean(item.openInNewTab)}
+                      onChange={(value) =>
+                        updateItem(index, "openInNewTab", value)
+                      }
+                    />
+                  </div>
+
+                  {/* ---------- Dropdown items ---------- */}
+                  <div className="mc-sub">
+                    <div className="mc-sub-head">
+                      <div className="mc-sub-title">
+                        <strong>Dropdown items</strong>
+                        <span className="mc-count mc-count--small">
+                          {children.length}/{MAX_CHILDREN}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="mc-add-small"
+                        onClick={() => addChild(index)}
+                        disabled={children.length >= MAX_CHILDREN}
+                      >
+                        <FiPlus />
+                        Add
+                      </button>
+                    </div>
+
+                    {children.length === 0 && (
+                      <p className="mc-sub-empty">
+                        No dropdown items. Add one if this link should open a
+                        submenu.
+                      </p>
+                    )}
+
+                    {children.map((child, childIndex) => {
+                      const childId = child.key || `${id}-child-${childIndex}`;
+
+                      return (
+                        <div className="mc-sub-card" key={childId}>
+                          <span className="mc-sub-arrow" aria-hidden="true">
+                            <FiCornerDownRight />
+                          </span>
+
+                          <div className="mc-sub-content">
+                            <div className="mc-sub-card-head">
+                              <strong>Submenu {childIndex + 1}</strong>
+
+                              <button
+                                type="button"
+                                className="mc-icon-btn mc-icon-btn--danger mc-icon-btn--small"
+                                title="Delete submenu"
+                                aria-label="Delete submenu"
+                                onClick={() => removeChild(index, childIndex)}
+                              >
+                                <FiTrash2 />
+                              </button>
+                            </div>
+
+                            <div className="mc-field">
+                              <label htmlFor={`${childId}-label`}>Label</label>
+                              <input
+                                id={`${childId}-label`}
+                                className="mc-input"
+                                type="text"
+                                value={child.label || ""}
+                                maxLength={40}
+                                placeholder="e.g. Our Mission"
+                                onChange={(event) =>
+                                  updateChild(
+                                    index,
+                                    childIndex,
+                                    "label",
+                                    event.target.value
+                                  )
+                                }
+                              />
+                            </div>
+
+                            <div className="mc-field">
+                              <label htmlFor={`${childId}-url`}>
+                                Link (URL)
+                              </label>
+
+                              <div className="mc-input-wrap">
+                                <FiLink />
+                                <input
+                                  id={`${childId}-url`}
+                                  className="mc-input mc-input--icon"
+                                  type="text"
+                                  value={child.url || ""}
+                                  maxLength={500}
+                                  placeholder="e.g. /about/mission"
+                                  onChange={(event) =>
+                                    updateChild(
+                                      index,
+                                      childIndex,
+                                      "url",
+                                      event.target.value
+                                    )
+                                  }
+                                />
+                              </div>
+                            </div>
+
+                            <div className="mc-toggles">
+                              <Toggle
+                                label="Visible"
+                                checked={child.isVisible !== false}
+                                onChange={(value) =>
+                                  updateChild(
+                                    index,
+                                    childIndex,
+                                    "isVisible",
+                                    value
+                                  )
+                                }
+                              />
+
+                              <Toggle
+                                label="Open in new tab"
+                                checked={Boolean(child.openInNewTab)}
+                                onChange={(value) =>
+                                  updateChild(
+                                    index,
+                                    childIndex,
+                                    "openInNewTab",
+                                    value
+                                  )
+                                }
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
+
+      <p className="mc-note">
+        Up to {MAX_ITEMS} menu items and {MAX_CHILDREN} dropdown items per
+        link. Click <strong>Save Draft</strong> to keep your changes.
+      </p>
     </div>
   );
 }
