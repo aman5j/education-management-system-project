@@ -7,7 +7,7 @@ import cookieParser from "cookie-parser";
 import path from "path";
 import { fileURLToPath } from "url"; // Needed for ES modules path resolution
 import platformRoutes from "./routes/platform.routes.js";
-
+import { resolveInstitute } from "./middleware/resolveInstitute.middleware.js";
 
 import authRoutes from "./routes/auth.routes.js";
 
@@ -243,11 +243,31 @@ app.get("/api/health", (req, res) => {
   });
 });
 
+// --------------------------------------------------
+// INSTITUTE AUTHENTICATION
+// Auth routes already resolve institute internally.
+// --------------------------------------------------
 app.use("/api/auth", authRoutes);
-// !!!!! INSERTION START: CENTRAL PLATFORM ROUTES !!!!!
+
+// --------------------------------------------------
+// PLATFORM ROUTES
+// Platform authentication remains separate.
+// --------------------------------------------------
 app.use("/api/platform", platformRoutes);
-// !!!!! INSERTION END: CENTRAL PLATFORM ROUTES !!!!!
+
+// --------------------------------------------------
+// GLOBAL INSTITUTE CONTEXT
+// Every institute API below receives trusted context.
+// Never apply this middleware to Platform routes.
+// --------------------------------------------------
+app.use(resolveInstitute);
+
+// --------------------------------------------------
+// INSTITUTE MODULE ROUTES
+// --------------------------------------------------
 app.use("/api/roles", roleRoutes);
+
+
 app.use("/api/staff", staffRoutes);
 
 app.use(

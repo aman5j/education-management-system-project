@@ -12,6 +12,24 @@ const isValidStatus = (status) =>
 const isValidCategoryId = (id) =>
   mongoose.isValidObjectId(id);
 
+// ==========================================
+// Institute Context Helper
+// ==========================================
+const getInstituteId = (req, res) => {
+  const instituteId = req.institute?.instituteId;
+
+  if (!instituteId) {
+    res.status(400).json({
+      success: false,
+      message: "Institute context is required.",
+    });
+
+    return null;
+  }
+
+  return instituteId;
+};
+
 const sendInvalidCategoryId = (res) =>
   res.status(400).json({
     success: false,
@@ -24,8 +42,14 @@ const sendDuplicateNameError = (res) =>
     message: "A category with this name already exists.",
   });
 
+// ==========================================
+// GET ALL CATEGORIES
+// ==========================================
 export const getCategories = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     const {
       search = "",
       status = "",
@@ -42,7 +66,9 @@ export const getCategories = async (req, res, next) => {
     );
 
     const skip = (pageNumber - 1) * limitNumber;
-    const filter = {};
+
+    // Only categories belonging to the current institute
+    const filter = { instituteId };
 
     if (typeof status === "string" && status.trim()) {
       const normalizedStatus = status.trim();
@@ -106,15 +132,23 @@ export const getCategories = async (req, res, next) => {
   }
 };
 
+// ==========================================
+// GET SINGLE CATEGORY
+// ==========================================
 export const getCategory = async (req, res, next) => {
   try {
     if (!isValidCategoryId(req.params.id)) {
       return sendInvalidCategoryId(res);
     }
 
-    const category = await Category.findById(
-      req.params.id
-    ).lean();
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
+    // Find category only inside the current institute
+    const category = await Category.findOne({
+      _id: req.params.id,
+      instituteId,
+    }).lean();
 
     if (!category) {
       return res.status(404).json({
@@ -132,8 +166,14 @@ export const getCategory = async (req, res, next) => {
   }
 };
 
+// ==========================================
+// CREATE CATEGORY
+// ==========================================
 export const createCategory = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     const categoryName =
       typeof req.body.categoryName === "string"
         ? req.body.categoryName.trim()
@@ -166,7 +206,9 @@ export const createCategory = async (req, res, next) => {
       });
     }
 
+    // Duplicate check is limited to the current institute
     const existingCategory = await Category.findOne({
+      instituteId,
       categoryName: {
         $regex: `^${escapeRegex(categoryName)}$`,
         $options: "i",
@@ -178,6 +220,7 @@ export const createCategory = async (req, res, next) => {
     }
 
     const category = await Category.create({
+      instituteId,
       categoryName,
       displayOrder,
       categoryIcon: req.file
@@ -200,13 +243,23 @@ export const createCategory = async (req, res, next) => {
   }
 };
 
+// ==========================================
+// UPDATE CATEGORY
+// ==========================================
 export const updateCategory = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     if (!isValidCategoryId(req.params.id)) {
       return sendInvalidCategoryId(res);
     }
 
-    const category = await Category.findById(req.params.id);
+    // Find category only inside the current institute
+    const category = await Category.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
 
     if (!category) {
       return res.status(404).json({
@@ -254,8 +307,10 @@ export const updateCategory = async (req, res, next) => {
           "i"
         );
 
+        // Check only courses belonging to this institute
         const coursesUsingCategory =
           await Course.countDocuments({
+            instituteId,
             courseCategory: categoryNameRegex,
           });
 
@@ -271,8 +326,10 @@ export const updateCategory = async (req, res, next) => {
         }
       }
 
+      // Duplicate check is limited to the current institute
       const duplicateCategory = await Category.findOne({
         _id: { $ne: category._id },
+        instituteId,
         categoryName: {
           $regex: `^${escapeRegex(normalizedName)}$`,
           $options: "i",
@@ -336,13 +393,23 @@ export const updateCategory = async (req, res, next) => {
   }
 };
 
+// ==========================================
+// DELETE CATEGORY
+// ==========================================
 export const deleteCategory = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     if (!isValidCategoryId(req.params.id)) {
       return sendInvalidCategoryId(res);
     }
 
-    const category = await Category.findById(req.params.id);
+    // Find category only inside the current institute
+    const category = await Category.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
 
     if (!category) {
       return res.status(404).json({
@@ -358,8 +425,10 @@ export const deleteCategory = async (req, res, next) => {
       "i"
     );
 
+    // Check only courses belonging to this institute
     const coursesUsingCategory =
       await Course.countDocuments({
+        instituteId,
         courseCategory: categoryNameRegex,
       });
 

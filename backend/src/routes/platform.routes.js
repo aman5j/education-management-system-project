@@ -18,6 +18,7 @@ import {
   createPlatformInstitute,
   updatePlatformInstitute,
   updatePlatformInstituteStatus,
+  provisionPlatformInstitute,
 } from "../controllers/platformInstitute.controller.js";
 
 import {
@@ -71,6 +72,14 @@ router.put(
   "/institutes/:id",
   authenticatePlatform,
   updatePlatformInstitute
+);
+
+// Provisioning validation and completion.
+// This does NOT activate the institute.
+router.post(
+  "/institutes/:id/provision",
+  authenticatePlatform,
+  provisionPlatformInstitute
 );
 
 router.patch(

@@ -66,19 +66,39 @@ const BOOLEAN_FIELDS = [
 const sendError = (res, status, message) =>
   res.status(status).json({ success: false, message });
 
-const getOrCreateSettings = async () => {
-  let settings = await InstituteSettings.findOne({ key: "default" });
+const getInstituteId = (req, res) => {
+  const instituteId = req.institute?.instituteId;
+
+  if (!instituteId) {
+    sendError(res, 400, "Institute context is required.");
+    return null;
+  }
+
+  return instituteId;
+};
+
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await InstituteSettings.findOne({
+    key: "default",
+    instituteId,
+  });
 
   if (!settings) {
-    settings = await InstituteSettings.create(DEFAULT_SETTINGS);
+    settings = await InstituteSettings.create({
+      ...DEFAULT_SETTINGS,
+      instituteId,
+    });
   }
 
   return settings;
 };
 
-export const getInstituteSettings = async (_req, res, next) => {
+export const getInstituteSettings = async (req, res, next) => {
   try {
-    const settings = await getOrCreateSettings();
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
+    const settings = await getOrCreateSettings(instituteId);
 
     return res.status(200).json({
       success: true,
@@ -90,9 +110,15 @@ export const getInstituteSettings = async (_req, res, next) => {
 };
 
 
-export const getPublicInstituteBranding = async (_req, res, next) => {
+export const getPublicInstituteBranding = async (req, res, next) => {
   try {
-    const settings = await InstituteSettings.findOne({ key: "default" })
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
+    const settings = await InstituteSettings.findOne({
+      key: "default",
+      instituteId,
+    })
       .select("logoUrl")
       .lean();
 
@@ -112,6 +138,9 @@ export const getPublicInstituteBranding = async (_req, res, next) => {
 
 export const updateInstituteSettings = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     const updates = {};
 
     for (const field of EDITABLE_FIELDS) {
@@ -170,10 +199,13 @@ export const updateInstituteSettings = async (req, res, next) => {
     updates.updatedBy = req.user._id;
 
     const settings = await InstituteSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId },
       {
         $set: updates,
-        $setOnInsert: { key: "default" },
+        $setOnInsert: {
+          key: "default",
+          instituteId,
+        },
       },
       {
         new: true,
@@ -195,6 +227,9 @@ export const updateInstituteSettings = async (req, res, next) => {
 
 
 const saveImageUrl = async (req, res, fieldName, label) => {
+  const instituteId = getInstituteId(req, res);
+  if (!instituteId) return;
+
   if (!req.file) {
     return sendError(res, 400, `Please select a ${label} image.`);
   }
@@ -202,16 +237,15 @@ const saveImageUrl = async (req, res, fieldName, label) => {
   const imageUrl = `/uploads/institute/${req.file.filename}`;
 
   const settings = await InstituteSettings.findOneAndUpdate(
-    { key: "default" },
+    { key: "default", instituteId },
     {
       $set: {
         [fieldName]: imageUrl,
         updatedBy: req.user._id,
       },
-      // Do not put image fields here. They may conflict
-      // with the image field being updated by $set.
       $setOnInsert: {
         key: "default",
+        instituteId,
       },
     },
     {
@@ -316,10 +350,13 @@ const detectLogoMimeType = (buffer) => {
 
 export const getInstituteLogo = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
     // IMPORTANT: Do not use .lean() here.
     // Mongoose should hydrate the MongoDB binary field.
     const logo = await InstituteLogo.findOne({
       version: req.params.version,
+      instituteId: req.institute.instituteId,
     }).select("version contentType data size");
 
     if (!logo) {
@@ -381,6 +418,9 @@ export const getInstituteLogo = async (req, res, next) => {
 
 export const uploadInstituteLogo = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     if (!req.file?.buffer) {
       return sendError(res, 400, "Please select an institute logo.");
     }
@@ -402,6 +442,7 @@ export const uploadInstituteLogo = async (req, res, next) => {
 
     // Persist the actual image in MongoDB Atlas.
     await InstituteLogo.create({
+      instituteId,
       version,
       contentType: detectedMimeType,
       data: req.file.buffer,
@@ -413,7 +454,7 @@ export const uploadInstituteLogo = async (req, res, next) => {
     const logoUrl = `/api/institute-settings/logo/${version}`;
 
     const settings = await InstituteSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId },
       {
         $set: {
           logoUrl,
@@ -421,6 +462,7 @@ export const uploadInstituteLogo = async (req, res, next) => {
         },
         $setOnInsert: {
           key: "default",
+          instituteId,
         },
       },
       {
@@ -433,6 +475,7 @@ export const uploadInstituteLogo = async (req, res, next) => {
 
     // Retain the latest five logo versions for safe cache transitions.
     const olderLogos = await InstituteLogo.find({
+      instituteId,
       version: { $ne: version },
     })
       .sort({ createdAt: -1 })
@@ -442,6 +485,7 @@ export const uploadInstituteLogo = async (req, res, next) => {
 
     if (olderLogos.length) {
       await InstituteLogo.deleteMany({
+        instituteId,
         _id: { $in: olderLogos.map((item) => item._id) },
       });
     }

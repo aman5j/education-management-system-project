@@ -6,7 +6,6 @@ const instituteSettingsSchema = new mongoose.Schema(
     key: {
       type: String,
       default: "default",
-      unique: true,
       immutable: true,
     },
 
@@ -84,6 +83,11 @@ instituteSettingsSchema.add({
     default: null,
   },
 });
+
+instituteSettingsSchema.index(
+  { instituteId: 1, key: 1 },
+  { unique: true, name: "institute_settings_unique_key" }
+);
 
 const InstituteSettings = mongoose.model(
   "InstituteSettings",

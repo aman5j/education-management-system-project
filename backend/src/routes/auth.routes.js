@@ -1,3 +1,4 @@
+
 import express from "express";
 
 import {
@@ -10,14 +11,17 @@ import {
   forgotPassword,
   resetPassword,
   changePassword,
+  uploadStaffAvatar,
 } from "../controllers/auth.controller.js";
 
-import { uploadStaffAvatar } from "../controllers/auth.controller.js";
 import staffAvatarUpload from "../middleware/staffAvatarUpload.js";
-
 import { authenticate } from "../middleware/auth.middleware.js";
+import { resolveInstitute } from "../middleware/resolveInstitute.middleware.js";
 
 const router = express.Router();
+
+// Resolve institute context before institute authentication routes.
+router.use(resolveInstitute);
 
 router.post("/login", login);
 

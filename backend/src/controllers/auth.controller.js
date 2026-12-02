@@ -120,11 +120,39 @@ export const register = async (req, res) => {
 };
 
 
+
 export const login = async (req, res, next) => {
   try {
     const { email, password, role } = req.body;
 
-    const allowedLoginRoles = [ROLES.ADMIN, ROLES.STAFF, ROLES.STUDENT];
+    const instituteId = req.institute?.instituteId;
+
+    if (!instituteId) {
+      return res.status(400).json({
+        success: false,
+        code: "INSTITUTE_CONTEXT_REQUIRED",
+        message: "Institute context could not be resolved.",
+      });
+    }
+
+    // The institute must be provisioned and activated by Super Admin.
+    if (
+      req.institute.status !== "active" ||
+      req.institute.provisioningStatus !== "ready"
+    ) {
+      return res.status(403).json({
+        success: false,
+        code: "INSTITUTE_NOT_AVAILABLE",
+        message:
+          "This institute is not active or its provisioning is incomplete. Please contact the platform administrator.",
+      });
+    }
+
+    const allowedLoginRoles = [
+      ROLES.ADMIN,
+      ROLES.STAFF,
+      ROLES.STUDENT,
+    ];
 
     if (!role || !allowedLoginRoles.includes(role)) {
       return res.status(400).json({
@@ -133,7 +161,12 @@ export const login = async (req, res, next) => {
       });
     }
 
-    if (!email || !password) {
+    if (
+      typeof email !== "string" ||
+      typeof password !== "string" ||
+      !email.trim() ||
+      !password
+    ) {
       return res.status(400).json({
         success: false,
         message: "Email and password are required.",
@@ -142,12 +175,11 @@ export const login = async (req, res, next) => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // const user = await User.findOne({
-    //   email: normalizedEmail,
-    // }).select("+password +refreshTokenHash");
-
+    // Never search by email alone.
+    // The trusted institute context comes from resolveInstitute middleware.
     const user = await User.findOne({
       email: normalizedEmail,
+      instituteId,
     })
       .select("+password +refreshTokenHash")
       .populate({
@@ -165,14 +197,16 @@ export const login = async (req, res, next) => {
     if (user.role !== role) {
       return res.status(401).json({
         success: false,
-        message: "The selected portal does not match this account. Please choose the correct portal.",
+        message:
+          "The selected portal does not match this account. Please choose the correct portal.",
       });
     }
 
     if (user.status !== ACCOUNT_STATUS.ACTIVE) {
       return res.status(403).json({
         success: false,
-        message: "Your account is suspended. Please contact the administrator.",
+        message:
+          "Your account is suspended. Please contact the administrator.",
       });
     }
 
@@ -208,11 +242,12 @@ export const login = async (req, res, next) => {
   }
 };
 
+
+
 export const refresh = async (req, res, next) => {
   try {
     const cookieName = process.env.COOKIE_NAME || "ems_refresh_token";
-
-    const refreshToken = req.cookies[cookieName];
+    const refreshToken = req.cookies?.[cookieName];
 
     if (!refreshToken) {
       return res.status(401).json({
@@ -227,14 +262,48 @@ export const refresh = async (req, res, next) => {
     );
 
     if (decoded.type !== "refresh") {
+      clearRefreshCookie(res);
+
       return res.status(401).json({
         success: false,
         message: "Invalid refresh token.",
       });
     }
 
-    // const user = await User.findById(decoded.sub).select("+refreshTokenHash");
-    const user = await User.findById(decoded.sub)
+    const instituteId = req.institute?.instituteId;
+
+    if (
+      !instituteId ||
+      !decoded.instituteId ||
+      String(decoded.instituteId) !== String(instituteId)
+    ) {
+      clearRefreshCookie(res);
+
+      return res.status(401).json({
+        success: false,
+        code: "INSTITUTE_SESSION_MISMATCH",
+        message:
+          "This session does not belong to the current institute. Please sign in again.",
+      });
+    }
+
+    if (
+      req.institute.status !== "active" ||
+      req.institute.provisioningStatus !== "ready"
+    ) {
+      clearRefreshCookie(res);
+
+      return res.status(403).json({
+        success: false,
+        code: "INSTITUTE_NOT_AVAILABLE",
+        message: "This institute is not currently available.",
+      });
+    }
+
+    const user = await User.findOne({
+      _id: decoded.sub,
+      instituteId,
+    })
       .select("+refreshTokenHash")
       .populate({
         path: "assignedRole",
@@ -246,7 +315,7 @@ export const refresh = async (req, res, next) => {
 
       return res.status(401).json({
         success: false,
-        message: "User account not found.",
+        message: "User account not found for this institute.",
       });
     }
 
@@ -273,11 +342,9 @@ export const refresh = async (req, res, next) => {
       });
     }
 
-    // const newAccessToken = createAccessToken(user);
-    // const newRefreshToken = createRefreshToken(user);
-
-    // Preserve the original login session's 24-hour expiry.
-    const remainingSeconds = decoded.exp - Math.floor(Date.now() / 1000);
+    // Preserve the original session expiry.
+    const remainingSeconds =
+      decoded.exp - Math.floor(Date.now() / 1000);
 
     if (remainingSeconds <= 0) {
       clearRefreshCookie(res);
@@ -317,12 +384,25 @@ export const refresh = async (req, res, next) => {
   } catch (error) {
     clearRefreshCookie(res);
 
-    return res.status(401).json({
-      success: false,
-      message: "Refresh token expired or invalid.",
-    });
+    if (error.name === "TokenExpiredError") {
+      return res.status(401).json({
+        success: false,
+        message: "Refresh token expired. Please sign in again.",
+      });
+    }
+
+    if (error.name === "JsonWebTokenError") {
+      return res.status(401).json({
+        success: false,
+        message: "Refresh token is invalid.",
+      });
+    }
+
+    return next(error);
   }
 };
+
+
 
 export const logout = async (req, res, next) => {
   try {
@@ -411,6 +491,7 @@ export const updateProfile = async (req, res, next) => {
 
     const existingUser = await User.findOne({
       email,
+      instituteId: req.user.instituteId,
       _id: { $ne: req.user._id },
     }).select("_id");
 

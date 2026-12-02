@@ -7,13 +7,50 @@ import Student from "../models/Student.js";
 import StudentAdmission from "../models/StudentAdmission.js";
 
 const escapeRegex = (value = "") =>
-  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const getAssignedStudentCount = (batchId) =>
-  Student.countDocuments({ batch_id: batchId });
+const getInstituteId = (req, res) => {
+  const instituteId = req.institute?.instituteId;
 
+  if (!instituteId || !mongoose.Types.ObjectId.isValid(String(instituteId))) {
+    res.status(403).json({
+      success: false,
+      message: "Institute context is missing. Please log in again or contact support.",
+      errorCode: "INSTITUTE_CONTEXT_REQUIRED",
+    });
+    return null;
+  }
+
+  return instituteId;
+};
+
+// Student currently has legacy batch_id records even though the latest
+// Student schema does not declare this field. Preserve the existing lookup.
+const getAssignedStudentCount = (batchId, instituteId) =>
+  Student.countDocuments({
+    batch_id: batchId,
+    instituteId,
+  });
+
+const getAssignedAdmissionCount = (batchId, instituteId) =>
+  StudentAdmission.countDocuments({
+    batch_id: batchId,
+    instituteId,
+  });
+
+const populateCourse = (query, instituteId) =>
+  query.populate({
+    path: "course_id",
+    select: "courseTitle courseType courseCategory price mrp",
+    match: { instituteId },
+  });
+
+// GET ALL BATCHES
 export const getBatches = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     const {
       search = "",
       course_id = "",
@@ -25,23 +62,32 @@ export const getBatches = async (req, res, next) => {
     } = req.query;
 
     const pageNumber = Math.max(Number(page) || 1, 1);
-    const limitNumber = Math.min(
-      Math.max(Number(limit) || 10, 1),
-      100
-    );
+    const limitNumber = Math.min(Math.max(Number(limit) || 10, 1), 100);
     const skip = (pageNumber - 1) * limitNumber;
 
-    const filter = {};
+    const filter = { instituteId };
 
     if (course_id) {
-      if (!mongoose.Types.ObjectId.isValid(course_id)) {
+      if (!mongoose.Types.ObjectId.isValid(String(course_id))) {
         return res.status(400).json({
           success: false,
           message: "Invalid course ID.",
         });
       }
 
-      filter.course_id = course_id;
+      const course = await Course.findOne({
+        _id: course_id,
+        instituteId,
+      }).select("_id");
+
+      if (!course) {
+        return res.status(404).json({
+          success: false,
+          message: "Course not found.",
+        });
+      }
+
+      filter.course_id = course._id;
     }
 
     if (status) {
@@ -55,9 +101,9 @@ export const getBatches = async (req, res, next) => {
       filter.status = status;
     }
 
-    if (search.trim()) {
+    if (String(search).trim()) {
       filter.batch_name = new RegExp(
-        escapeRegex(search.trim()),
+        escapeRegex(String(search).trim()),
         "i"
       );
     }
@@ -77,26 +123,24 @@ export const getBatches = async (req, res, next) => {
     const safeSortOrder = sortOrder === "asc" ? 1 : -1;
 
     const [batches, total] = await Promise.all([
-      Batch.find(filter)
-        .populate(
-          "course_id",
-          "courseTitle courseType courseCategory price mrp"
-        )
-        .sort({ [safeSortBy]: safeSortOrder })
-        .skip(skip)
-        .limit(limitNumber)
-        .lean(),
+      populateCourse(
+        Batch.find(filter)
+          .sort({ [safeSortBy]: safeSortOrder })
+          .skip(skip)
+          .limit(limitNumber),
+        instituteId
+      ).lean(),
 
       Batch.countDocuments(filter),
     ]);
 
-    // Calculate assigned student counts for all listed batches in one query.
     const batchIds = batches.map((batch) => batch._id);
 
     const assignedCounts = batchIds.length
       ? await Student.aggregate([
           {
             $match: {
+              instituteId,
               batch_id: { $in: batchIds },
             },
           },
@@ -146,8 +190,12 @@ export const getBatches = async (req, res, next) => {
   }
 };
 
+// GET BATCH BY ID
 export const getBatch = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
         success: false,
@@ -155,9 +203,12 @@ export const getBatch = async (req, res, next) => {
       });
     }
 
-    const batch = await Batch.findById(req.params.id).populate(
-      "course_id",
-      "courseTitle courseType courseCategory price mrp"
+    const batch = await populateCourse(
+      Batch.findOne({
+        _id: req.params.id,
+        instituteId,
+      }),
+      instituteId
     );
 
     if (!batch) {
@@ -168,10 +219,12 @@ export const getBatch = async (req, res, next) => {
     }
 
     const assignedStudents = await getAssignedStudentCount(
-      batch._id
+      batch._id,
+      instituteId
     );
 
     const result = batch.toObject();
+
     result.available_seats = Math.max(
       Number(batch.max_seats) - assignedStudents,
       0
@@ -186,8 +239,12 @@ export const getBatch = async (req, res, next) => {
   }
 };
 
+// CREATE BATCH
 export const createBatch = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     const { course_id, batch_name, max_seats, status } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(course_id)) {
@@ -224,7 +281,10 @@ export const createBatch = async (req, res, next) => {
       });
     }
 
-    const course = await Course.findById(course_id);
+    const course = await Course.findOne({
+      _id: course_id,
+      instituteId,
+    });
 
     if (!course) {
       return res.status(404).json({
@@ -233,13 +293,11 @@ export const createBatch = async (req, res, next) => {
       });
     }
 
-    const escapedName = normalizedName.replace(
-      /[.*+?^${}()|[\]\\]/g,
-      "\\$&"
-    );
+    const escapedName = escapeRegex(normalizedName);
 
     const existingBatch = await Batch.findOne({
-      course_id,
+      instituteId,
+      course_id: course._id,
       batch_name: {
         $regex: `^${escapedName}$`,
         $options: "i",
@@ -254,16 +312,20 @@ export const createBatch = async (req, res, next) => {
     }
 
     const batch = await Batch.create({
-      course_id,
+      instituteId,
+      course_id: course._id,
       batch_name: normalizedName,
       max_seats: maximumSeats,
       available_seats: maximumSeats,
       status,
     });
 
-    const populatedBatch = await Batch.findById(batch._id).populate(
-      "course_id",
-      "courseTitle courseType courseCategory price mrp"
+    const populatedBatch = await populateCourse(
+      Batch.findOne({
+        _id: batch._id,
+        instituteId,
+      }),
+      instituteId
     );
 
     return res.status(201).json({
@@ -276,8 +338,12 @@ export const createBatch = async (req, res, next) => {
   }
 };
 
+// UPDATE BATCH
 export const updateBatch = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     const { course_id, batch_name, max_seats, status } = req.body;
     const { id } = req.params;
 
@@ -322,7 +388,10 @@ export const updateBatch = async (req, res, next) => {
       });
     }
 
-    const batch = await Batch.findById(id);
+    const batch = await Batch.findOne({
+      _id: id,
+      instituteId,
+    });
 
     if (!batch) {
       return res.status(404).json({
@@ -331,7 +400,10 @@ export const updateBatch = async (req, res, next) => {
       });
     }
 
-    const course = await Course.findById(course_id);
+    const course = await Course.findOne({
+      _id: course_id,
+      instituteId,
+    });
 
     if (!course) {
       return res.status(404).json({
@@ -340,14 +412,12 @@ export const updateBatch = async (req, res, next) => {
       });
     }
 
-    const escapedName = normalizedName.replace(
-      /[.*+?^${}()|[\]\\]/g,
-      "\\$&"
-    );
+    const escapedName = escapeRegex(normalizedName);
 
     const duplicateBatch = await Batch.findOne({
       _id: { $ne: id },
-      course_id,
+      instituteId,
+      course_id: course._id,
       batch_name: {
         $regex: `^${escapedName}$`,
         $options: "i",
@@ -362,8 +432,8 @@ export const updateBatch = async (req, res, next) => {
     }
 
     const [assignedStudents, assignedAdmissions] = await Promise.all([
-      getAssignedStudentCount(batch._id),
-      StudentAdmission.countDocuments({ batch_id: batch._id }),
+      getAssignedStudentCount(batch._id, instituteId),
+      getAssignedAdmissionCount(batch._id, instituteId),
     ]);
 
     const currentCourseId = String(batch.course_id);
@@ -399,9 +469,12 @@ export const updateBatch = async (req, res, next) => {
 
     await batch.save();
 
-    const populatedBatch = await Batch.findById(batch._id).populate(
-      "course_id",
-      "courseTitle courseType courseCategory price mrp"
+    const populatedBatch = await populateCourse(
+      Batch.findOne({
+        _id: batch._id,
+        instituteId,
+      }),
+      instituteId
     );
 
     return res.status(200).json({
@@ -414,8 +487,12 @@ export const updateBatch = async (req, res, next) => {
   }
 };
 
+// DELETE BATCH
 export const deleteBatch = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
         success: false,
@@ -423,7 +500,10 @@ export const deleteBatch = async (req, res, next) => {
       });
     }
 
-    const batch = await Batch.findById(req.params.id);
+    const batch = await Batch.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
 
     if (!batch) {
       return res.status(404).json({
@@ -433,8 +513,8 @@ export const deleteBatch = async (req, res, next) => {
     }
 
     const [assignedStudents, assignedAdmissions] = await Promise.all([
-      getAssignedStudentCount(batch._id),
-      StudentAdmission.countDocuments({ batch_id: batch._id }),
+      getAssignedStudentCount(batch._id, instituteId),
+      getAssignedAdmissionCount(batch._id, instituteId),
     ]);
 
     if (assignedStudents > 0 || assignedAdmissions > 0) {

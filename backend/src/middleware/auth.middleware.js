@@ -16,7 +16,6 @@ export const authenticate = async (req, res, next) => {
 
   let decoded;
 
-  // Verify the access token before querying the database.
   try {
     decoded = jwt.verify(token, process.env.JWT_ACCESS_SECRET);
   } catch (error) {
@@ -42,9 +41,37 @@ export const authenticate = async (req, res, next) => {
   }
 
   try {
-    // Always load the account and current assigned role from MongoDB.
-    // Do not rely on role permissions stored in frontend state or JWT.
-    const user = await User.findById(decoded.sub).populate({
+    const instituteId = req.institute?.instituteId;
+
+    if (
+      !instituteId ||
+      !decoded.instituteId ||
+      String(decoded.instituteId) !== String(instituteId)
+    ) {
+      return res.status(401).json({
+        success: false,
+        code: "INSTITUTE_SESSION_MISMATCH",
+        message:
+          "Your session does not belong to this institute. Please sign in again.",
+      });
+    }
+
+    if (
+      req.institute.status !== "active" ||
+      req.institute.provisioningStatus !== "ready"
+    ) {
+      return res.status(403).json({
+        success: false,
+        code: "INSTITUTE_NOT_AVAILABLE",
+        message: "This institute is not currently available.",
+      });
+    }
+
+    // Load only the account belonging to the resolved institute.
+    const user = await User.findOne({
+      _id: decoded.sub,
+      instituteId,
+    }).populate({
       path: "assignedRole",
       select: "name label permissions isActive roleType isSystem",
     });
@@ -52,7 +79,7 @@ export const authenticate = async (req, res, next) => {
     if (!user) {
       return res.status(401).json({
         success: false,
-        message: "User account not found.",
+        message: "User account not found for this institute.",
       });
     }
 
@@ -67,8 +94,6 @@ export const authenticate = async (req, res, next) => {
 
     return next();
   } catch (error) {
-    // Database or unexpected server errors should reach the error handler,
-    // not be incorrectly reported as invalid credentials.
     return next(error);
   }
 };
