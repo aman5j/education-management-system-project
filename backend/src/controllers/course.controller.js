@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 import Course from "../models/Course.js";
 import Subject from "../models/Subject.js";
@@ -12,7 +13,9 @@ import PracticeTest from "../models/PracticeTest.js";
 import Assignment from "../models/Assignment.js";
 import HallTicket from "../models/HallTicket.js";
 
-
+// =====================================================
+// COMMON HELPERS
+// =====================================================
 
 const sendError = (res, status, message, errorCode) =>
   res.status(status).json({
@@ -21,9 +24,26 @@ const sendError = (res, status, message, errorCode) =>
     ...(errorCode ? { errorCode } : {}),
   });
 
+// =====================================================
+// INSTITUTE CONTEXT
+// =====================================================
 
+const getInstituteId = (req, res) => {
+  const instituteId = req.institute?.instituteId;
 
-const validateActiveCourseCategory = async (value) => {
+  if (!instituteId) {
+    sendError(res, 400, "Institute context is required.");
+    return null;
+  }
+
+  return instituteId;
+};
+
+// =====================================================
+// CATEGORY VALIDATION
+// =====================================================
+
+const validateActiveCourseCategory = async (value, instituteId) => {
   const categoryName =
     typeof value === "string" ? value.trim() : "";
 
@@ -40,7 +60,9 @@ const validateActiveCourseCategory = async (value) => {
     "\\$&"
   );
 
+  // Category must belong to the current institute.
   const category = await Category.findOne({
+    instituteId,
     categoryName: {
       $regex: `^${escapedCategoryName}$`,
       $options: "i",
@@ -65,7 +87,9 @@ const validateActiveCourseCategory = async (value) => {
   };
 };
 
-
+// =====================================================
+// BOOLEAN / COURSE TYPE HELPERS
+// =====================================================
 
 const parseBoolean = (value, fallback = false) => {
   if (value === undefined || value === null || value === "") {
@@ -87,6 +111,10 @@ const normalizeCourseType = (value) => {
 
   return null;
 };
+
+// =====================================================
+// SUBJECT ID HELPERS
+// =====================================================
 
 const parseSubjectIds = (value) => {
   if (value === undefined || value === null || value === "") {
@@ -127,11 +155,13 @@ const parseSubjectIds = (value) => {
   return { ids: normalizedIds };
 };
 
-const validateSubjectIds = async (ids) => {
+// Validate that every selected subject belongs to this institute.
+const validateSubjectIds = async (ids, instituteId) => {
   if (!ids.length) return null;
 
   const count = await Subject.countDocuments({
     _id: { $in: ids },
+    instituteId,
     status: "Active",
   });
 
@@ -141,6 +171,10 @@ const validateSubjectIds = async (ids) => {
 
   return null;
 };
+
+// =====================================================
+// POPULATE COURSE SUBJECTS
+// =====================================================
 
 const populateCourseSubjects = (query) =>
   query.populate(
@@ -153,8 +187,12 @@ const populateCourseSubjects = (query) =>
 // GET /api/courses
 // Supports search, filters, sorting and pagination.
 // =====================================================
+
 export const getCourses = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     const {
       search = "",
       status = "",
@@ -167,12 +205,14 @@ export const getCourses = async (req, res, next) => {
     } = req.query;
 
     const currentPage = Math.max(Number(page) || 1, 1);
+
     const perPage = Math.min(
       Math.max(Number(limit) || 10, 1),
       100
     );
 
-    const filter = {};
+    // Every course query is scoped to the current institute.
+    const filter = { instituteId };
 
     if (status) {
       filter.status = status;
@@ -195,7 +235,6 @@ export const getCourses = async (req, res, next) => {
       filter.courseType = normalizedType;
     }
 
-    
     if (String(courseCategory).trim()) {
       const safeCategory = String(courseCategory)
         .trim()
@@ -207,7 +246,6 @@ export const getCourses = async (req, res, next) => {
         $options: "i",
       };
     }
-
 
     const safeSearch = String(search)
       .trim()
@@ -265,6 +303,7 @@ export const getCourses = async (req, res, next) => {
           .skip(skip)
           .limit(perPage)
       ).lean(),
+
       Course.countDocuments(filter),
     ]);
 
@@ -287,8 +326,12 @@ export const getCourses = async (req, res, next) => {
 // GET COURSE BY ID
 // GET /api/courses/:id
 // =====================================================
+
 export const getCourse = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(
         res,
@@ -299,7 +342,10 @@ export const getCourse = async (req, res, next) => {
     }
 
     const course = await populateCourseSubjects(
-      Course.findById(req.params.id)
+      Course.findOne({
+        _id: req.params.id,
+        instituteId,
+      })
     );
 
     if (!course) {
@@ -324,8 +370,12 @@ export const getCourse = async (req, res, next) => {
 // CREATE COURSE
 // POST /api/courses
 // =====================================================
+
 export const createCourse = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     const {
       courseTitle,
       courseType,
@@ -373,15 +423,14 @@ export const createCourse = async (req, res, next) => {
       );
     }
 
-    
     const validatedCategory = await validateActiveCourseCategory(
-      courseCategory
+      courseCategory,
+      instituteId
     );
 
     if (validatedCategory.error) {
       return sendError(res, 400, validatedCategory.error);
     }
-
 
     const numericMrp = Number(mrp);
     const numericPrice = Number(price);
@@ -422,7 +471,8 @@ export const createCourse = async (req, res, next) => {
     }
 
     const subjectError = await validateSubjectIds(
-      parsedSubjects.ids
+      parsedSubjects.ids,
+      instituteId
     );
 
     if (subjectError) {
@@ -435,11 +485,15 @@ export const createCourse = async (req, res, next) => {
     }
 
     const course = await Course.create({
+      instituteId,
+
       courseTitle: courseTitle.trim(),
       courseType: normalizedCourseType,
       courseCategory: validatedCategory.categoryName,
+
       mrp: numericMrp,
       price: numericPrice,
+
       displayOrder: Number(displayOrder) || 0,
       duration: Number(duration) || 0,
       durationUnit: durationUnit || "Months",
@@ -452,6 +506,7 @@ export const createCourse = async (req, res, next) => {
       totalLectures: Number(totalLectures) || 0,
       practicalMarks: Number(practicalMarks) || 0,
       objectiveMarks: Number(objectiveMarks) || 0,
+
       description: description || "",
       syllabus: syllabus || "",
       eligibility: eligibility || "",
@@ -461,6 +516,7 @@ export const createCourse = async (req, res, next) => {
       recommended: parseBoolean(recommended),
       mrpVisible: parseBoolean(mrpVisible, true),
       hideExamResult: parseBoolean(hideExamResult),
+
       status: status || "Draft",
 
       // References existing subjects without duplicating them.
@@ -468,7 +524,10 @@ export const createCourse = async (req, res, next) => {
     });
 
     const populatedCourse = await populateCourseSubjects(
-      Course.findById(course._id)
+      Course.findOne({
+        _id: course._id,
+        instituteId,
+      })
     );
 
     return res.status(201).json({
@@ -487,8 +546,12 @@ export const createCourse = async (req, res, next) => {
 // Omitted subjects = keep existing assignments.
 // subjects: [] = remove all subject assignments.
 // =====================================================
+
 export const updateCourse = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(
         res,
@@ -498,7 +561,11 @@ export const updateCourse = async (req, res, next) => {
       );
     }
 
-    const course = await Course.findById(req.params.id);
+    // A course belonging to another institute is not accessible.
+    const course = await Course.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
 
     if (!course) {
       return sendError(
@@ -596,7 +663,8 @@ export const updateCourse = async (req, res, next) => {
       }
 
       const subjectError = await validateSubjectIds(
-        parsedSubjects.ids
+        parsedSubjects.ids,
+        instituteId
       );
 
       if (subjectError) {
@@ -612,10 +680,11 @@ export const updateCourse = async (req, res, next) => {
     }
 
     // certificateDiploma is intentionally not accepted or updated.
-    
+
     if (body.courseCategory !== undefined) {
       const validatedCategory = await validateActiveCourseCategory(
-        body.courseCategory
+        body.courseCategory,
+        instituteId
       );
 
       if (validatedCategory.error) {
@@ -624,7 +693,6 @@ export const updateCourse = async (req, res, next) => {
 
       course.courseCategory = validatedCategory.categoryName;
     }
-
 
     course.mrp = numericMrp;
     course.price = numericPrice;
@@ -719,7 +787,10 @@ export const updateCourse = async (req, res, next) => {
     await course.save();
 
     const populatedCourse = await populateCourseSubjects(
-      Course.findById(course._id)
+      Course.findOne({
+        _id: course._id,
+        instituteId,
+      })
     );
 
     return res.status(200).json({
@@ -739,6 +810,9 @@ export const updateCourse = async (req, res, next) => {
 
 export const deleteCourse = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(
         res,
@@ -748,7 +822,10 @@ export const deleteCourse = async (req, res, next) => {
       );
     }
 
-    const course = await Course.findById(req.params.id);
+    const course = await Course.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
 
     if (!course) {
       return sendError(
@@ -760,6 +837,7 @@ export const deleteCourse = async (req, res, next) => {
     }
 
     // Check every collection that directly references this course.
+    // Dependency checks are restricted to the current institute.
     const [
       admissionCount,
       batchCount,
@@ -772,27 +850,42 @@ export const deleteCourse = async (req, res, next) => {
     ] = await Promise.all([
       StudentAdmission.countDocuments({
         course_id: course._id,
+        instituteId,
       }),
+
       Batch.countDocuments({
         course_id: course._id,
+        instituteId,
       }),
+
       Attendance.countDocuments({
         course_id: course._id,
+        instituteId,
       }),
+
       Exam.countDocuments({
         course_id: course._id,
+        instituteId,
       }),
+
       Certificate.countDocuments({
         course_id: course._id,
+        instituteId,
       }),
+
       PracticeTest.countDocuments({
         course_id: course._id,
+        instituteId,
       }),
+
       Assignment.countDocuments({
         course_id: course._id,
+        instituteId,
       }),
+
       HallTicket.countDocuments({
         course_id: course._id,
+        instituteId,
       }),
     ]);
 
@@ -853,13 +946,16 @@ export const deleteCourse = async (req, res, next) => {
   }
 };
 
-
 // =====================================================
 // UPDATE COURSE STATUS
 // PATCH /api/courses/:id/status
 // =====================================================
+
 export const updateCourseStatus = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(
         res,
@@ -885,8 +981,11 @@ export const updateCourseStatus = async (req, res, next) => {
       );
     }
 
-    const course = await Course.findByIdAndUpdate(
-      req.params.id,
+    const course = await Course.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        instituteId,
+      },
       { $set: { status } },
       { new: true, runValidators: true }
     );
@@ -901,7 +1000,10 @@ export const updateCourseStatus = async (req, res, next) => {
     }
 
     const populatedCourse = await populateCourseSubjects(
-      Course.findById(course._id)
+      Course.findOne({
+        _id: course._id,
+        instituteId,
+      })
     );
 
     return res.status(200).json({
