@@ -27,22 +27,17 @@ const instituteLogoSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
+    instituteId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Institute",
+      default: null,
+      index: true,
+    },
   },
   {
     timestamps: true,
     versionKey: false,
   }
 );
-
-// ==========================================
-// Institute ownership metadata
-// Added by EMS Institute Ownership Phase
-// ==========================================
-instituteLogoSchema.add({
-  instituteId: {
-    type: mongoose.Schema.Types.ObjectId,
-    default: null,
-  },
-});
 
 export default mongoose.model("InstituteLogo", instituteLogoSchema);
