@@ -7,6 +7,9 @@ import getInstituteModel from "../src/models/Institute.js";
 
 import User from "../src/models/User.js";
 import WebsiteBannerImage from "../src/models/WebsiteBannerImage.js";
+import dns from "dns";
+
+dns.setServers(["1.1.1.1", "8.8.8.8"]);
 
 dotenv.config();
 
