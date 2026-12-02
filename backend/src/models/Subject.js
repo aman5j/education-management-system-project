@@ -60,7 +60,6 @@ const subjectSchema = new mongoose.Schema(
       uppercase: true,
       minlength: 2,
       maxlength: 30,
-      unique: true,
     },
 
     // Optional legacy field for existing records.
@@ -84,11 +83,17 @@ const subjectSchema = new mongoose.Schema(
       index: true,
     },
 
-    // Questions are embedded in Subject.
-    // Each MCQ contains exactly the six requested fields.
+    // Questions remain embedded in Subject.
+    // Question Bank behavior and structure are unchanged.
     questionBank: {
       type: [subjectQuestionSchema],
       default: [],
+    },
+
+    // Institute ownership
+    instituteId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
     },
   },
   {
@@ -97,26 +102,20 @@ const subjectSchema = new mongoose.Schema(
   }
 );
 
+// Subject codes must be unique within each institute,
+// but the same code may be used by another institute.
 subjectSchema.index(
-  { subjectCode: 1 },
-  { unique: true, name: "unique_subject_code" }
+  { instituteId: 1, subjectCode: 1 },
+  {
+    unique: true,
+    name: "unique_subject_code_per_institute",
+  }
 );
 
 subjectSchema.index(
   { subjectName: 1, status: 1 },
   { name: "subject_name_status" }
 );
-
-// ==========================================
-// Institute ownership metadata
-// Added by EMS Institute Ownership Phase
-// ==========================================
-subjectSchema.add({
-  instituteId: {
-    type: mongoose.Schema.Types.ObjectId,
-    default: null,
-  },
-});
 
 const Subject = mongoose.model("Subject", subjectSchema);
 
