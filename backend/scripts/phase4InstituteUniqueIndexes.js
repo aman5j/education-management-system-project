@@ -11,7 +11,12 @@
  * scoped values collide. It never assigns instituteId or deletes documents.
  */
 import "dotenv/config";
+import dns from "node:dns";
 import mongoose from "mongoose";
+
+// Use public DNS servers for MongoDB SRV resolution.
+dns.setServers(["1.1.1.1", "8.8.8.8"]);
+
 
 const apply = process.argv.includes("--apply");
 if (!apply && !process.argv.includes("--check")) {
