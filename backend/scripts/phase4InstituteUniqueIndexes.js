@@ -49,10 +49,10 @@ const replacements = [
     "websitepartnersettings",
     "websiteplacementsettings",
     "websitestudyresourcesettings",
-    "websitesettings",
+    "websiteteamsettings",
     "websitetestimonialsettings",
     "websitetrendingcoursesettings",
-  ].filter((collection) => collection !== "websitesettings").map((collection) => ({
+  ].map((collection) => ({
     collection,
     fields: ["key"],
     indexes: [{ key: { instituteId: 1, key: 1 }, name: "institute_key_unique" }],
@@ -72,9 +72,20 @@ const main = async () => {
   if (!process.env.MONGO_URI) throw new Error("MONGO_URI is required.");
   await mongoose.connect(process.env.MONGO_URI);
   const db = mongoose.connection.db;
+  const existingCollections = new Set(
+    (await db.listCollections({}, { nameOnly: true }).toArray()).map(
+      (collection) => collection.name
+    )
+  );
   let blocked = false;
 
   for (const plan of replacements) {
+    if (!existingCollections.has(plan.collection)) {
+      console.log(`${plan.collection}: collection is missing`);
+      blocked = true;
+      continue;
+    }
+
     const collection = db.collection(plan.collection);
     const missingOwnership = await collection.countDocuments({
       $or: [{ instituteId: { $exists: false } }, { instituteId: null }],
@@ -115,6 +126,13 @@ const main = async () => {
       const replacement = indexes.find((item) => item.name === expected.name && item.unique === true);
       if (!replacement || !hasKeys(replacement.key, expected.key)) {
         throw new Error(`Replacement index verification failed for ${plan.collection}.${expected.name}`);
+      }
+      if (
+        expected.partialFilterExpression &&
+        replacement.partialFilterExpression?.instituteId?.$type !==
+          expected.partialFilterExpression.instituteId.$type
+      ) {
+        throw new Error(`Replacement index filter verification failed for ${plan.collection}.${expected.name}`);
       }
     }
   }
