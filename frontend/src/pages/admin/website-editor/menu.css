@@ -1,0 +1,594 @@
+/* =====================================================================
+   MENU CONTROLS  (sidebar > Menu)
+   Place this file next to MenuControls.jsx.
+   All classes are prefixed with "mc-" so nothing else is affected.
+   ===================================================================== */
+
+.mc {
+  --mc-primary: var(--we-primary, #2563eb);
+  --mc-primary-hover: var(--we-primary-hover, #1d4ed8);
+  --mc-primary-soft: var(--we-primary-soft, #eff4ff);
+  --mc-bg: var(--we-bg, #f5f6f8);
+  --mc-hover: var(--we-hover, #f3f4f6);
+  --mc-border: var(--we-border, #e5e7eb);
+  --mc-border-strong: var(--we-border-strong, #d1d5db);
+  --mc-text: var(--we-text, #111827);
+  --mc-soft: var(--we-text-soft, #4b5563);
+  --mc-faint: var(--we-text-faint, #9ca3af);
+  --mc-danger: var(--we-danger, #dc2626);
+  --mc-danger-soft: var(--we-danger-soft, #fef2f2);
+  --mc-warning: var(--we-warning, #b45309);
+  --mc-warning-soft: var(--we-warning-soft, #fef3c7);
+
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--mc-text);
+}
+
+.mc *,
+.mc *::before,
+.mc *::after {
+  box-sizing: border-box;
+}
+
+/* ---------- Intro ---------- */
+.mc-intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mc .mc-intro h4 {
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.mc .mc-intro p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--mc-soft);
+}
+
+.mc-count {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--mc-hover);
+  color: var(--mc-soft);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-count--small {
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+
+/* ---------- Main add button ---------- */
+.mc .mc-add-main {
+  width: 100%;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1.5px dashed var(--mc-primary);
+  border-radius: 10px;
+  background: var(--mc-primary-soft);
+  color: var(--mc-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.mc .mc-add-main:hover:not(:disabled) {
+  background: var(--mc-primary);
+  color: #fff;
+}
+
+.mc .mc-add-main svg {
+  font-size: 17px;
+}
+
+.mc .mc-add-main:disabled {
+  border-color: var(--mc-border-strong);
+  background: var(--mc-bg);
+  color: var(--mc-faint);
+  cursor: not-allowed;
+}
+
+/* ---------- Empty state ---------- */
+.mc-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 32px 20px;
+  border: 1.5px dashed var(--mc-border-strong);
+  border-radius: 12px;
+  background: var(--mc-bg);
+  text-align: center;
+  font-size: 13px;
+  color: var(--mc-soft);
+}
+
+.mc-empty strong {
+  font-size: 14px;
+  color: var(--mc-text);
+}
+
+.mc-empty-icon {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid var(--mc-border);
+  color: var(--mc-faint);
+  font-size: 20px;
+}
+
+/* ---------- List + cards ---------- */
+.mc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mc-card {
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.mc-card:hover {
+  border-color: var(--mc-border-strong);
+}
+
+.mc-card.is-open {
+  border-color: var(--mc-primary);
+  box-shadow: 0 0 0 3px var(--mc-primary-soft);
+}
+
+.mc-card.is-hidden .mc-card-info,
+.mc-card.is-hidden .mc-number {
+  opacity: 0.55;
+}
+
+.mc-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  outline: none;
+}
+
+.mc-card-head:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--mc-primary);
+}
+
+.mc-number {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--mc-hover);
+  color: var(--mc-soft);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.mc-card.is-open .mc-number {
+  background: var(--mc-primary);
+  color: #fff;
+}
+
+.mc-card-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.mc-card-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.mc-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 2px;
+}
+
+.mc-card-url {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--mc-faint);
+}
+
+.mc-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--mc-hover);
+  color: var(--mc-soft);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mc-tag svg {
+  font-size: 11px;
+}
+
+.mc-tag--warn {
+  background: var(--mc-warning-soft);
+  color: var(--mc-warning);
+}
+
+/* ---------- Header action buttons ---------- */
+.mc-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.mc .mc-icon-btn {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mc-soft);
+  font-size: 15px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.mc .mc-icon-btn:hover:not(:disabled) {
+  background: var(--mc-hover);
+  color: var(--mc-text);
+}
+
+.mc .mc-icon-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.mc .mc-icon-btn--danger:hover:not(:disabled) {
+  background: var(--mc-danger-soft);
+  color: var(--mc-danger);
+}
+
+.mc .mc-icon-btn--small {
+  width: 26px;
+  height: 26px;
+  font-size: 14px;
+}
+
+.mc-chevron {
+  flex: none;
+  font-size: 17px;
+  color: var(--mc-faint);
+  transition: transform 0.2s;
+}
+
+.mc-card.is-open .mc-chevron {
+  transform: rotate(180deg);
+  color: var(--mc-primary);
+}
+
+/* ---------- Card body ---------- */
+.mc-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 14px 16px;
+  border-top: 1px solid var(--mc-border);
+  background: #fcfcfd;
+  animation: mc-open 0.16s ease;
+}
+
+@keyframes mc-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- Fields ---------- */
+.mc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mc-field-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mc .mc-field label,
+.mc .mc-field-top label {
+  display: block;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mc-text);
+}
+
+.mc-counter {
+  font-size: 11.5px;
+  color: var(--mc-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.mc .mc-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--mc-border-strong);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--mc-text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.mc .mc-input::placeholder {
+  color: var(--mc-faint);
+}
+
+.mc .mc-input:hover {
+  border-color: #b6bdc9;
+}
+
+.mc .mc-input:focus {
+  border-color: var(--mc-primary);
+  box-shadow: 0 0 0 3px var(--mc-primary-soft);
+}
+
+.mc-input-wrap {
+  position: relative;
+}
+
+.mc-input-wrap > svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  font-size: 15px;
+  color: var(--mc-faint);
+  pointer-events: none;
+}
+
+.mc .mc-input--icon {
+  padding-left: 36px;
+}
+
+/* ---------- Toggle switches ---------- */
+.mc-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.mc .mc-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* The real checkbox stays in the DOM (for keyboard + screen readers). */
+.mc .mc-toggle input[type="checkbox"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mc-toggle-track {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--mc-border-strong);
+  transition: background 0.18s;
+}
+
+.mc-toggle-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.18s;
+}
+
+.mc .mc-toggle input:checked + .mc-toggle-track {
+  background: var(--mc-primary);
+}
+
+.mc .mc-toggle input:checked + .mc-toggle-track::after {
+  transform: translateX(16px);
+}
+
+.mc .mc-toggle input:focus-visible + .mc-toggle-track {
+  box-shadow: 0 0 0 3px var(--mc-primary-soft);
+  outline: 2px solid var(--mc-primary);
+  outline-offset: 1px;
+}
+
+.mc-toggle-text {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mc-text);
+}
+
+/* ---------- Dropdown (submenu) section ---------- */
+.mc-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--mc-border-strong);
+}
+
+.mc-sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mc-sub-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mc .mc-sub-title strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mc .mc-add-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--mc-border-strong);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--mc-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.mc .mc-add-small:hover:not(:disabled) {
+  border-color: var(--mc-primary);
+  background: var(--mc-primary-soft);
+  color: var(--mc-primary);
+}
+
+.mc .mc-add-small:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.mc .mc-sub-empty {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--mc-bg);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--mc-soft);
+}
+
+.mc-sub-card {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--mc-border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.mc-sub-arrow {
+  flex: none;
+  padding-top: 3px;
+  font-size: 16px;
+  color: var(--mc-faint);
+}
+
+.mc-sub-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mc-sub-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mc .mc-sub-card-head strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--mc-soft);
+}
+
+/* ---------- Footer note ---------- */
+.mc .mc-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--mc-bg);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--mc-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

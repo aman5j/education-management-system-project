@@ -1,0 +1,329 @@
+/* =====================================================================
+   BANNER PREVIEW  (website preview > homepage banner slider)
+   Place this file next to BannerPreview.jsx.
+   All classes are prefixed with "bp-" so nothing else is affected.
+
+   The banner reacts to the width of the preview frame (Desktop /
+   Tablet / Mobile) using container queries, not the browser window.
+   ===================================================================== */
+
+.bp {
+  --bp-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  position: relative;
+  display: block;
+  width: 100%;
+  background: #0f172a;
+  outline: none;
+  container-type: inline-size;
+  container-name: bp;
+}
+
+.bp *,
+.bp *::before,
+.bp *::after {
+  box-sizing: border-box;
+}
+
+.bp:focus-visible {
+  box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 5px #2563eb;
+}
+
+/* ---------- Stage (keeps the banner proportions) ---------- */
+.bp-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 6;
+  overflow: hidden;
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.bp.is-dragging .bp-stage {
+  cursor: grabbing;
+}
+
+@container bp (max-width: 720px) {
+  .bp-stage {
+    aspect-ratio: 16 / 9;
+  }
+}
+
+/* Soft shade at the bottom so the dots are always readable */
+.bp-stage::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 22%;
+  min-height: 56px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.45), transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* ---------- Slides ---------- */
+.bp-track {
+  display: flex;
+  height: 100%;
+  transition: transform 0.7s var(--bp-ease);
+  will-change: transform;
+}
+
+.bp.is-dragging .bp-track {
+  transition: none;
+}
+
+.bp-slide {
+  position: relative;
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.bp .bp-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  pointer-events: none;
+  /* Slow zoom-out on the slide that comes into view */
+  transform: scale(1.07);
+  opacity: 0.7;
+  transition: transform 1.2s var(--bp-ease), opacity 0.7s var(--bp-ease);
+}
+
+.bp .bp-slide.is-active .bp-image {
+  transform: scale(1);
+  opacity: 1;
+}
+
+.bp-slide-error {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #1e293b;
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+.bp-slide-error svg {
+  font-size: 30px;
+}
+
+/* ---------- Arrows ---------- */
+.bp .bp-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: #111827;
+  font-size: 24px;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  transform: translateY(-50%) scale(0.85);
+  transition: opacity 0.3s var(--bp-ease), transform 0.3s var(--bp-ease),
+    background 0.15s, color 0.15s;
+}
+
+.bp .bp-arrow--previous {
+  left: 18px;
+}
+
+.bp .bp-arrow--next {
+  right: 18px;
+}
+
+.bp:hover .bp-arrow,
+.bp:focus-within .bp-arrow {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+
+.bp .bp-arrow:hover {
+  background: #fff;
+  color: #2563eb;
+  transform: translateY(-50%) scale(1.08);
+}
+
+.bp .bp-arrow:active {
+  transform: translateY(-50%) scale(0.94);
+}
+
+.bp .bp-arrow:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* Always visible on touch screens (there is no hover) */
+@media (hover: none) {
+  .bp .bp-arrow {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
+  }
+}
+
+@container bp (max-width: 720px) {
+  .bp .bp-arrow {
+    width: 36px;
+    height: 36px;
+    font-size: 19px;
+  }
+
+  .bp .bp-arrow--previous {
+    left: 10px;
+  }
+
+  .bp .bp-arrow--next {
+    right: 10px;
+  }
+}
+
+/* ---------- Dots with progress ---------- */
+.bp-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+
+.bp .bp-dot {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  overflow: hidden;
+  cursor: pointer;
+  transition: width 0.45s var(--bp-ease), background 0.25s;
+}
+
+/* Bigger invisible hit area, easier to click */
+.bp .bp-dot::before {
+  content: "";
+  position: absolute;
+  inset: -8px -3px;
+}
+
+.bp .bp-dot:hover {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.bp .bp-dot:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+.bp .bp-dot.is-active {
+  width: 34px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.bp-dot-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #fff;
+}
+
+/* While auto-playing, the active dot fills up like a progress bar. */
+.bp-dot-fill.is-running {
+  transform-origin: left center;
+  animation: bp-progress var(--bp-interval, 5000ms) linear forwards;
+}
+
+@keyframes bp-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@container bp (max-width: 720px) {
+  .bp-dots {
+    bottom: 12px;
+    gap: 6px;
+  }
+
+  .bp .bp-dot {
+    width: 7px;
+    height: 7px;
+  }
+
+  .bp .bp-dot.is-active {
+    width: 26px;
+  }
+}
+
+/* ---------- Empty state ---------- */
+.bp-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px;
+  background: linear-gradient(135deg, #f8fafc, #eef2ff);
+  color: #64748b;
+  font-size: 14px;
+  text-align: center;
+  cursor: default;
+}
+
+.bp-empty strong {
+  font-size: 18px;
+  color: #0f172a;
+}
+
+.bp-empty-icon {
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 6px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  color: #2563eb;
+  font-size: 26px;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+
+.bp-empty ~ .bp-arrow,
+.bp-empty ~ .bp-dots {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bp *,
+  .bp *::before,
+  .bp *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
