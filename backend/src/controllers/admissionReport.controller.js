@@ -64,17 +64,19 @@ const getDateFilter = (date_from, date_to) => {
 
 export const getAdmissionReportFilters = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const [courses, batches] = await Promise.all([
-      Course.find({})
+      Course.find({ instituteId })
         .select("_id courseTitle courseType status")
         .sort({ courseTitle: 1 })
         .lean(),
 
-      Batch.find({})
+      Batch.find({ instituteId })
         .select("_id batch_name course_id status")
         .populate({
           path: "course_id",
           select: "_id courseTitle",
+          match: { instituteId },
         })
         .sort({ batch_name: 1 })
         .lean(),
@@ -91,6 +93,7 @@ export const getAdmissionReportFilters = async (req, res, next) => {
 
 export const getAdmissionReport = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       date_from,
       date_to,
@@ -100,7 +103,7 @@ export const getAdmissionReport = async (req, res, next) => {
     } = req.query;
 
     const { page, limit, skip } = getPagination(req.query);
-    const match = {};
+    const match = { instituteId };
 
     if (status) {
       const allowedStatuses = ["Active", "Completed", "Dropped"];
@@ -212,14 +215,17 @@ export const getAdmissionReport = async (req, res, next) => {
           path: "student_id",
           select:
             "rollNo firstName surname mobile email profileImage fatherName signature",
+          match: { instituteId },
         })
         .populate({
           path: "course_id",
           select: "_id courseTitle courseType status",
+          match: { instituteId },
         })
         .populate({
           path: "batch_id",
           select: "_id batch_name status course_id",
+          match: { instituteId },
         })
         .sort({ admission_date: -1, _id: -1 })
         .skip(skip)

@@ -28,7 +28,7 @@ const getAuthenticatedStudent = async (req) => {
     return null;
   }
 
-  return Student.findById(studentId)
+  return Student.findOne({ _id: studentId, instituteId: req.institute?.instituteId })
     .select("_id rollNo firstName surname uploadDocument")
     .lean();
 };

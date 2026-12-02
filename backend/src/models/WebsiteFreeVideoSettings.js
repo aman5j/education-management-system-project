@@ -45,7 +45,6 @@ const websiteFreeVideoSettingsSchema = new mongoose.Schema(
     key: {
       type: String,
       default: "default",
-      unique: true,
       immutable: true,
     },
     enabled: {
@@ -101,6 +100,8 @@ websiteFreeVideoSettingsSchema.add({
     default: null,
   },
 });
+
+websiteFreeVideoSettingsSchema.index({ instituteId: 1, key: 1 }, { unique: true, name: "institute_key_unique" });
 
 export default mongoose.model(
   "WebsiteFreeVideoSettings",

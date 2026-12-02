@@ -46,13 +46,12 @@ const sendError = (res, status, message) =>
     message,
   });
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsiteCategoryHighlightSettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsiteCategoryHighlightSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
     settings = await WebsiteCategoryHighlightSettings.create({
+      instituteId,
       key: "default",
       items: DEFAULT_ITEMS,
     });
@@ -94,12 +93,12 @@ const detectImageMimeType = (buffer) => {
 };
 
 export const getWebsiteCategoryHighlights = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -191,7 +190,7 @@ export const updateWebsiteCategoryHighlights = async (
       });
     }
 
-    const previousSettings = await getOrCreateSettings();
+    const previousSettings = await getOrCreateSettings(req.institute?.instituteId);
     const previousVersions = previousSettings.items
       .map((item) => item.iconVersion)
       .filter(Boolean);
@@ -201,7 +200,7 @@ export const updateWebsiteCategoryHighlights = async (
     );
 
     const settings = await WebsiteCategoryHighlightSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: {
           items,
@@ -226,6 +225,7 @@ export const updateWebsiteCategoryHighlights = async (
 
     if (obsoleteVersions.length) {
       await WebsiteBannerImage.deleteMany({
+      instituteId: req.institute?.instituteId,
         version: { $in: obsoleteVersions },
       }).catch((error) => {
         console.error(
@@ -275,6 +275,7 @@ export const uploadWebsiteCategoryHighlightIcon = async (
     const version = crypto.randomUUID();
 
     await WebsiteBannerImage.create({
+      instituteId: req.institute?.instituteId,
       version,
       contentType: detectedMimeType,
       data: req.file.buffer,

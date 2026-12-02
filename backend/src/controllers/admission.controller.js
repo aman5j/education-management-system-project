@@ -114,20 +114,11 @@ const calculateAdmissionAmounts = ({
   };
 };
 
-const getPopulatedAdmission = async (id) => {
-  return StudentAdmission.findById(id)
-    .populate(
-      "student_id",
-      "rollNo firstName surname fatherName motherName relationship dob gender mobile alternateMobile email address pincode profileImage signature"
-    )
-    .populate(
-      "course_id",
-      "courseTitle courseType certificateDiploma price mrp"
-    )
-    .populate(
-      "batch_id",
-      "batch_name max_seats available_seats status course_id"
-    );
+const getPopulatedAdmission = async (id, instituteId) => {
+  return StudentAdmission.findOne({ _id: id, instituteId })
+    .populate({ path: "student_id", select: "rollNo firstName surname fatherName motherName relationship dob gender mobile alternateMobile email address pincode profileImage signature", match: { instituteId } })
+    .populate({ path: "course_id", select: "courseTitle courseType certificateDiploma price mrp", match: { instituteId } })
+    .populate({ path: "batch_id", select: "batch_name max_seats available_seats status course_id", match: { instituteId } });
 };
 
 /*
@@ -336,6 +327,7 @@ const getPopulatedAdmission = async (id) => {
 
 export const getAdmissions = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       search = "",
       student_id = "",
@@ -357,7 +349,7 @@ export const getAdmissions = async (req, res, next) => {
     );
     const skip = (pageNumber - 1) * limitNumber;
 
-    const filter = {};
+    const filter = { instituteId };
 
     for (const [field, value] of [
       ["student_id", student_id],
@@ -435,6 +427,7 @@ export const getAdmissions = async (req, res, next) => {
 
       const [students, courses, batches] = await Promise.all([
         Student.find({
+          instituteId,
           $or: [
             { rollNo: searchRegex },
             { firstName: searchRegex },
@@ -445,10 +438,12 @@ export const getAdmissions = async (req, res, next) => {
         }).select("_id"),
 
         Course.find({
+          instituteId,
           courseTitle: searchRegex,
         }).select("_id"),
 
         Batch.find({
+          instituteId,
           batch_name: searchRegex,
         }).select("_id"),
       ]);
@@ -501,19 +496,9 @@ export const getAdmissions = async (req, res, next) => {
       StudentAdmission.countDocuments(filter),
 
       StudentAdmission.find(filter)
-        .populate(
-          "student_id",
-          // "rollNo firstName surname mobile email profileImage"
-          "rollNo firstName surname fatherName motherName relationship dob gender mobile alternateMobile email address pincode profileImage signature"
-        )
-        .populate(
-          "course_id",
-          "courseTitle courseType certificateDiploma price mrp"
-        )
-        .populate(
-          "batch_id",
-          "batch_name max_seats available_seats status course_id"
-        )
+        .populate({ path: "student_id", select: "rollNo firstName surname fatherName motherName relationship dob gender mobile alternateMobile email address pincode profileImage signature", match: { instituteId } })
+        .populate({ path: "course_id", select: "courseTitle courseType certificateDiploma price mrp", match: { instituteId } })
+        .populate({ path: "batch_id", select: "batch_name max_seats available_seats status course_id", match: { instituteId } })
         .sort({
           [safeSortBy]: safeSortOrder,
           _id: safeSortOrder,
@@ -563,7 +548,7 @@ export const getAdmission = async (
     }
 
     const admission =
-      await getPopulatedAdmission(id);
+      await getPopulatedAdmission(id, req.institute?.instituteId);
 
     if (!admission) {
       return res.status(404).json({
@@ -593,6 +578,7 @@ export const createAdmission = async (
   next
 ) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       student_id,
       course_id,
@@ -632,7 +618,7 @@ export const createAdmission = async (
      */
 
     const student =
-      await Student.findById(student_id);
+      await Student.findOne({ _id: student_id, instituteId });
 
     if (!student) {
       return res.status(404).json({
@@ -646,7 +632,7 @@ export const createAdmission = async (
      */
 
     const course =
-      await Course.findById(course_id);
+      await Course.findOne({ _id: course_id, instituteId });
 
     if (!course) {
       return res.status(404).json({
@@ -660,7 +646,7 @@ export const createAdmission = async (
      */
 
     const batch =
-      await Batch.findById(batch_id);
+      await Batch.findOne({ _id: batch_id, instituteId });
 
     if (!batch) {
       return res.status(404).json({
@@ -734,6 +720,7 @@ export const createAdmission = async (
 
     const admission =
       await StudentAdmission.create({
+        instituteId,
         student_id,
         course_id,
         batch_id,
@@ -780,7 +767,8 @@ export const createAdmission = async (
 
     const populatedAdmission =
       await getPopulatedAdmission(
-        admission._id
+        admission._id,
+        instituteId
       );
 
     return res.status(201).json({
@@ -806,6 +794,7 @@ export const updateAdmission = async (
   next
 ) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
 
     if (!isValidObjectId(id)) {
@@ -816,7 +805,7 @@ export const updateAdmission = async (
     }
 
     const admission =
-      await StudentAdmission.findById(id);
+      await StudentAdmission.findOne({ _id: id, instituteId });
 
     if (!admission) {
       return res.status(404).json({
@@ -875,9 +864,7 @@ export const updateAdmission = async (
     }
 
     const student =
-      await Student.findById(
-        resolvedStudentId
-      );
+      await Student.findOne({ _id: resolvedStudentId, instituteId });
 
     if (!student) {
       return res.status(404).json({
@@ -887,9 +874,7 @@ export const updateAdmission = async (
     }
 
     const course =
-      await Course.findById(
-        resolvedCourseId
-      );
+      await Course.findOne({ _id: resolvedCourseId, instituteId });
 
     if (!course) {
       return res.status(404).json({
@@ -899,9 +884,7 @@ export const updateAdmission = async (
     }
 
     const batch =
-      await Batch.findById(
-        resolvedBatchId
-      );
+      await Batch.findOne({ _id: resolvedBatchId, instituteId });
 
     if (!batch) {
       return res.status(404).json({
@@ -1050,7 +1033,7 @@ export const updateAdmission = async (
     await admission.save();
 
     const populatedAdmission =
-      await getPopulatedAdmission(id);
+      await getPopulatedAdmission(id, instituteId);
 
     return res.status(200).json({
       success: true,
@@ -1075,6 +1058,7 @@ export const deleteAdmission = async (
   next
 ) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
 
     if (!isValidObjectId(id)) {
@@ -1085,7 +1069,7 @@ export const deleteAdmission = async (
     }
 
     const admission =
-      await StudentAdmission.findById(id);
+      await StudentAdmission.findOne({ _id: id, instituteId });
 
     if (!admission) {
       return res.status(404).json({

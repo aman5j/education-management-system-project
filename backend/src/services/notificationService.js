@@ -10,6 +10,7 @@ import User from "../models/User.js";
 export const createNotification =
   async ({
     recipient,
+    instituteId,
     title,
     message,
     type = "system",
@@ -24,6 +25,7 @@ export const createNotification =
 
     return Notification.create({
       recipient,
+      instituteId,
       title,
       message,
       type,
@@ -45,11 +47,13 @@ export const notifyAdmins =
     type = "system",
     link = "",
     metadata = {},
+    instituteId,
   }) => {
     const admins =
       await User.find({
         role: "admin",
         status: "active",
+        instituteId,
       })
         .select("_id")
         .lean();
@@ -61,6 +65,7 @@ export const notifyAdmins =
     const notifications =
       admins.map((admin) => ({
         recipient: admin._id,
+        instituteId,
         title,
         message,
         type,
@@ -87,6 +92,7 @@ export const notifyUsers =
     type = "system",
     link = "",
     metadata = {},
+    instituteId,
   }) => {
     if (
       !Array.isArray(recipients) ||
@@ -107,6 +113,7 @@ export const notifyUsers =
       uniqueRecipients.map(
         (recipient) => ({
           recipient,
+          instituteId,
           title,
           message,
           type,

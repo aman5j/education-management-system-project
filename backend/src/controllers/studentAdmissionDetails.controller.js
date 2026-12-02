@@ -37,6 +37,7 @@ export const getMyAdmissionDetails = async (req, res, next) => {
     }
 
     const studentId = req.user?.studentRecord;
+    const instituteId = req.institute?.instituteId;
 
     if (!mongoose.isValidObjectId(studentId)) {
       return fail(
@@ -47,7 +48,7 @@ export const getMyAdmissionDetails = async (req, res, next) => {
     }
 
     const [student, admissions, institute] = await Promise.all([
-      Student.findById(studentId)
+      Student.findOne({ _id: studentId, instituteId })
         .select(
           "rollNo firstName surname fatherName mobile alternateMobile email address pincode profileImage status"
         )
@@ -55,22 +56,17 @@ export const getMyAdmissionDetails = async (req, res, next) => {
 
       StudentAdmission.find({
         student_id: studentId,
+        instituteId,
       })
-        .populate(
-          "course_id",
-          "courseTitle courseType duration durationUnit"
-        )
-        .populate(
-          "batch_id",
-          "batch_name status"
-        )
+        .populate({ path: "course_id", select: "courseTitle courseType duration durationUnit", match: { instituteId } })
+        .populate({ path: "batch_id", select: "batch_name status", match: { instituteId } })
         .sort({
           admission_date: -1,
           createdAt: -1,
         })
         .lean(),
 
-      InstituteSettings.findOne({ key: "default" })
+      InstituteSettings.findOne({ key: "default", instituteId })
         .select(
           "instituteName legalName logoUrl email phone alternatePhone website address city state postalCode country"
         )

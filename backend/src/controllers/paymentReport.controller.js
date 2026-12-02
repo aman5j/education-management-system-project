@@ -35,22 +35,24 @@ const getEmptyPaymentModeSummary = () => [
 
 export const getPaymentReportFilters = async (req, res) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const [courses, batches, students] = await Promise.all([
-      Course.find({})
+      Course.find({ instituteId })
         .select("_id courseTitle courseType status")
         .sort({ courseTitle: 1 })
         .lean(),
 
-      Batch.find({})
+      Batch.find({ instituteId })
         .select("_id course_id batch_name status")
         .populate({
           path: "course_id",
           select: "courseTitle courseType",
+          match: { instituteId },
         })
         .sort({ batch_name: 1 })
         .lean(),
 
-      Student.find({})
+      Student.find({ instituteId })
         .select("_id rollNo firstName surname status")
         .sort({ firstName: 1, surname: 1 })
         .lean(),
@@ -76,6 +78,7 @@ export const getPaymentReportFilters = async (req, res) => {
 
 export const getPaymentReport = async (req, res) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       date_from = "",
       date_to = "",
@@ -87,7 +90,7 @@ export const getPaymentReport = async (req, res) => {
     } = req.query;
 
     const { page, limit } = getPagination(req.query);
-    const match = {};
+    const match = { instituteId };
 
     // Payment status
     if (status) {
@@ -179,7 +182,7 @@ export const getPaymentReport = async (req, res) => {
 
     // Course and batch are related through StudentAdmission.
     if (course_id || batch_id) {
-      const admissionMatch = {};
+      const admissionMatch = { instituteId };
 
       if (course_id) {
         if (!mongoose.Types.ObjectId.isValid(course_id)) {
@@ -247,6 +250,7 @@ export const getPaymentReport = async (req, res) => {
       .populate({
         path: "student_id",
         select: "rollNo firstName surname mobile email",
+        match: { instituteId },
       })
       .populate({
         path: "admission_id",
@@ -256,12 +260,15 @@ export const getPaymentReport = async (req, res) => {
           {
             path: "course_id",
             select: "courseTitle courseType",
+            match: { instituteId },
           },
           {
             path: "batch_id",
             select: "batch_name status",
+            match: { instituteId },
           },
         ],
+        match: { instituteId },
       })
       .sort({
         payment_date: -1,

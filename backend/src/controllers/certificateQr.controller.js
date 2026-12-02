@@ -32,7 +32,8 @@ export const refreshCertificateQr = async (
       return fail(res, 400, "Invalid certificate ID.");
     }
 
-    const certificate = await Certificate.findById(id).lean();
+    const instituteId = req.institute?.instituteId;
+    const certificate = await Certificate.findOne({ _id: id, instituteId }).lean();
 
     if (!certificate) {
       return fail(res, 404, "Certificate not found.");
@@ -59,6 +60,7 @@ export const refreshCertificateQr = async (
 
     const settings = await InstituteSettings.findOne({
       key: "default",
+      instituteId,
     }).lean();
 
     if (!settings?.instituteName) {
@@ -87,6 +89,7 @@ export const refreshCertificateQr = async (
     const updated = await Certificate.findOneAndUpdate(
       {
         _id: certificate._id,
+        instituteId,
         generationState: "Generated",
         status: { $ne: "Revoked" },
         certificateUrl: certificate.certificateUrl,

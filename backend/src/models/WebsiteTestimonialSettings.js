@@ -67,7 +67,6 @@ const websiteTestimonialSettingsSchema = new mongoose.Schema(
     key: {
       type: String,
       default: "default",
-      unique: true,
       immutable: true,
     },
     enabled: {
@@ -129,6 +128,8 @@ websiteTestimonialSettingsSchema.add({
     default: null,
   },
 });
+
+websiteTestimonialSettingsSchema.index({ instituteId: 1, key: 1 }, { unique: true, name: "institute_key_unique" });
 
 export default mongoose.model(
   "WebsiteTestimonialSettings",

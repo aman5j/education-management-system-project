@@ -23,6 +23,7 @@ const fail = (res, status, message) =>
  */
 export const linkStudentAccount = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { userId, studentId } = req.body;
 
     if (
@@ -33,8 +34,8 @@ export const linkStudentAccount = async (req, res, next) => {
     }
 
     const [user, student] = await Promise.all([
-      User.findById(userId),
-      Student.findById(studentId).select("_id rollNo firstName surname"),
+      User.findOne({ _id: userId, instituteId }),
+      Student.findOne({ _id: studentId, instituteId }).select("_id rollNo firstName surname"),
     ]);
 
     if (!user) {
@@ -63,6 +64,7 @@ export const linkStudentAccount = async (req, res, next) => {
     const existingLink = await User.findOne({
       role: "student",
       studentRecord: student._id,
+      instituteId,
       _id: { $ne: user._id },
     }).select("_id email");
 
@@ -102,6 +104,7 @@ export const linkStudentAccount = async (req, res, next) => {
  */
 export const getStudentDashboard = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (req.user?.role !== "student") {
       return fail(res, 403, "Student portal access only.");
     }
@@ -114,7 +117,7 @@ export const getStudentDashboard = async (req, res, next) => {
       );
     }
 
-    const student = await Student.findById(req.user.studentRecord)
+    const student = await Student.findOne({ _id: req.user.studentRecord, instituteId })
       .select(
         "rollNo firstName surname fatherName motherName dob gender mobile alternateMobile email address pincode profileImage signature status"
       )
@@ -136,14 +139,14 @@ export const getStudentDashboard = async (req, res, next) => {
       upcomingTickets,
       publishedResults,
     ] = await Promise.all([
-      StudentAdmission.find({ student_id: studentId })
-        .populate("course_id", "courseTitle courseType courseImage")
-        .populate("batch_id", "batch_name status")
+      StudentAdmission.find({ student_id: studentId, instituteId })
+        .populate({ path: "course_id", select: "courseTitle courseType courseImage", match: { instituteId } })
+        .populate({ path: "batch_id", select: "batch_name status", match: { instituteId } })
         .sort({ admission_date: -1 })
         .lean(),
 
       Attendance.aggregate([
-        { $match: { student_id: studentId } },
+        { $match: { student_id: studentId, instituteId } },
         {
           $group: {
             _id: "$status",
@@ -154,10 +157,11 @@ export const getStudentDashboard = async (req, res, next) => {
 
       HallTicket.find({
         student_id: studentId,
+        instituteId,
         status: "Active",
         examDate: { $gte: new Date() },
       })
-        .populate("course_id", "courseTitle")
+      .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
         .populate("exam_id", "totalQuestions totalMarks")
         .sort({ examDate: 1 })
         .limit(5)
@@ -165,9 +169,10 @@ export const getStudentDashboard = async (req, res, next) => {
 
       ExamResult.find({
         student_id: studentId,
+        instituteId,
         resultStatus: "Published",
       })
-        .populate("course_id", "courseTitle")
+      .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
         .populate("exam_id", "totalQuestions totalMarks")
         .sort({ publishedAt: -1, updatedAt: -1 })
         .limit(5)
@@ -296,6 +301,7 @@ export const getStudentDashboard = async (req, res, next) => {
 
 export const createStudentAccount = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { studentId, password } = req.body;
 
     if (!mongoose.isValidObjectId(studentId)) {
@@ -314,7 +320,7 @@ export const createStudentAccount = async (req, res, next) => {
       );
     }
 
-    const student = await Student.findById(studentId).select(
+    const student = await Student.findOne({ _id: studentId, instituteId }).select(
       "_id firstName surname email rollNo"
     );
 
@@ -338,6 +344,7 @@ export const createStudentAccount = async (req, res, next) => {
       User.findOne({
         role: "student",
         studentRecord: student._id,
+        instituteId,
       }).select("_id"),
 
       User.findOne({ email: normalizedEmail }).select("_id"),
@@ -365,6 +372,7 @@ export const createStudentAccount = async (req, res, next) => {
       .trim();
 
     const user = await User.create({
+      instituteId,
       name,
       email: normalizedEmail,
       password,
@@ -402,13 +410,14 @@ export const createStudentAccount = async (req, res, next) => {
 
 export const getStudentLoginStatus = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { studentId } = req.params;
 
     if (!mongoose.isValidObjectId(studentId)) {
       return fail(res, 400, "Invalid student ID.");
     }
 
-    const student = await Student.findById(studentId)
+    const student = await Student.findOne({ _id: studentId, instituteId })
       .select("_id email")
       .lean();
 
@@ -419,6 +428,7 @@ export const getStudentLoginStatus = async (req, res, next) => {
     const account = await User.findOne({
       role: "student",
       studentRecord: student._id,
+      instituteId,
     })
       .select("_id name email role status createdAt lastLoginAt")
       .lean();
@@ -449,6 +459,7 @@ export const getStudentLoginStatus = async (req, res, next) => {
 
 export const resetStudentLoginPassword = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { studentId } = req.params;
     const { password } = req.body;
 
@@ -471,6 +482,7 @@ export const resetStudentLoginPassword = async (req, res, next) => {
     const account = await User.findOne({
       role: "student",
       studentRecord: studentId,
+      instituteId,
     }).select("+refreshTokenHash");
 
     if (!account) {
@@ -508,6 +520,7 @@ export const resetStudentLoginPassword = async (req, res, next) => {
  */
 export const getMyCourses = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (req.user?.role !== "student") {
       return fail(res, 403, "Student portal access only.");
     }
@@ -520,7 +533,7 @@ export const getMyCourses = async (req, res, next) => {
       );
     }
 
-    const student = await Student.findById(req.user.studentRecord)
+    const student = await Student.findOne({ _id: req.user.studentRecord, instituteId })
       .select("_id")
       .lean();
 
@@ -530,6 +543,7 @@ export const getMyCourses = async (req, res, next) => {
 
     const admissions = await StudentAdmission.find({
       student_id: student._id,
+      instituteId,
     })
       .populate({
         path: "course_id",
@@ -538,9 +552,11 @@ export const getMyCourses = async (req, res, next) => {
         populate: {
           path: "subjects",
           select: "subjectName subjectCode description status",
+          match: { instituteId },
         },
+        match: { instituteId },
       })
-      .populate("batch_id", "batch_name status")
+      .populate({ path: "batch_id", select: "batch_name status", match: { instituteId } })
       .sort({ admission_date: -1 })
       .lean();
 
@@ -627,6 +643,7 @@ export const getMyCourses = async (req, res, next) => {
  */
 export const getRecommendedCourses = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (req.user?.role !== "student") {
       return fail(res, 403, "Student portal access only.");
     }
@@ -641,7 +658,7 @@ export const getRecommendedCourses = async (req, res, next) => {
       );
     }
 
-    const studentExists = await Student.exists({ _id: studentId });
+    const studentExists = await Student.exists({ _id: studentId, instituteId });
 
     if (!studentExists) {
       return fail(res, 404, "Linked student record not found.");
@@ -649,6 +666,7 @@ export const getRecommendedCourses = async (req, res, next) => {
 
     const admissions = await StudentAdmission.find({
       student_id: studentId,
+      instituteId,
     })
       .select("course_id")
       .lean();
@@ -658,6 +676,7 @@ export const getRecommendedCourses = async (req, res, next) => {
       .filter(Boolean);
 
     const courses = await Course.find({
+      instituteId,
       status: "Published",
       ...(enrolledIds.length
         ? { _id: { $nin: enrolledIds } }
@@ -666,7 +685,7 @@ export const getRecommendedCourses = async (req, res, next) => {
       .select(
         "courseTitle courseType courseCategory courseImage description syllabus eligibility duration durationUnit price mrp mrpVisible popular recommended displayOrder totalLectures subjects"
       )
-      .populate("subjects", "subjectName subjectCode description status")
+      .populate({ path: "subjects", select: "subjectName subjectCode description status", match: { instituteId } })
       .sort({
         recommended: -1,
         popular: -1,
@@ -719,6 +738,7 @@ export const getRecommendedCourses = async (req, res, next) => {
  */
 export const getMyAttendance = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (req.user?.role !== "student") {
       return res.status(403).json({
         success: false,
@@ -736,7 +756,7 @@ export const getMyAttendance = async (req, res, next) => {
       });
     }
 
-    const studentExists = await Student.exists({ _id: studentId });
+    const studentExists = await Student.exists({ _id: studentId, instituteId });
 
     if (!studentExists) {
       return res.status(404).json({
@@ -787,7 +807,7 @@ export const getMyAttendance = async (req, res, next) => {
       recentRecords,
     ] = await Promise.all([
       Attendance.aggregate([
-        { $match: { student_id: studentObjectId } },
+        { $match: { student_id: studentObjectId, instituteId } },
         {
           $group: {
             _id: "$status",
@@ -797,7 +817,7 @@ export const getMyAttendance = async (req, res, next) => {
       ]),
 
       Attendance.aggregate([
-        { $match: { student_id: studentObjectId } },
+        { $match: { student_id: studentObjectId, instituteId } },
         {
           $group: {
             _id: {
@@ -812,6 +832,7 @@ export const getMyAttendance = async (req, res, next) => {
             from: "courses",
             localField: "_id.courseId",
             foreignField: "_id",
+            pipeline: [{ $match: { instituteId } }],
             as: "course",
           },
         },
@@ -877,19 +898,20 @@ export const getMyAttendance = async (req, res, next) => {
 
       Attendance.find({
         student_id: studentObjectId,
+        instituteId,
         attendance_date: {
           $gte: monthStart,
           $lt: nextMonthStart,
         },
       })
-        .populate("course_id", "courseTitle")
-        .populate("batch_id", "batch_name")
+        .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
+        .populate({ path: "batch_id", select: "batch_name", match: { instituteId } })
         .sort({ attendance_date: 1 })
         .lean(),
 
-      Attendance.find({ student_id: studentObjectId })
-        .populate("course_id", "courseTitle")
-        .populate("batch_id", "batch_name")
+      Attendance.find({ student_id: studentObjectId, instituteId })
+        .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
+        .populate({ path: "batch_id", select: "batch_name", match: { instituteId } })
         .sort({ attendance_date: -1, createdAt: -1 })
         .limit(10)
         .lean(),
@@ -974,6 +996,7 @@ export const getMyAttendance = async (req, res, next) => {
  */
 export const getMyFees = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (req.user?.role !== "student") {
       return fail(res, 403, "Student portal access only.");
     }
@@ -988,27 +1011,29 @@ export const getMyFees = async (req, res, next) => {
       );
     }
 
-    const studentExists = await Student.exists({ _id: studentId });
+    const studentExists = await Student.exists({ _id: studentId, instituteId });
 
     if (!studentExists) {
       return fail(res, 404, "Linked student record not found.");
     }
 
     const [admissions, payments] = await Promise.all([
-      StudentAdmission.find({ student_id: studentId })
-        .populate("course_id", "courseTitle courseType")
-        .populate("batch_id", "batch_name")
+      StudentAdmission.find({ student_id: studentId, instituteId })
+        .populate({ path: "course_id", select: "courseTitle courseType", match: { instituteId } })
+        .populate({ path: "batch_id", select: "batch_name", match: { instituteId } })
         .sort({ admission_date: -1 })
         .lean(),
 
-      Payment.find({ student_id: studentId })
+      Payment.find({ student_id: studentId, instituteId })
         .populate({
           path: "admission_id",
           select: "course_id admission_date final_amount paid_amount status",
           populate: {
             path: "course_id",
             select: "courseTitle courseType",
+            match: { instituteId },
           },
+          match: { instituteId },
         })
         .sort({ payment_date: -1, createdAt: -1 })
         .limit(100)

@@ -55,20 +55,11 @@ const getCourseDuration = (course) => {
   }`;
 };
 
-const populateCertificate = (query) =>
+const populateCertificate = (query, instituteId) =>
   query
-    .populate(
-      "student_id",
-      "firstName surname rollNo email"
-    )
-    .populate(
-      "course_id",
-      "courseTitle duration durationUnit"
-    )
-    .populate(
-      "exam_id",
-      "totalQuestions totalMarks"
-    );
+    .populate({ path: "student_id", select: "firstName surname rollNo email", match: { instituteId } })
+    .populate({ path: "course_id", select: "courseTitle duration durationUnit", match: { instituteId } })
+    .populate({ path: "exam_id", select: "totalQuestions totalMarks", match: { instituteId } });
 
 /*
 |--------------------------------------------------------------------------
@@ -121,8 +112,9 @@ const populateCertificate = (query) =>
 |--------------------------------------------------------------------------
 */
 
-const buildResultFilter = async (search) => {
+const buildResultFilter = async (search, instituteId) => {
   const filter = {
+    instituteId,
     resultStatus: "Published",
     attemptStatus: "Submitted",
   };
@@ -138,6 +130,7 @@ const buildResultFilter = async (search) => {
 
   const [students, courses] = await Promise.all([
     Student.find({
+      instituteId,
       $or: [
         { firstName: regex },
         { surname: regex },
@@ -149,6 +142,7 @@ const buildResultFilter = async (search) => {
       .lean(),
 
     Course.find({
+      instituteId,
       courseTitle: regex,
     })
       .select("_id")
@@ -183,6 +177,7 @@ export const getCertificates = async (
   next
 ) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const page = Math.max(
       parseInt(req.query.page, 10) || 1,
       1
@@ -208,7 +203,7 @@ export const getCertificates = async (
       req.query.generationState || "All"
     );
 
-    const filter = {};
+    const filter = { instituteId };
 
     if (
       ["Generated", "Shared", "Revoked"].includes(status)
@@ -252,29 +247,34 @@ export const getCertificates = async (
           .sort({ createdAt: -1 })
           .skip((page - 1) * limit)
           .limit(limit)
-      ).lean(),
+      , instituteId).lean(),
 
       Certificate.countDocuments(filter),
 
       Certificate.countDocuments({
+        instituteId,
         generationState: "Generated",
         status: { $ne: "Revoked" },
       }),
 
       Certificate.countDocuments({
+        instituteId,
         status: "Shared",
         generationState: "Generated",
       }),
 
       Certificate.countDocuments({
+        instituteId,
         status: "Revoked",
       }),
 
       Certificate.countDocuments({
+        instituteId,
         generationState: "Generating",
       }),
 
       Certificate.countDocuments({
+        instituteId,
         generationState: "Failed",
       }),
     ]);
@@ -285,7 +285,7 @@ export const getCertificates = async (
         certificates,
 
         summary: {
-          total: await Certificate.countDocuments(),
+          total: await Certificate.countDocuments({ instituteId }),
           generated,
           shared,
           revoked,
@@ -322,6 +322,7 @@ export const getEligibleCertificateResults = async (
   next
 ) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const page = Math.max(
       parseInt(req.query.page, 10) || 1,
       1
@@ -339,13 +340,14 @@ export const getEligibleCertificateResults = async (
       req.query.search || ""
     ).trim();
 
-    const filter = await buildResultFilter(search);
+    const filter = await buildResultFilter(search, instituteId);
 
     // Include both successful and currently active reservations.
     // Failed reservations remain retryable.
     const existingIds = await Certificate.distinct(
       "exam_result_id",
       {
+        instituteId,
         generationState: {
           $in: ["Generating", "Generated"],
         },
@@ -358,18 +360,9 @@ export const getEligibleCertificateResults = async (
 
     const [results, total] = await Promise.all([
       ExamResult.find(filter)
-        .populate(
-          "student_id",
-          "firstName surname rollNo email profileImage signature"
-        )
-        .populate(
-          "course_id",
-          "courseTitle duration durationUnit"
-        )
-        .populate(
-          "exam_id",
-          "totalQuestions totalMarks marksPerQuestion"
-        )
+        .populate({ path: "student_id", select: "firstName surname rollNo email profileImage signature", match: { instituteId } })
+        .populate({ path: "course_id", select: "courseTitle duration durationUnit", match: { instituteId } })
+        .populate({ path: "exam_id", select: "totalQuestions totalMarks marksPerQuestion", match: { instituteId } })
         .sort({
           publishedAt: -1,
           updatedAt: -1,
@@ -476,6 +469,7 @@ export const generateCertificate = async (
   const generationToken = randomUUID();
 
   try {
+    const instituteId = req.institute?.instituteId;
     const { resultId } = req.params;
 
     if (!validId(resultId)) {
@@ -486,19 +480,10 @@ export const generateCertificate = async (
       );
     }
 
-    const result = await ExamResult.findById(resultId)
-      .populate(
-        "student_id",
-        "firstName surname rollNo email profileImage signature"
-      )
-      .populate(
-        "course_id",
-        "courseTitle duration durationUnit"
-      )
-      .populate(
-        "exam_id",
-        "totalQuestions totalMarks"
-      )
+    const result = await ExamResult.findOne({ _id: resultId, instituteId })
+      .populate({ path: "student_id", select: "firstName surname rollNo email profileImage signature", match: { instituteId } })
+      .populate({ path: "course_id", select: "courseTitle duration durationUnit", match: { instituteId } })
+      .populate({ path: "exam_id", select: "totalQuestions totalMarks", match: { instituteId } })
       .lean();
 
     if (!result) {
@@ -576,6 +561,7 @@ export const generateCertificate = async (
 
     const settings = await InstituteSettings.findOne({
       key: "default",
+      instituteId,
     }).lean();
 
     if (!settings?.instituteName) {
@@ -592,6 +578,7 @@ export const generateCertificate = async (
 
     const existing = await Certificate.findOne({
       exam_result_id: result._id,
+      instituteId,
     });
 
     let certificate = existing;
@@ -644,6 +631,7 @@ export const generateCertificate = async (
         await Certificate.findOneAndUpdate(
           {
             _id: certificate._id,
+            instituteId,
             generationState: "Generating",
             generationStartedAt: {
               $lte: staleBefore,
@@ -692,6 +680,7 @@ export const generateCertificate = async (
         await Certificate.findOneAndUpdate(
           {
             _id: certificate._id,
+            instituteId,
             generationState: "Failed",
           },
           {
@@ -743,6 +732,7 @@ export const generateCertificate = async (
 
       try {
         certificate = await Certificate.create({
+          instituteId,
           student_id: result.student_id._id,
           course_id: result.course_id._id,
           exam_id: result.exam_id._id,
@@ -812,6 +802,7 @@ export const generateCertificate = async (
         if (createError.code === 11000) {
           const raced = await Certificate.findOne({
             exam_result_id: result._id,
+            instituteId,
           }).lean();
 
           if (
@@ -882,6 +873,7 @@ export const generateCertificate = async (
       await Certificate.findOneAndUpdate(
         {
           _id: certificate._id,
+          instituteId,
           generationState: "Generating",
           generationToken,
         },
@@ -933,6 +925,7 @@ export const generateCertificate = async (
       await Certificate.findOneAndUpdate(
         {
           _id: reservedId,
+          instituteId,
           generationState: "Generating",
           generationToken,
         },
@@ -996,6 +989,7 @@ export const getCertificateById = async (
   next
 ) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
 
     if (!validId(id)) {
@@ -1007,7 +1001,8 @@ export const getCertificateById = async (
     }
 
     const certificate = await populateCertificate(
-      Certificate.findById(id)
+      Certificate.findOne({ _id: id, instituteId }),
+      instituteId
     ).lean();
 
     if (!certificate) {
@@ -1042,6 +1037,7 @@ export const verifyCertificatePublic = async (
   next
 ) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const code = String(
       req.params.verificationCode || ""
     )
@@ -1058,6 +1054,7 @@ export const verifyCertificatePublic = async (
 
     const certificate = await Certificate.findOne({
       verificationCode: code,
+      instituteId,
       generationState: "Generated",
       status: {
         $ne: "Revoked",
@@ -1085,6 +1082,7 @@ export const verifyCertificatePublic = async (
 
     const settings = await InstituteSettings.findOne({
       key: "default",
+      instituteId,
     })
       .select("instituteName")
       .lean();

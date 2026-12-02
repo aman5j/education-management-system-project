@@ -23,13 +23,11 @@ const getDefaults = () => ({
   members: [],
 });
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsiteTeamSettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsiteTeamSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
-    settings = await WebsiteTeamSettings.create(getDefaults());
+    settings = await WebsiteTeamSettings.create({ ...getDefaults(), instituteId });
   }
 
   return settings;
@@ -77,12 +75,12 @@ const serializeSettings = (settings, publicOnly = false) => {
 
 // Admin: get Our Team settings.
 export const getWebsiteTeamSettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -134,6 +132,7 @@ export const uploadWebsiteTeamImage = async (
     const version = crypto.randomUUID();
 
     createdImage = await WebsiteBannerImage.create({
+      instituteId: req.institute?.instituteId,
       version,
       contentType: "image/jpeg",
       data: req.file.buffer,
@@ -152,6 +151,7 @@ export const uploadWebsiteTeamImage = async (
   } catch (error) {
     if (createdImage?.version) {
       await WebsiteBannerImage.deleteOne({
+      instituteId: req.institute?.instituteId,
         version: createdImage.version,
       }).catch(() => {});
     }
@@ -294,6 +294,7 @@ export const updateWebsiteTeamSettings = async (
     // Verify that every referenced image exists and is JPEG.
     if (imageVersions.size > 0) {
       const storedImages = await WebsiteBannerImage.find({
+      instituteId: req.institute?.instituteId,
         version: { $in: [...imageVersions] },
         contentType: "image/jpeg",
       })
@@ -310,7 +311,7 @@ export const updateWebsiteTeamSettings = async (
     }
 
     const settings = await WebsiteTeamSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: {
           enabled,
@@ -346,12 +347,12 @@ export const updateWebsiteTeamSettings = async (
 
 // Public: return enabled Our Team section and visible members.
 export const getPublicWebsiteTeamSettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
     const data = serializeSettings(settings, true);
 
     if (!data.enabled || data.members.length === 0) {

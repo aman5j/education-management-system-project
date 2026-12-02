@@ -74,6 +74,7 @@ export const authenticate = async (req, res, next) => {
     }).populate({
       path: "assignedRole",
       select: "name label permissions isActive roleType isSystem",
+      match: { instituteId },
     });
 
     if (!user) {

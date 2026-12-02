@@ -17,7 +17,6 @@ const roleSchema = new mongoose.Schema(
       required: [true, "Role name is required"],
       trim: true,
       lowercase: true,
-      unique: true,
       match: [
         /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/,
         "Role name can contain lowercase letters, numbers, hyphens and underscores",
@@ -116,6 +115,15 @@ roleSchema.add({
     default: null,
   },
 });
+
+roleSchema.index(
+  { instituteId: 1, name: 1 },
+  {
+    unique: true,
+    name: "institute_role_name_unique",
+    partialFilterExpression: { instituteId: { $type: "objectId" } },
+  }
+);
 
 const Role = mongoose.model("Role", roleSchema);
 

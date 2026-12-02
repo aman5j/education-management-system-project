@@ -21,27 +21,24 @@ const validId = (id) => mongoose.isValidObjectId(id);
 const escapeRegex = (value) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const populateTicket = (query) =>
-  query.populate(
-    "student_id",
-    "firstName surname rollNo mobile email profileImage"
-  );
+const populateTicket = (query, instituteId) =>
+  query.populate({ path: "student_id", select: "firstName surname rollNo mobile email profileImage", match: { instituteId } });
 
 const getStudent = async (req) => {
   if (req.user?.role !== "student" || !req.user.studentRecord) {
     return null;
   }
 
-  return Student.findById(req.user.studentRecord)
+  return Student.findOne({ _id: req.user.studentRecord, instituteId: req.institute?.instituteId })
     .select("_id firstName surname rollNo mobile email status")
     .lean();
 };
 
-const generateTicketNumber = async () => {
+const generateTicketNumber = async (instituteId) => {
   // Atomic counter update prevents duplicate ticket numbers.
   try {
     const counter = await SupportCounter.findOneAndUpdate(
-      { name: "support_ticket" },
+      { name: "support_ticket", instituteId },
       { $inc: { sequence: 1 } },
       {
         new: true,
@@ -57,7 +54,7 @@ const generateTicketNumber = async () => {
     if (error.code !== 11000) throw error;
 
     const counter = await SupportCounter.findOneAndUpdate(
-      { name: "support_ticket" },
+      { name: "support_ticket", instituteId },
       { $inc: { sequence: 1 } },
       { new: true }
     );
@@ -77,18 +74,19 @@ const getPagination = (query) => {
   };
 };
 
-const getTicketForStudent = async (ticketId, studentId) => {
+const getTicketForStudent = async (ticketId, studentId, instituteId) => {
   if (!validId(ticketId)) return null;
 
   return SupportTicket.findOne({
     _id: ticketId,
     student_id: studentId,
+    instituteId,
   });
 };
 
-const updateLastMessage = async (ticketId) => {
+const updateLastMessage = async (ticketId, instituteId) => {
   await SupportTicket.updateOne(
-    { _id: ticketId },
+    { _id: ticketId, instituteId },
     { $set: { lastMessageAt: new Date() } }
   );
 };
@@ -105,6 +103,7 @@ const updateLastMessage = async (ticketId) => {
  */
 export const createStudentTicket = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const student = await getStudent(req);
 
     if (!student) {
@@ -160,9 +159,10 @@ export const createStudentTicket = async (req, res, next) => {
       return fail(res, 400, "Mobile number cannot exceed 20 characters.");
     }
 
-    const ticketNumber = await generateTicketNumber();
+    const ticketNumber = await generateTicketNumber(instituteId);
 
     const ticket = await SupportTicket.create({
+      instituteId,
       ticketNumber,
       student_id: student._id,
       title: title.trim(),
@@ -175,7 +175,7 @@ export const createStudentTicket = async (req, res, next) => {
     });
 
     const populated = await populateTicket(
-      SupportTicket.findById(ticket._id)
+      SupportTicket.findOne({ _id: ticket._id, instituteId })
     ).lean();
 
     return res.status(201).json({
@@ -195,6 +195,7 @@ export const createStudentTicket = async (req, res, next) => {
 // !!!!! INSERTION START: STUDENT TICKETS WITH DYNAMIC REPLY COUNTS !!!!!
 export const getMySupportTickets = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const student = await getStudent(req);
 
     if (!student) {
@@ -202,7 +203,7 @@ export const getMySupportTickets = async (req, res, next) => {
     }
 
     const { page, limit, skip } = getPagination(req.query);
-    const filter = { student_id: student._id };
+    const filter = { student_id: student._id, instituteId };
 
     if (req.query.status) {
       if (!SUPPORT_STATUSES.includes(req.query.status)) {
@@ -228,6 +229,7 @@ export const getMySupportTickets = async (req, res, next) => {
           {
             $match: {
               ticket_id: { $in: ticketIds },
+              instituteId,
               isInternal: false,
             },
           },
@@ -277,6 +279,7 @@ export const getMySupportTickets = async (req, res, next) => {
  */
 export const getMySupportStats = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const student = await getStudent(req);
 
     if (!student) {
@@ -284,7 +287,7 @@ export const getMySupportStats = async (req, res, next) => {
     }
 
     const grouped = await SupportTicket.aggregate([
-      { $match: { student_id: student._id } },
+      { $match: { student_id: student._id, instituteId } },
       { $group: { _id: "$status", count: { $sum: 1 } } },
     ]);
 
@@ -330,8 +333,9 @@ export const getMySupportTicket = async (req, res, next) => {
       SupportTicket.findOne({
         _id: req.params.id,
         student_id: student._id,
+        instituteId: req.institute?.instituteId,
       })
-    ).lean();
+    , req.institute?.instituteId).lean();
 
     if (!ticket) {
       return fail(res, 404, "Support ticket not found.");
@@ -359,7 +363,8 @@ export const getMySupportMessages = async (req, res, next) => {
 
     const ticket = await getTicketForStudent(
       req.params.id,
-      student._id
+      student._id,
+      req.institute?.instituteId
     );
 
     if (!ticket) {
@@ -369,8 +374,9 @@ export const getMySupportMessages = async (req, res, next) => {
     const messages = await SupportMessage.find({
       ticket_id: ticket._id,
       isInternal: false,
+      instituteId: req.institute?.instituteId,
     })
-      .populate("sender_id", "name role avatar")
+      .populate({ path: "sender_id", select: "name role avatar", match: { instituteId: req.institute?.instituteId } })
       .sort({ createdAt: 1 })
       .lean();
 
@@ -422,6 +428,7 @@ export const addStudentSupportMessage = async (req, res, next) => {
     }
 
     const message = await SupportMessage.create({
+      instituteId: req.institute?.instituteId,
       ticket_id: ticket._id,
       sender_id: req.user._id,
       sender_role: "student",
@@ -429,7 +436,7 @@ export const addStudentSupportMessage = async (req, res, next) => {
       isInternal: false,
     });
 
-    await updateLastMessage(ticket._id);
+    await updateLastMessage(ticket._id, req.institute?.instituteId);
 
     return res.status(201).json({
       success: true,
@@ -454,7 +461,8 @@ export const reopenMySupportTicket = async (req, res, next) => {
 
     const ticket = await getTicketForStudent(
       req.params.id,
-      student._id
+      student._id,
+      req.institute?.instituteId
     );
 
     if (!ticket) {
@@ -494,7 +502,9 @@ export const reopenMySupportTicket = async (req, res, next) => {
  */
 export const getAdminSupportStats = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const grouped = await SupportTicket.aggregate([
+      { $match: { instituteId } },
       { $group: { _id: "$status", count: { $sum: 1 } } },
     ]);
 
@@ -526,8 +536,9 @@ export const getAdminSupportStats = async (req, res, next) => {
  */
 export const getAllSupportTickets = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { page, limit, skip } = getPagination(req.query);
-    const filter = {};
+    const filter = { instituteId };
 
     if (req.query.status) {
       if (!SUPPORT_STATUSES.includes(req.query.status)) {
@@ -553,6 +564,7 @@ export const getAllSupportTickets = async (req, res, next) => {
     if (typeof req.query.search === "string" && req.query.search.trim()) {
       const search = escapeRegex(req.query.search.trim());
       const matchingStudents = await Student.find({
+        instituteId,
         $or: [
           { firstName: { $regex: search, $options: "i" } },
           { surname: { $regex: search, $options: "i" } },
@@ -570,6 +582,7 @@ export const getAllSupportTickets = async (req, res, next) => {
     const [tickets, total] = await Promise.all([
       populateTicket(
         SupportTicket.find(filter)
+        , instituteId
       )
         .sort({ lastMessageAt: -1, createdAt: -1 })
         .skip(skip)
@@ -600,12 +613,14 @@ export const getAllSupportTickets = async (req, res, next) => {
  */
 export const getAdminSupportTicket = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid ticket ID.");
     }
 
     const ticket = await populateTicket(
-      SupportTicket.findById(req.params.id)
+      SupportTicket.findOne({ _id: req.params.id, instituteId }),
+      instituteId
     ).lean();
 
     if (!ticket) {
@@ -626,11 +641,12 @@ export const getAdminSupportTicket = async (req, res, next) => {
  */
 export const getAdminSupportMessages = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid ticket ID.");
     }
 
-    const exists = await SupportTicket.exists({ _id: req.params.id });
+    const exists = await SupportTicket.exists({ _id: req.params.id, instituteId });
 
     if (!exists) {
       return fail(res, 404, "Support ticket not found.");
@@ -638,8 +654,9 @@ export const getAdminSupportMessages = async (req, res, next) => {
 
     const messages = await SupportMessage.find({
       ticket_id: req.params.id,
+      instituteId,
     })
-      .populate("sender_id", "name role avatar")
+      .populate({ path: "sender_id", select: "name role avatar", match: { instituteId } })
       .sort({ createdAt: 1 })
       .lean();
 
@@ -657,11 +674,12 @@ export const getAdminSupportMessages = async (req, res, next) => {
  */
 export const addAdminSupportMessage = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid ticket ID.");
     }
 
-    const ticket = await SupportTicket.findById(req.params.id);
+    const ticket = await SupportTicket.findOne({ _id: req.params.id, instituteId });
 
     if (!ticket) {
       return fail(res, 404, "Support ticket not found.");
@@ -685,6 +703,7 @@ export const addAdminSupportMessage = async (req, res, next) => {
     }
 
     const message = await SupportMessage.create({
+      instituteId,
       ticket_id: ticket._id,
       sender_id: req.user._id,
       sender_role: "admin",
@@ -692,7 +711,7 @@ export const addAdminSupportMessage = async (req, res, next) => {
       isInternal: false,
     });
 
-    await updateLastMessage(ticket._id);
+    await updateLastMessage(ticket._id, instituteId);
 
     return res.status(201).json({
       success: true,
@@ -709,6 +728,7 @@ export const addAdminSupportMessage = async (req, res, next) => {
  */
 export const updateAdminTicketStatus = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid ticket ID.");
     }
@@ -719,7 +739,7 @@ export const updateAdminTicketStatus = async (req, res, next) => {
       return fail(res, 400, "Please provide a valid ticket status.");
     }
 
-    const ticket = await SupportTicket.findById(req.params.id);
+    const ticket = await SupportTicket.findOne({ _id: req.params.id, instituteId });
 
     if (!ticket) {
       return fail(res, 404, "Support ticket not found.");
@@ -779,6 +799,7 @@ export const updateAdminTicketStatus = async (req, res, next) => {
  */
 export const updateAdminTicketPriority = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid ticket ID.");
     }
@@ -790,7 +811,7 @@ export const updateAdminTicketPriority = async (req, res, next) => {
     }
 
     const ticket = await SupportTicket.findByIdAndUpdate(
-      req.params.id,
+      { _id: req.params.id, instituteId },
       { $set: { priority } },
       { new: true, runValidators: true }
     );

@@ -417,7 +417,7 @@ export const logout = async (req, res, next) => {
           process.env.JWT_REFRESH_SECRET
         );
 
-        const user = await User.findById(decoded.sub).select(
+        const user = await User.findOne({ _id: decoded.sub, instituteId: req.institute?.instituteId }).select(
           "+refreshTokenHash"
         );
 
@@ -503,9 +503,10 @@ export const updateProfile = async (req, res, next) => {
     }
 
     // const user = await User.findById(req.user._id);
-    const user = await User.findById(req.user._id).populate({
+    const user = await User.findOne({ _id: req.user._id, instituteId: req.institute?.instituteId }).populate({
       path: "assignedRole",
       select: "name label permissions isActive roleType isSystem",
+      match: { instituteId: req.institute?.instituteId },
     });
 
     if (!user) {
@@ -552,7 +553,7 @@ export const changePassword = async (req, res, next) => {
       });
     }
 
-    const user = await User.findById(req.user._id).select("+password");
+    const user = await User.findOne({ _id: req.user._id, instituteId: req.institute?.instituteId }).select("+password");
 
     if (!user) {
       return res.status(404).json({
@@ -724,9 +725,10 @@ export const uploadStaffAvatar = async (req, res, next) => {
       });
     }
 
-    const user = await User.findById(req.user._id).populate({
+    const user = await User.findOne({ _id: req.user._id, instituteId: req.institute?.instituteId }).populate({
       path: "assignedRole",
       select: "name label permissions isActive roleType isSystem",
+      match: { instituteId: req.institute?.instituteId },
     });
 
     if (!user) {

@@ -20,15 +20,14 @@ const sendError = (res, status, message) => {
   });
 };
 
-const getOrCreateSettings = async () => {
+const getOrCreateSettings = async (instituteId) => {
   let settings = await WebsiteFooterSettings.findOne({
     key: "default",
+    instituteId,
   });
 
   if (!settings) {
-    settings = await WebsiteFooterSettings.create(
-      DEFAULT_SETTINGS
-    );
+    settings = await WebsiteFooterSettings.create({ ...DEFAULT_SETTINGS, instituteId });
   }
 
   return settings;
@@ -116,7 +115,7 @@ export const getWebsiteFooterSettings = async (
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -226,7 +225,7 @@ export const updateWebsiteFooterSettings = async (
     updates.updatedBy = req.user._id;
 
     const settings = await WebsiteFooterSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: updates,
         $setOnInsert: {
@@ -262,10 +261,12 @@ export const getPublicWebsiteFooter = async (
   try {
     const [settings, institute] = await Promise.all([
       WebsiteFooterSettings.findOne({
+        instituteId: req.institute?.instituteId,
         key: "default",
       }).lean(),
 
       InstituteSettings.findOne({
+        instituteId: req.institute?.instituteId,
         key: "default",
       })
         .select(

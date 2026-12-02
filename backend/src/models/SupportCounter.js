@@ -6,7 +6,6 @@ const supportCounterSchema = new mongoose.Schema(
     name: {
       type: String,
       required: true,
-      unique: true,
       trim: true,
     },
     sequence: {
@@ -18,16 +17,14 @@ const supportCounterSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// ==========================================
-// Institute ownership metadata
-// Added by EMS Institute Ownership Phase
-// ==========================================
 supportCounterSchema.add({
   instituteId: {
     type: mongoose.Schema.Types.ObjectId,
     default: null,
   },
 });
+
+supportCounterSchema.index({ instituteId: 1, name: 1 }, { unique: true, name: "institute_support_counter_unique" });
 
 const SupportCounter = mongoose.model(
   "SupportCounter",

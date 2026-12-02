@@ -62,7 +62,8 @@ const validateDates = (startAt, endAt) => {
 // ADMIN: GET ALL NOTICES
 export const getAdminAlertNotices = async (req, res, next) => {
   try {
-    const notices = await AlertNotice.find()
+    const instituteId = req.institute?.instituteId;
+    const notices = await AlertNotice.find({ instituteId })
       .sort({ createdAt: -1 })
       .limit(200)
       .lean();
@@ -79,6 +80,7 @@ export const getAdminAlertNotices = async (req, res, next) => {
 // ADMIN: CREATE NOTICE
 export const createAlertNotice = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (!req.file) {
       return sendError(res, 400, "Please upload a notice image.");
     }
@@ -100,6 +102,7 @@ export const createAlertNotice = async (req, res, next) => {
     }
 
     const notice = await AlertNotice.create({
+      instituteId,
       title,
       image: getImagePath(req.file.filename),
       startAt: new Date(startAt),
@@ -125,13 +128,14 @@ export const createAlertNotice = async (req, res, next) => {
 // ADMIN: UPDATE NOTICE
 export const updateAlertNotice = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
 
     if (!mongoose.isValidObjectId(id)) {
       return sendError(res, 400, "Invalid notice ID.");
     }
 
-    const notice = await AlertNotice.findById(id);
+    const notice = await AlertNotice.findOne({ _id: id, instituteId });
 
     if (!notice) {
       return sendError(res, 404, "Notice not found.");
@@ -187,6 +191,7 @@ export const updateAlertNotice = async (req, res, next) => {
 // ADMIN: CHANGE STATUS
 export const updateAlertNoticeStatus = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
 
     if (!mongoose.isValidObjectId(id)) {
@@ -199,8 +204,8 @@ export const updateAlertNoticeStatus = async (req, res, next) => {
       return sendError(res, 400, "Invalid notice status.");
     }
 
-    const notice = await AlertNotice.findByIdAndUpdate(
-      id,
+    const notice = await AlertNotice.findOneAndUpdate(
+      { _id: id, instituteId },
       {
         status,
         updatedBy: req.user._id,
@@ -225,13 +230,14 @@ export const updateAlertNoticeStatus = async (req, res, next) => {
 // ADMIN: DELETE NOTICE
 export const deleteAlertNotice = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
 
     if (!mongoose.isValidObjectId(id)) {
       return sendError(res, 400, "Invalid notice ID.");
     }
 
-    const notice = await AlertNotice.findByIdAndDelete(id);
+    const notice = await AlertNotice.findOneAndDelete({ _id: id, instituteId });
 
     if (!notice) {
       return sendError(res, 404, "Notice not found.");
@@ -239,7 +245,7 @@ export const deleteAlertNotice = async (req, res, next) => {
 
     await Promise.all([
       deleteImageFile(notice.image),
-      AlertNoticeDismissal.deleteMany({ notice: id }),
+      AlertNoticeDismissal.deleteMany({ notice: id, instituteId }),
     ]);
 
     return res.json({
@@ -297,9 +303,11 @@ export const deleteAlertNotice = async (req, res, next) => {
 // Previously dismissed notices must also appear after refresh/login.
 export const getStudentAlertNotices = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const now = new Date();
 
     const notices = await AlertNotice.find({
+      instituteId,
       status: "Active",
       audience: "all",
       startAt: { $lte: now },
@@ -326,6 +334,7 @@ export const getStudentAlertNotices = async (req, res, next) => {
 // STUDENT: DISMISS NOTICE
 export const dismissStudentAlertNotice = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
 
     if (!mongoose.isValidObjectId(id)) {
@@ -335,6 +344,7 @@ export const dismissStudentAlertNotice = async (req, res, next) => {
     const notice = await AlertNotice.findOne({
       _id: id,
       status: "Active",
+      instituteId,
     }).select("_id");
 
     if (!notice) {
@@ -345,11 +355,13 @@ export const dismissStudentAlertNotice = async (req, res, next) => {
       {
         notice: id,
         studentUser: req.user._id,
+        instituteId,
       },
       {
         $setOnInsert: {
           notice: id,
           studentUser: req.user._id,
+          instituteId,
           dismissedAt: new Date(),
         },
       },

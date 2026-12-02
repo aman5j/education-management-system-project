@@ -10,11 +10,12 @@ const MAX_IMAGE_SIZE = 8 * 1024 * 1024;
 const sendError = (res, status, message) =>
   res.status(status).json({ success: false, message });
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsiteStudyResourceSettings.findOne({ key: "default" });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsiteStudyResourceSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
     settings = await WebsiteStudyResourceSettings.create({
+      instituteId,
       key: "default",
       items: [],
     });
@@ -65,9 +66,9 @@ const isValidDestination = (value) => {
 };
 
 // Admin: load current Study Resources settings.
-export const getWebsiteStudyResources = async (_req, res, next) => {
+export const getWebsiteStudyResources = async (req, res, next) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -102,6 +103,7 @@ export const uploadWebsiteStudyResourceImage = async (req, res, next) => {
     const version = crypto.randomUUID();
 
     await WebsiteBannerImage.create({
+      instituteId: req.institute?.instituteId,
       version,
       contentType: detectedMimeType,
       data: req.file.buffer,
@@ -232,6 +234,7 @@ export const updateWebsiteStudyResources = async (req, res, next) => {
     // Verify every image belongs to an uploaded image record.
     if (imageVersions.size) {
       const storedImages = await WebsiteBannerImage.find({
+      instituteId: req.institute?.instituteId,
         version: { $in: [...imageVersions] },
       })
         .select("version")
@@ -247,7 +250,7 @@ export const updateWebsiteStudyResources = async (req, res, next) => {
     }
 
     const settings = await WebsiteStudyResourceSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: {
           items,
@@ -276,9 +279,9 @@ export const updateWebsiteStudyResources = async (req, res, next) => {
 };
 
 // Public: return visible cards in the admin-defined order.
-export const getPublicWebsiteStudyResources = async (_req, res, next) => {
+export const getPublicWebsiteStudyResources = async (req, res, next) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     const items = (settings.items || [])
       .filter((item) => item.isVisible !== false)

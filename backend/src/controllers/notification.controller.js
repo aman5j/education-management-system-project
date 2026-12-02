@@ -32,6 +32,7 @@ export const getNotifications =
 
       const query = {
         recipient: req.user._id,
+        instituteId: req.institute?.instituteId,
       };
 
       if (unreadOnly === "true") {
@@ -62,6 +63,7 @@ export const getNotifications =
         Notification.countDocuments({
           recipient:
             req.user._id,
+          instituteId: req.institute?.instituteId,
           isRead: false,
         }),
       ]);
@@ -108,6 +110,7 @@ export const getUnreadCount =
       const count =
         await Notification.countDocuments({
           recipient: req.user._id,
+          instituteId: req.institute?.instituteId,
           isRead: false,
         });
 
@@ -159,6 +162,7 @@ export const markNotificationAsRead =
           {
             _id: id,
             recipient: req.user._id,
+            instituteId: req.institute?.instituteId,
           },
           {
             $set: {
@@ -210,6 +214,7 @@ export const markAllNotificationsAsRead =
       await Notification.updateMany(
         {
           recipient: req.user._id,
+          instituteId: req.institute?.instituteId,
           isRead: false,
         },
         {
@@ -265,6 +270,7 @@ export const deleteNotification =
         await Notification.findOneAndDelete({
           _id: id,
           recipient: req.user._id,
+          instituteId: req.institute?.instituteId,
         });
 
       if (!notification) {

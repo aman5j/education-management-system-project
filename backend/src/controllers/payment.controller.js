@@ -28,6 +28,7 @@ const getAuthenticatedStudentId =
       const student =
         await Student.findOne({
           email: req.user.email,
+          instituteId: req.institute?.instituteId,
         }).select("_id");
 
       return student?._id || null;
@@ -39,6 +40,7 @@ const getAuthenticatedStudentId =
 const syncAdmissionPaidAmount =
   async (
     admissionId,
+    instituteId,
     session
   ) => {
     const result =
@@ -49,6 +51,7 @@ const syncAdmissionPaidAmount =
               new mongoose.Types.ObjectId(
                 admissionId
               ),
+            instituteId,
             status: "Verified",
           },
         },
@@ -68,6 +71,7 @@ const syncAdmissionPaidAmount =
     await StudentAdmission.updateOne(
       {
         _id: admissionId,
+        instituteId,
       },
       {
         $set: {
@@ -88,12 +92,11 @@ const validateAdmissionAndStudent =
   async (
     studentId,
     admissionId,
+    instituteId,
     session
   ) => {
     const admission =
-      await StudentAdmission.findById(
-        admissionId
-      ).session(session);
+      await StudentAdmission.findOne({ _id: admissionId, instituteId }).session(session);
 
     if (!admission) {
       const error =
@@ -121,9 +124,7 @@ const validateAdmissionAndStudent =
     }
 
     const student =
-      await Student.findById(
-        studentId
-      ).session(session);
+      await Student.findOne({ _id: studentId, instituteId }).session(session);
 
     if (!student) {
       const error =
@@ -390,6 +391,7 @@ const validateAdmissionAndStudent =
 
 export const getPayments = async (req, res) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       search = "",
       status = "",
@@ -408,7 +410,7 @@ export const getPayments = async (req, res) => {
       100
     );
 
-    const query = {};
+    const query = { instituteId };
 
     /*
     |--------------------------------------------------------------------------
@@ -523,6 +525,7 @@ export const getPayments = async (req, res) => {
 
       if (searchTokens.length === 1) {
         matchingStudents = await Student.find({
+          instituteId,
           $or: [
             {
               firstName: regex,
@@ -575,6 +578,7 @@ export const getPayments = async (req, res) => {
         );
 
         matchingStudents = await Student.find({
+          instituteId,
           $and: tokenConditions,
         })
           .select("_id")
@@ -653,6 +657,7 @@ export const getPayments = async (req, res) => {
           path: "student_id",
           select:
             "rollNo firstName surname fatherName profileImage",
+          match: { instituteId },
         })
         .populate({
           path: "admission_id",
@@ -663,13 +668,16 @@ export const getPayments = async (req, res) => {
               path: "course_id",
               select:
                 "courseTitle courseType",
+              match: { instituteId },
             },
             {
               path: "batch_id",
               select:
                 "batch_name status",
+              match: { instituteId },
             },
           ],
+          match: { instituteId },
         })
         .sort(sortObject)
         .skip(skip)
@@ -728,6 +736,7 @@ export const getPayments = async (req, res) => {
 
 export const getStudentPaymentHistory = async (req, res) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { studentId } = req.params;
 
     if (!mongoose.Types.ObjectId.isValid(studentId)) {
@@ -743,7 +752,7 @@ export const getStudentPaymentHistory = async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-    const student = await Student.findById(studentId)
+    const student = await Student.findOne({ _id: studentId, instituteId })
       .select(
         "rollNo firstName surname fatherName mobile email profileImage"
       )
@@ -787,6 +796,7 @@ export const getStudentPaymentHistory = async (req, res) => {
 
     const payments = await Payment.find({
       student_id: studentId,
+      instituteId,
     })
       .populate({
         path: "admission_id",
@@ -796,10 +806,12 @@ export const getStudentPaymentHistory = async (req, res) => {
           {
             path: "course_id",
             select: "courseTitle courseType",
+            match: { instituteId },
           },
           {
             path: "batch_id",
             select: "batch_name status",
+            match: { instituteId },
           },
         ],
       })
@@ -908,14 +920,14 @@ export const getStudentPaymentHistory = async (req, res) => {
 
 export const getPayment = async (req, res) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const payment =
-      await Payment.findById(
-        req.params.id
-      )
+      await Payment.findOne({ _id: req.params.id, instituteId })
         .populate({
           path: "student_id",
           select:
             "rollNo firstName surname fatherName motherName mobile email profileImage",
+          match: { instituteId },
         })
         .populate({
           path: "admission_id",
@@ -926,13 +938,16 @@ export const getPayment = async (req, res) => {
               path: "course_id",
               select:
                 "courseTitle courseType duration durationUnit",
+              match: { instituteId },
             },
             {
               path: "batch_id",
               select:
                 "batch_name max_seats available_seats status",
+              match: { instituteId },
             },
           ],
+          match: { instituteId },
         })
         .lean();
 
@@ -1007,6 +1022,7 @@ export const getPayment = async (req, res) => {
 
 export const createPayment =
   async (req, res) => {
+    const instituteId = req.institute?.instituteId;
     const session =
       await mongoose.startSession();
 
@@ -1050,12 +1066,14 @@ export const createPayment =
             await validateAdmissionAndStudent(
               student_id,
               admission_id,
+              instituteId,
               session
             );
 
           const currentPaid =
             await syncAdmissionPaidAmount(
               admission_id,
+              instituteId,
               session
             );
 
@@ -1103,6 +1121,7 @@ export const createPayment =
             await Payment.findOne({
               receipt_no:
                 receiptNo.toUpperCase(),
+                instituteId,
             }).session(session);
 
           if (duplicate) {
@@ -1120,6 +1139,7 @@ export const createPayment =
             await Payment.create(
               [
                 {
+                  instituteId,
                   student_id,
                   admission_id,
                   amount:
@@ -1146,6 +1166,7 @@ export const createPayment =
 
           await syncAdmissionPaidAmount(
             admission_id,
+            instituteId,
             session
           );
 
@@ -1154,6 +1175,7 @@ export const createPayment =
 
           if (status === "Verified") {
             await notifyAdmins({
+              instituteId,
               title: "Payment Received",
               message: `A payment of ₹${numericAmount.toFixed(
                 2
@@ -1172,6 +1194,7 @@ export const createPayment =
 
           if (status === "Pending") {
             await notifyAdmins({
+              instituteId,
               title: "Payment Pending",
               message: `A payment of ₹${numericAmount.toFixed(
                 2
@@ -1192,9 +1215,7 @@ export const createPayment =
       );
 
       const populatedPayment =
-        await Payment.findById(
-          createdPayment._id
-        )
+        await Payment.findOne({ _id: createdPayment._id, instituteId })
           .populate(
             "student_id",
             "rollNo firstName surname mobile email"
@@ -1249,6 +1270,7 @@ export const createPayment =
 
 export const updatePayment =
   async (req, res) => {
+    const instituteId = req.institute?.instituteId;
     const session =
       await mongoose.startSession();
 
@@ -1257,10 +1279,7 @@ export const updatePayment =
 
       await session.withTransaction(
         async () => {
-          const payment =
-            await Payment.findById(
-              req.params.id
-            ).session(session);
+          const payment = await Payment.findOne({ _id: req.params.id, instituteId }).session(session);
 
           if (!payment) {
             const error =
@@ -1290,6 +1309,7 @@ export const updatePayment =
           await validateAdmissionAndStudent(
             newStudentId,
             newAdmissionId,
+            instituteId,
             session
           );
 
@@ -1326,9 +1346,7 @@ export const updatePayment =
             "Verified"
           ) {
             const admission =
-              await StudentAdmission.findById(
-                newAdmissionId
-              ).session(session);
+              await StudentAdmission.findOne({ _id: newAdmissionId, instituteId }).session(session);
 
             const otherPayments =
               await Payment.aggregate([
@@ -1338,6 +1356,7 @@ export const updatePayment =
                       new mongoose.Types.ObjectId(
                         newAdmissionId
                       ),
+                    instituteId,
                     status: "Verified",
                     _id: {
                       $ne:
@@ -1399,6 +1418,7 @@ export const updatePayment =
                   req.body.receipt_no
                     .trim()
                     .toUpperCase(),
+                instituteId,
                 _id: {
                   $ne:
                     payment._id,
@@ -1472,6 +1492,7 @@ export const updatePayment =
 
           await syncAdmissionPaidAmount(
             oldAdmissionId,
+            instituteId,
             session
           );
 
@@ -1481,6 +1502,7 @@ export const updatePayment =
           ) {
             await syncAdmissionPaidAmount(
               newAdmissionId,
+              instituteId,
               session
             );
           }
@@ -1491,9 +1513,7 @@ export const updatePayment =
       );
 
       const populatedPayment =
-        await Payment.findById(
-          updatedPayment._id
-        )
+        await Payment.findOne({ _id: updatedPayment._id, instituteId })
           .populate(
             "student_id",
             "rollNo firstName surname mobile email"
@@ -1548,16 +1568,14 @@ export const updatePayment =
 
 export const deletePayment =
   async (req, res) => {
+    const instituteId = req.institute?.instituteId;
     const session =
       await mongoose.startSession();
 
     try {
       await session.withTransaction(
         async () => {
-          const payment =
-            await Payment.findById(
-              req.params.id
-            ).session(session);
+          const payment = await Payment.findOne({ _id: req.params.id, instituteId }).session(session);
 
           if (!payment) {
             const error =
@@ -1576,6 +1594,7 @@ export const deletePayment =
           await Payment.deleteOne(
             {
               _id: payment._id,
+              instituteId,
             },
             {
               session,
@@ -1584,6 +1603,7 @@ export const deletePayment =
 
           await syncAdmissionPaidAmount(
             admissionId,
+            instituteId,
             session
           );
         }

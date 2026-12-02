@@ -25,7 +25,6 @@ const supportTicketSchema = new mongoose.Schema(
     ticketNumber: {
       type: String,
       required: true,
-      unique: true,
       trim: true,
       index: true,
     },
@@ -116,6 +115,11 @@ supportTicketSchema.add({
     default: null,
   },
 });
+
+supportTicketSchema.index(
+  { instituteId: 1, ticketNumber: 1 },
+  { unique: true, name: "institute_ticket_number_unique" }
+);
 
 const SupportTicket = mongoose.model(
   "SupportTicket",

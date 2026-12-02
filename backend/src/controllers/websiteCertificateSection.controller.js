@@ -26,15 +26,11 @@ const getDefaults = () => ({
   externalUrl: "",
 });
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsiteCertificateSectionSettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsiteCertificateSectionSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
-    settings = await WebsiteCertificateSectionSettings.create(
-      getDefaults()
-    );
+    settings = await WebsiteCertificateSectionSettings.create({ ...getDefaults(), instituteId });
   }
 
   return settings;
@@ -108,12 +104,12 @@ const serializeSettings = (settings) => {
 
 // Admin: get Certificate Section settings.
 export const getWebsiteCertificateSection = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -163,6 +159,7 @@ export const uploadWebsiteCertificateSectionImage = async (
     const version = crypto.randomUUID();
 
     createdImage = await WebsiteBannerImage.create({
+      instituteId: req.institute?.instituteId,
       version,
       contentType: detectedMimeType,
       data: req.file.buffer,
@@ -181,6 +178,7 @@ export const uploadWebsiteCertificateSectionImage = async (
   } catch (error) {
     if (createdImage?.version) {
       await WebsiteBannerImage.deleteOne({
+      instituteId: req.institute?.instituteId,
         version: createdImage.version,
       }).catch(() => {});
     }
@@ -325,6 +323,7 @@ export const updateWebsiteCertificateSection = async (
       }
 
       const imageExists = await WebsiteBannerImage.exists({
+      instituteId: req.institute?.instituteId,
         version: imageVersion,
       });
 
@@ -352,7 +351,7 @@ export const updateWebsiteCertificateSection = async (
     };
 
     const settings = await WebsiteCertificateSectionSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: update,
         $setOnInsert: { key: "default" },
@@ -379,12 +378,12 @@ export const updateWebsiteCertificateSection = async (
 
 // Public: return enabled Certificate Section content only.
 export const getPublicWebsiteCertificateSection = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
     const data = serializeSettings(settings);
 
     if (!data.enabled) {

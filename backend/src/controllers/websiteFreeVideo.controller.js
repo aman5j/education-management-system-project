@@ -64,13 +64,11 @@ const extractYouTubeId = (rawUrl) => {
 const getCanonicalUrl = (videoId) =>
   `https://www.youtube.com/watch?v=${videoId}`;
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsiteFreeVideoSettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsiteFreeVideoSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
-    settings = await WebsiteFreeVideoSettings.create(getDefaults());
+    settings = await WebsiteFreeVideoSettings.create({ ...getDefaults(), instituteId });
   }
 
   return settings;
@@ -110,12 +108,12 @@ const serializeSettings = (settings, publicOnly = false) => {
 
 // Admin: get Free Videos settings.
 export const getWebsiteFreeVideoSettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -239,7 +237,7 @@ export const updateWebsiteFreeVideoSettings = async (
     }
 
     const settings = await WebsiteFreeVideoSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: {
           enabled,
@@ -275,12 +273,12 @@ export const updateWebsiteFreeVideoSettings = async (
 
 // Public: return enabled section and visible videos.
 export const getPublicWebsiteFreeVideos = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
     const data = serializeSettings(settings, true);
 
     if (!data.enabled || data.videos.length === 0) {

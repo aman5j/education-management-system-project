@@ -33,17 +33,19 @@ const getPagination = (query) => {
 
 export const getStudentReportFilters = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const [courses, batches] = await Promise.all([
-      Course.find({})
+      Course.find({ instituteId })
         .select("_id courseTitle courseType status")
         .sort({ courseTitle: 1 })
         .lean(),
 
-      Batch.find({})
+      Batch.find({ instituteId })
         .select("_id course_id batch_name status")
         .populate({
           path: "course_id",
           select: "courseTitle courseType",
+          match: { instituteId },
         })
         .sort({ batch_name: 1 })
         .lean(),
@@ -60,6 +62,7 @@ export const getStudentReportFilters = async (req, res, next) => {
 
 export const getStudentReport = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       date_from = "",
       date_to = "",
@@ -70,7 +73,7 @@ export const getStudentReport = async (req, res, next) => {
     } = req.query;
 
     const { page, limit, skip } = getPagination(req.query);
-    const studentMatch = {};
+    const studentMatch = { instituteId };
 
     if (status) {
       const allowedStatuses = ["active", "inactive"];
@@ -130,7 +133,7 @@ export const getStudentReport = async (req, res, next) => {
     }
 
     if (course_id || batch_id) {
-      const admissionMatch = {};
+      const admissionMatch = { instituteId };
 
       if (course_id) {
         if (!mongoose.Types.ObjectId.isValid(course_id)) {
@@ -236,6 +239,7 @@ export const getStudentReport = async (req, res, next) => {
     const admissions = studentIds.length
       ? await StudentAdmission.find({
           student_id: { $in: studentIds },
+          instituteId,
         })
           .select(
             "student_id course_id batch_id admission_date status final_amount paid_amount"
@@ -243,10 +247,12 @@ export const getStudentReport = async (req, res, next) => {
           .populate({
             path: "course_id",
             select: "courseTitle courseType",
+            match: { instituteId },
           })
           .populate({
             path: "batch_id",
             select: "batch_name status",
+            match: { instituteId },
           })
           .sort({ admission_date: -1, _id: -1 })
           .lean()

@@ -23,13 +23,11 @@ const getDefaults = () => ({
   logos: [],
 });
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsitePartnerSettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsitePartnerSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
-    settings = await WebsitePartnerSettings.create(getDefaults());
+    settings = await WebsitePartnerSettings.create({ ...getDefaults(), instituteId });
   }
 
   return settings;
@@ -69,12 +67,12 @@ const serializeSettings = (settings) => {
 
 // Admin: load Partners settings.
 export const getWebsitePartnerSettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -122,6 +120,7 @@ export const uploadWebsitePartnerLogo = async (
     const version = crypto.randomUUID();
 
     createdImage = await WebsiteBannerImage.create({
+      instituteId: req.institute?.instituteId,
       version,
       contentType: "image/jpeg",
       data: req.file.buffer,
@@ -140,6 +139,7 @@ export const uploadWebsitePartnerLogo = async (
   } catch (error) {
     if (createdImage?.version) {
       await WebsiteBannerImage.deleteOne({
+      instituteId: req.institute?.instituteId,
         version: createdImage.version,
       }).catch(() => {});
     }
@@ -264,6 +264,7 @@ export const updateWebsitePartnerSettings = async (
     // Confirm that every image version exists in shared image storage.
     if (imageVersions.size > 0) {
       const storedImages = await WebsiteBannerImage.find({
+      instituteId: req.institute?.instituteId,
         version: { $in: [...imageVersions] },
         contentType: "image/jpeg",
       })
@@ -280,7 +281,7 @@ export const updateWebsitePartnerSettings = async (
     }
 
     const settings = await WebsitePartnerSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: {
           enabled,
@@ -317,12 +318,12 @@ export const updateWebsitePartnerSettings = async (
 
 // Public: return enabled Partners content.
 export const getPublicWebsitePartners = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
     const data = serializeSettings(settings);
 
     if (!data.enabled || data.logos.length === 0) {

@@ -20,13 +20,11 @@ const getDefaults = () => ({
   jobs: [],
 });
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsiteCareerSettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsiteCareerSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
-    settings = await WebsiteCareerSettings.create(getDefaults());
+    settings = await WebsiteCareerSettings.create({ ...getDefaults(), instituteId });
   }
 
   return settings;
@@ -81,12 +79,12 @@ const serializeSettings = (settings, publicOnly = false) => {
 
 // Admin: get Careers settings.
 export const getWebsiteCareerSettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -159,6 +157,7 @@ export const updateWebsiteCareerSettings = async (
 
     const existingSettings = await WebsiteCareerSettings.findOne({
       key: "default",
+      instituteId: req.institute?.instituteId,
     }).lean();
 
     const previousJobs = new Map(
@@ -286,7 +285,7 @@ export const updateWebsiteCareerSettings = async (
     }
 
     const settings = await WebsiteCareerSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: {
           enabled,
@@ -322,12 +321,12 @@ export const updateWebsiteCareerSettings = async (
 
 // Public: return enabled Careers section and visible jobs.
 export const getPublicWebsiteCareerSettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
     const data = serializeSettings(settings, true);
 
     if (!data.enabled || data.jobs.length === 0) {

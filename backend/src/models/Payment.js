@@ -43,10 +43,8 @@ const paymentSchema = new mongoose.Schema(
     receipt_no: {
       type: String,
       required: true,
-      unique: true,
       trim: true,
       uppercase: true,
-      index: true,
     },
 
     notes: {
@@ -73,6 +71,13 @@ const paymentSchema = new mongoose.Schema(
   }
 );
 
+paymentSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+
 paymentSchema.index({
   student_id: 1,
   admission_id: 1,
@@ -82,20 +87,7 @@ paymentSchema.index({
   payment_date: -1,
 });
 
-paymentSchema.index({
-  receipt_no: 1,
-});
-
-// ==========================================
-// Institute ownership metadata
-// Added by EMS Institute Ownership Phase
-// ==========================================
-paymentSchema.add({
-  instituteId: {
-    type: mongoose.Schema.Types.ObjectId,
-    default: null,
-  },
-});
+paymentSchema.index({ instituteId: 1, receipt_no: 1 }, { unique: true, name: "institute_receipt_unique" });
 
 const Payment = mongoose.model(
   "Payment",

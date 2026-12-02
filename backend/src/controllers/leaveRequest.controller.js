@@ -53,20 +53,20 @@ const getDatesBetween = (fromDate, toDate) => {
   return dates;
 };
 
-const populateLeave = (query) =>
+const populateLeave = (query, instituteId) =>
   query
-    .populate("student_id", "rollNo firstName surname mobile email")
-    .populate("course_id", "courseTitle")
-    .populate("batch_id", "batch_name")
-    .populate("reviewer_id", "name email")
-    .populate("admission_id", "admission_date status");
+    .populate({ path: "student_id", select: "rollNo firstName surname mobile email", match: { instituteId } })
+    .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
+    .populate({ path: "batch_id", select: "batch_name", match: { instituteId } })
+    .populate({ path: "reviewer_id", select: "name email", match: { instituteId } })
+    .populate({ path: "admission_id", select: "admission_date status", match: { instituteId } });
 
 const getAuthenticatedStudent = async (req) => {
   if (req.user?.role !== "student" || !req.user.studentRecord) {
     return null;
   }
 
-  return Student.findById(req.user.studentRecord)
+  return Student.findOne({ _id: req.user.studentRecord, instituteId: req.institute?.instituteId })
     .select("_id status")
     .lean();
 };
@@ -78,6 +78,7 @@ const getAuthenticatedStudent = async (req) => {
  */
 export const getMyLeaveAdmissions = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const student = await getAuthenticatedStudent(req);
 
     if (!student) {
@@ -87,9 +88,10 @@ export const getMyLeaveAdmissions = async (req, res, next) => {
     const admissions = await StudentAdmission.find({
       student_id: student._id,
       status: "Active",
+      instituteId,
     })
-      .populate("course_id", "courseTitle")
-      .populate("batch_id", "batch_name")
+      .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
+      .populate({ path: "batch_id", select: "batch_name", match: { instituteId } })
       .sort({ admission_date: -1 })
       .lean();
 
@@ -115,6 +117,7 @@ export const getMyLeaveAdmissions = async (req, res, next) => {
  */
 export const createMyLeaveRequest = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const student = await getAuthenticatedStudent(req);
 
     if (!student) {
@@ -182,6 +185,7 @@ export const createMyLeaveRequest = async (req, res, next) => {
       _id: admission_id,
       student_id: student._id,
       status: "Active",
+      instituteId,
     }).select("_id course_id batch_id");
 
     if (!admission) {
@@ -193,6 +197,7 @@ export const createMyLeaveRequest = async (req, res, next) => {
     const overlapping = await LeaveRequest.findOne({
       student_id: student._id,
       admission_id: admission._id,
+      instituteId,
       status: { $in: ["Pending", "Approved"] },
       from_date: { $lte: toDate },
       to_date: { $gte: fromDate },
@@ -207,6 +212,7 @@ export const createMyLeaveRequest = async (req, res, next) => {
     }
 
     const request = await LeaveRequest.create({
+      instituteId,
       student_id: student._id,
       admission_id: admission._id,
       course_id: admission.course_id,
@@ -219,7 +225,8 @@ export const createMyLeaveRequest = async (req, res, next) => {
     });
 
     const populated = await populateLeave(
-      LeaveRequest.findById(request._id)
+      LeaveRequest.findOne({ _id: request._id, instituteId }),
+      instituteId
     );
 
     return res.status(201).json({
@@ -239,6 +246,7 @@ export const createMyLeaveRequest = async (req, res, next) => {
  */
 export const getMyLeaveRequests = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const student = await getAuthenticatedStudent(req);
 
     if (!student) {
@@ -246,7 +254,8 @@ export const getMyLeaveRequests = async (req, res, next) => {
     }
 
     const requests = await populateLeave(
-      LeaveRequest.find({ student_id: student._id })
+      LeaveRequest.find({ student_id: student._id, instituteId }),
+      instituteId
     ).sort({ createdAt: -1 });
 
     return res.status(200).json({
@@ -265,6 +274,7 @@ export const getMyLeaveRequests = async (req, res, next) => {
  */
 export const cancelMyLeaveRequest = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const student = await getAuthenticatedStudent(req);
 
     if (!student) {
@@ -278,6 +288,7 @@ export const cancelMyLeaveRequest = async (req, res, next) => {
     const request = await LeaveRequest.findOne({
       _id: req.params.id,
       student_id: student._id,
+      instituteId,
     });
 
     if (!request) {
@@ -307,9 +318,10 @@ export const cancelMyLeaveRequest = async (req, res, next) => {
  */
 export const getLeaveRequests = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { status, from, to, page = 1, limit = 20 } = req.query;
 
-    const filter = {};
+    const filter = { instituteId };
 
     if (status) {
       if (!["Pending", "Approved", "Rejected", "Cancelled"].includes(status)) {
@@ -336,7 +348,7 @@ export const getLeaveRequests = async (req, res, next) => {
     const limitNumber = Math.min(Math.max(Number(limit) || 20, 1), 100);
 
     const [requests, total] = await Promise.all([
-      populateLeave(LeaveRequest.find(filter))
+      populateLeave(LeaveRequest.find(filter), instituteId)
         .sort({ createdAt: -1 })
         .skip((pageNumber - 1) * limitNumber)
         .limit(limitNumber)
@@ -370,6 +382,7 @@ export const getLeaveRequests = async (req, res, next) => {
  */
 export const reviewLeaveRequest = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { decision, admin_remark = "" } = req.body;
 
     if (!isValidId(req.params.id)) {
@@ -387,7 +400,7 @@ export const reviewLeaveRequest = async (req, res, next) => {
       return fail(res, 400, "Remark must be text up to 1000 characters.");
     }
 
-    const request = await LeaveRequest.findById(req.params.id);
+    const request = await LeaveRequest.findOne({ _id: req.params.id, instituteId });
 
     if (!request) {
       return fail(res, 404, "Leave request not found.");
@@ -407,6 +420,7 @@ export const reviewLeaveRequest = async (req, res, next) => {
       // Present/Late attendance must never be silently overwritten.
       const existingRecords = await Attendance.find({
         student_id: request.student_id,
+        instituteId,
         attendance_date: { $in: dates },
       })
         .select("attendance_date status")
@@ -437,6 +451,7 @@ export const reviewLeaveRequest = async (req, res, next) => {
           await Attendance.updateOne(
             {
               student_id: request.student_id,
+              instituteId,
               attendance_date: date,
               status: "Absent",
             },
@@ -453,7 +468,9 @@ export const reviewLeaveRequest = async (req, res, next) => {
         } else {
           try {
             await Attendance.create({
+              instituteId,
               student_id: request.student_id,
+              instituteId,
               course_id: request.course_id,
               batch_id: request.batch_id,
               attendance_date: date,
@@ -467,6 +484,7 @@ export const reviewLeaveRequest = async (req, res, next) => {
 
             const latest = await Attendance.findOne({
               student_id: request.student_id,
+              instituteId,
               attendance_date: date,
             }).select("status");
 
@@ -493,7 +511,8 @@ export const reviewLeaveRequest = async (req, res, next) => {
     await request.save();
 
     const populated = await populateLeave(
-      LeaveRequest.findById(request._id)
+      LeaveRequest.findOne({ _id: request._id, instituteId }),
+      instituteId
     );
 
     return res.status(200).json({

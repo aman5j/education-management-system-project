@@ -24,6 +24,7 @@ const serializeStaff = (user) => {
 // GET /api/staff
 export const listStaff = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       search = "",
       status = "",
@@ -34,7 +35,7 @@ export const listStaff = async (req, res, next) => {
     const pageNumber = Math.max(Number(page) || 1, 1);
     const limitNumber = Math.min(Math.max(Number(limit) || 10, 1), 100);
 
-    const filter = { role: "staff" };
+    const filter = { role: "staff", instituteId };
 
     if (status && ["active", "suspended"].includes(status)) {
       filter.status = status;
@@ -57,6 +58,7 @@ export const listStaff = async (req, res, next) => {
         .populate({
           path: "assignedRole",
           select: "name label permissions isActive roleType isSystem",
+          match: { instituteId },
         })
         .sort({ createdAt: -1 })
         .skip((pageNumber - 1) * limitNumber)
@@ -102,6 +104,7 @@ export const listStaff = async (req, res, next) => {
 // POST /api/staff
 export const createStaff = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { name, email, password, phone = "", assignedRoleId } = req.body;
 
     if (
@@ -154,6 +157,7 @@ export const createStaff = async (req, res, next) => {
 
     const role = await Role.findOne({
       _id: assignedRoleId,
+      instituteId,
       roleType: "staff",
       isSystem: false,
       isActive: true,
@@ -178,6 +182,7 @@ export const createStaff = async (req, res, next) => {
     }
 
     const user = await User.create({
+      instituteId,
       name: name.trim(),
       email: normalizedEmail,
       password,
@@ -188,9 +193,10 @@ export const createStaff = async (req, res, next) => {
       createdBy: req.user._id,
     });
 
-    const safeUser = await User.findById(user._id).populate({
+    const safeUser = await User.findOne({ _id: user._id, instituteId }).populate({
       path: "assignedRole",
       select: "name label permissions isActive roleType isSystem",
+      match: { instituteId },
     });
 
     return res.status(201).json({
@@ -219,6 +225,7 @@ const isValidStaffId = (id) =>
 // PATCH /api/staff/:id/status
 export const updateStaffStatus = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
     const { status } = req.body;
 
@@ -239,6 +246,7 @@ export const updateStaffStatus = async (req, res, next) => {
     const staff = await User.findOne({
       _id: id,
       role: "staff",
+      instituteId,
     }).select("+refreshTokenHash");
 
     if (!staff) {
@@ -278,6 +286,7 @@ export const updateStaffStatus = async (req, res, next) => {
 // PATCH /api/staff/:id/password
 export const resetStaffPassword = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
     const { newPassword } = req.body;
 
@@ -302,6 +311,7 @@ export const resetStaffPassword = async (req, res, next) => {
     const staff = await User.findOne({
       _id: id,
       role: "staff",
+      instituteId,
     }).select("+refreshTokenHash");
 
     if (!staff) {

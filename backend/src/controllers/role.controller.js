@@ -49,7 +49,9 @@ const serializeRole = (role) => ({
 // GET /api/roles
 export const listRoles = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const roles = await Role.find({
+      instituteId,
       roleType: "staff",
       isSystem: false,
     })
@@ -99,6 +101,7 @@ export const listAvailablePermissions = async (req, res, next) => {
 // POST /api/roles
 export const createRole = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { name, label, description, permissions } = req.body;
 
     if (
@@ -154,6 +157,7 @@ export const createRole = async (req, res, next) => {
 
     const existingRole = await Role.findOne({
       name: normalizedName,
+      instituteId,
     }).select("_id");
 
     if (existingRole) {
@@ -164,6 +168,7 @@ export const createRole = async (req, res, next) => {
     }
 
     const role = await Role.create({
+      instituteId,
       name: normalizedName,
       label: normalizedLabel,
       description: description?.trim() || "",
@@ -186,6 +191,7 @@ export const createRole = async (req, res, next) => {
 // PUT /api/roles/:id
 export const updateRole = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
     const { label, description, permissions, isActive } = req.body;
 
@@ -196,7 +202,7 @@ export const updateRole = async (req, res, next) => {
       });
     }
 
-    const role = await Role.findById(id);
+    const role = await Role.findOne({ _id: id, instituteId });
 
     if (!role || role.roleType !== "staff" || role.isSystem) {
       return res.status(404).json({
@@ -261,6 +267,7 @@ export const updateRole = async (req, res, next) => {
         const assignedUsers = await User.exists({
           assignedRole: role._id,
           role: "staff",
+          instituteId,
         });
 
         if (assignedUsers) {
@@ -290,6 +297,7 @@ export const updateRole = async (req, res, next) => {
 // DELETE /api/roles/:id
 export const deleteRole = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
 
     if (!/^[a-f\d]{24}$/i.test(id)) {
@@ -299,7 +307,7 @@ export const deleteRole = async (req, res, next) => {
       });
     }
 
-    const role = await Role.findById(id);
+    const role = await Role.findOne({ _id: id, instituteId });
 
     if (!role || role.roleType !== "staff" || role.isSystem) {
       return res.status(404).json({
@@ -311,6 +319,7 @@ export const deleteRole = async (req, res, next) => {
     const assignedUsers = await User.exists({
       assignedRole: role._id,
       role: "staff",
+      instituteId,
     });
 
     if (assignedUsers) {
@@ -321,7 +330,7 @@ export const deleteRole = async (req, res, next) => {
       });
     }
 
-    await Role.deleteOne({ _id: role._id });
+    await Role.deleteOne({ _id: role._id, instituteId });
 
     return res.status(200).json({
       success: true,

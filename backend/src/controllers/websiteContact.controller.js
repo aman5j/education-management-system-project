@@ -17,15 +17,14 @@ const fail = (res, status, message) => {
   });
 };
 
-const getOrCreateSettings = async () => {
+const getOrCreateSettings = async (instituteId) => {
   let settings = await WebsiteContactSettings.findOne({
     key: "default",
+    instituteId,
   });
 
   if (!settings) {
-    settings = await WebsiteContactSettings.create(
-      DEFAULT_SETTINGS
-    );
+    settings = await WebsiteContactSettings.create({ ...DEFAULT_SETTINGS, instituteId });
   }
 
   return settings;
@@ -38,7 +37,7 @@ export const getWebsiteContactSettings = async (
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -107,7 +106,7 @@ export const updateWebsiteContactSettings = async (
     updates.updatedBy = req.user._id;
 
     const settings = await WebsiteContactSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: updates,
         $setOnInsert: {
@@ -140,10 +139,12 @@ export const getPublicContactData = async (req, res, next) => {
   try {
     const [settings, institute, courses] = await Promise.all([
       WebsiteContactSettings.findOne({
+        instituteId: req.institute?.instituteId,
         key: "default",
       }).lean(),
 
       InstituteSettings.findOne({
+        instituteId: req.institute?.instituteId,
         key: "default",
       })
         .select("instituteName email phone")
@@ -151,6 +152,7 @@ export const getPublicContactData = async (req, res, next) => {
 
       // Match Published regardless of capitalization or surrounding spaces.
       Course.find({
+        instituteId: req.institute?.instituteId,
         status: {
           $regex: /^\s*published\s*$/i,
         },

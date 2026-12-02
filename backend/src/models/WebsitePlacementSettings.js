@@ -51,7 +51,6 @@ const websitePlacementSettingsSchema = new mongoose.Schema(
     key: {
       type: String,
       default: "default",
-      unique: true,
       immutable: true,
     },
     enabled: {
@@ -100,6 +99,8 @@ websitePlacementSettingsSchema.add({
     default: null,
   },
 });
+
+websitePlacementSettingsSchema.index({ instituteId: 1, key: 1 }, { unique: true, name: "institute_key_unique" });
 
 export default mongoose.model(
   "WebsitePlacementSettings",

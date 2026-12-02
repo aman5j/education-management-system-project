@@ -98,13 +98,12 @@ const normalizeMenuItem = (item, isChild = false) => {
   return normalized;
 };
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsiteMenuSettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsiteMenuSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
     settings = await WebsiteMenuSettings.create({
+      instituteId,
       key: "default",
       items: DEFAULT_ITEMS,
     });
@@ -114,12 +113,12 @@ const getOrCreateSettings = async () => {
 };
 
 export const getWebsiteMenuSettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -175,7 +174,7 @@ export const updateWebsiteMenuSettings = async (
     }
 
     const settings = await WebsiteMenuSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: {
           items,

@@ -26,16 +26,18 @@ const isValidDateInput = (value) =>
 
 export const getFeeReportFilters = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const [courses, batches] = await Promise.all([
-      Course.find({})
+      Course.find({ instituteId })
         .select("_id courseTitle courseType")
         .sort({ courseTitle: 1 })
         .lean(),
 
-      Batch.find({})
+      Batch.find({ instituteId })
         .populate({
           path: "course_id",
           select: "_id courseTitle courseType",
+          match: { instituteId },
         })
         .select("_id batch_name course_id status")
         .sort({ batch_name: 1 })
@@ -57,6 +59,7 @@ export const getFeeReportFilters = async (req, res, next) => {
 
 export const getFeeReport = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       date_from = "",
       date_to = "",
@@ -66,7 +69,7 @@ export const getFeeReport = async (req, res, next) => {
     } = req.query;
 
     const { page, limit } = getPagination(req.query);
-    const match = {};
+    const match = { instituteId };
 
     if (course_id) {
       if (!mongoose.Types.ObjectId.isValid(course_id)) {
@@ -144,14 +147,17 @@ export const getFeeReport = async (req, res, next) => {
       .populate({
         path: "student_id",
         select: "_id rollNo firstName surname mobile email status",
+        match: { instituteId },
       })
       .populate({
         path: "course_id",
         select: "_id courseTitle courseType",
+        match: { instituteId },
       })
       .populate({
         path: "batch_id",
         select: "_id batch_name status",
+        match: { instituteId },
       })
       .sort({
         admission_date: -1,

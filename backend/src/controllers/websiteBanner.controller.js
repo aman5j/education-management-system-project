@@ -12,13 +12,12 @@ const sendError = (res, status, message) =>
     message,
   });
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsiteBannerSettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsiteBannerSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
     settings = await WebsiteBannerSettings.create({
+      instituteId,
       key: "default",
       slides: [],
     });
@@ -117,9 +116,9 @@ const getImageBuffer = (rawData) => {
 };
 
 
-export const getWebsiteBannerSettings = async (_req, res, next) => {
+export const getWebsiteBannerSettings = async (req, res, next) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -155,7 +154,7 @@ export const uploadWebsiteBannerSlide = async (req, res, next) => {
       );
     }
 
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
     const slideKey = String(req.body?.slideKey || "").trim();
 
     const existingSlide = slideKey
@@ -177,6 +176,7 @@ export const uploadWebsiteBannerSlide = async (req, res, next) => {
     const version = crypto.randomUUID();
 
     createdImage = await WebsiteBannerImage.create({
+      instituteId: req.institute?.instituteId,
       version,
       contentType: detectedMimeType,
       data: req.file.buffer,
@@ -207,6 +207,7 @@ export const uploadWebsiteBannerSlide = async (req, res, next) => {
     // Remove the replaced binary only after settings are saved.
     if (oldImageVersion) {
         await WebsiteBannerImage.deleteOne({
+      instituteId: req.institute?.instituteId,
             version: oldImageVersion,
         }).catch(() => {});
     }
@@ -221,6 +222,7 @@ export const uploadWebsiteBannerSlide = async (req, res, next) => {
   } catch (error) {
     if (createdImage?.version) {
       await WebsiteBannerImage.deleteOne({
+      instituteId: req.institute?.instituteId,
         version: createdImage.version,
       }).catch(() => {});
     }
@@ -231,7 +233,7 @@ export const uploadWebsiteBannerSlide = async (req, res, next) => {
 
 export const deleteWebsiteBannerSlide = async (req, res, next) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
     const slideKey = String(req.params.slideKey || "");
 
     const slide = settings.slides.find(
@@ -250,6 +252,7 @@ export const deleteWebsiteBannerSlide = async (req, res, next) => {
     await settings.save();
 
     await WebsiteBannerImage.deleteOne({
+      instituteId: req.institute?.instituteId,
       version: slide.imageVersion,
     });
 
@@ -271,7 +274,7 @@ export const reorderWebsiteBannerSlides = async (req, res, next) => {
       return sendError(res, 400, "Slide order must be an array.");
     }
 
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     const currentKeys = settings.slides.map((slide) => slide.key);
 
@@ -316,6 +319,7 @@ export const getWebsiteBannerImage = async (req, res, next) => {
 
     // Use lean() to retrieve the stored BSON data directly.
     const image = await WebsiteBannerImage.findOne({
+      instituteId: req.institute?.instituteId,
       version,
     })
       .select("version contentType data size")

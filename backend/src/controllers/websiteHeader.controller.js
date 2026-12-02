@@ -67,27 +67,23 @@ const isValidUrl = (value, allowRelative = true) => {
   }
 };
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsiteHeaderSettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsiteHeaderSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
-    settings = await WebsiteHeaderSettings.create(
-      DEFAULT_SETTINGS
-    );
+    settings = await WebsiteHeaderSettings.create({ ...DEFAULT_SETTINGS, instituteId });
   }
 
   return settings;
 };
 
 export const getWebsiteHeaderSettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -241,7 +237,7 @@ export const updateWebsiteHeaderSettings = async (
     updates.updatedBy = req.user._id;
 
     const settings = await WebsiteHeaderSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: updates,
         $unset: {

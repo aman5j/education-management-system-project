@@ -4,13 +4,12 @@ import mongoose from "mongoose";
 import Category from "../models/Category.js";
 import WebsiteCourseCategorySettings from "../models/WebsiteCourseCategorySettings.js";
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsiteCourseCategorySettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsiteCourseCategorySettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
     settings = await WebsiteCourseCategorySettings.create({
+      instituteId,
       key: "default",
       selectedCategoryIds: [],
     });
@@ -28,15 +27,16 @@ const sendError = (res, status, message) => {
 
 // Admin: fetch all existing categories and saved selections.
 export const getWebsiteCourseCategorySettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
     const [settings, categories] = await Promise.all([
-      getOrCreateSettings(),
+      getOrCreateSettings(req.institute?.instituteId),
 
-      Category.find({})
+      Category.find({
+        instituteId: req.institute?.instituteId,})
         .select(
           "_id categoryName categoryIcon displayOrder status"
         )
@@ -110,6 +110,7 @@ export const updateWebsiteCourseCategorySettings = async (
 
     // Only existing Active categories can be saved.
     const activeCategories = await Category.find({
+        instituteId: req.institute?.instituteId,
       _id: { $in: uniqueIds },
       status: "Active",
     })
@@ -126,7 +127,7 @@ export const updateWebsiteCourseCategorySettings = async (
 
     const settings =
       await WebsiteCourseCategorySettings.findOneAndUpdate(
-        { key: "default" },
+        { key: "default", instituteId: req.institute?.instituteId },
         {
           $set: {
             selectedCategoryIds: uniqueIds,
@@ -156,12 +157,12 @@ export const updateWebsiteCourseCategorySettings = async (
 
 // Public: return selected Active categories only.
 export const getPublicWebsiteCourseCategories = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     const selectedIds = (
       settings.selectedCategoryIds || []
@@ -177,6 +178,7 @@ export const getPublicWebsiteCourseCategories = async (
     }
 
     const categories = await Category.find({
+        instituteId: req.institute?.instituteId,
       _id: { $in: selectedIds },
       status: "Active",
     })

@@ -8,10 +8,8 @@ const studentSchema = new mongoose.Schema(
 
     rollNo: {
       type: String,
-      unique: true,
       sparse: true,
       trim: true,
-      index: true,
       required: true,
     },
 
@@ -93,7 +91,6 @@ const studentSchema = new mongoose.Schema(
     email: {
       type: String,
       required: [true, "Student email is required."],
-      unique: true,
       lowercase: true,
       trim: true,
       maxlength: 150,
@@ -235,6 +232,16 @@ const studentSchema = new mongoose.Schema(
 // TEXT SEARCH INDEX
 // ==========================================
 
+// ==========================================
+// Institute ownership metadata
+// ==========================================
+studentSchema.add({
+  instituteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null,
+  },
+});
+
 studentSchema.index({
   firstName: "text",
   surname: "text",
@@ -244,22 +251,14 @@ studentSchema.index({
   rollNo: "text",
 });
 
+studentSchema.index({ instituteId: 1, rollNo: 1 }, { unique: true, name: "institute_rollNo_unique" });
+studentSchema.index({ instituteId: 1, email: 1 }, { unique: true, name: "institute_email_unique" });
+
 
 
 // ==========================================
 // MODEL
 // ==========================================
-
-// ==========================================
-// Institute ownership metadata
-// Added by EMS Institute Ownership Phase
-// ==========================================
-studentSchema.add({
-  instituteId: {
-    type: mongoose.Schema.Types.ObjectId,
-    default: null,
-  },
-});
 
 const Student = mongoose.model(
   "Student",

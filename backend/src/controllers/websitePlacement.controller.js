@@ -21,13 +21,11 @@ const getDefaults = () => ({
   stories: [],
 });
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsitePlacementSettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsitePlacementSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
-    settings = await WebsitePlacementSettings.create(getDefaults());
+    settings = await WebsitePlacementSettings.create({ ...getDefaults(), instituteId });
   }
 
   return settings;
@@ -75,12 +73,12 @@ const serializeSettings = (settings, publicOnly = false) => {
 
 // Admin: get Placement Stories settings.
 export const getWebsitePlacementSettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     return res.status(200).json({
       success: true,
@@ -132,6 +130,7 @@ export const uploadWebsitePlacementImage = async (
     const version = crypto.randomUUID();
 
     createdImage = await WebsiteBannerImage.create({
+      instituteId: req.institute?.instituteId,
       version,
       contentType: "image/jpeg",
       data: req.file.buffer,
@@ -150,6 +149,7 @@ export const uploadWebsitePlacementImage = async (
   } catch (error) {
     if (createdImage?.version) {
       await WebsiteBannerImage.deleteOne({
+      instituteId: req.institute?.instituteId,
         version: createdImage.version,
       }).catch(() => {});
     }
@@ -277,6 +277,7 @@ export const updateWebsitePlacementSettings = async (
     // Verify that every referenced image exists and is a JPG.
     if (imageVersions.size > 0) {
       const storedImages = await WebsiteBannerImage.find({
+      instituteId: req.institute?.instituteId,
         version: { $in: [...imageVersions] },
         contentType: "image/jpeg",
       })
@@ -293,7 +294,7 @@ export const updateWebsitePlacementSettings = async (
     }
 
     const settings = await WebsitePlacementSettings.findOneAndUpdate(
-      { key: "default" },
+      { key: "default", instituteId: req.institute?.instituteId },
       {
         $set: {
           enabled,
@@ -328,12 +329,12 @@ export const updateWebsitePlacementSettings = async (
 
 // Public: return enabled Placement Stories and visible cards.
 export const getPublicWebsitePlacementSettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
     const data = serializeSettings(settings, true);
 
     if (!data.enabled || data.stories.length === 0) {

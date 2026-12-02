@@ -45,6 +45,7 @@ const validateAttendanceRelations = async ({
   student_id,
   course_id,
   batch_id,
+  instituteId,
 }) => {
   if (
     !student_id ||
@@ -58,15 +59,15 @@ const validateAttendanceRelations = async ({
   }
 
   const [student, course, batch] = await Promise.all([
-    Student.findById(student_id)
+    Student.findOne({ _id: student_id, instituteId })
       .select("_id status")
       .lean(),
 
-    Course.findById(course_id)
+    Course.findOne({ _id: course_id, instituteId })
       .select("_id")
       .lean(),
 
-    Batch.findById(batch_id)
+    Batch.findOne({ _id: batch_id, instituteId })
       .select("_id course_id")
       .lean(),
   ]);
@@ -97,6 +98,7 @@ const validateAttendanceRelations = async ({
     student_id: student._id,
     course_id: course._id,
     batch_id: batch._id,
+    instituteId,
     status: "Active",
   })
     .select("_id")
@@ -112,6 +114,7 @@ const validateAttendanceRelations = async ({
 
 export const getAttendance = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       date,
       from,
@@ -124,7 +127,7 @@ export const getAttendance = async (req, res, next) => {
       limit = 10,
     } = req.query;
 
-    const filter = {};
+    const filter = { instituteId };
 
     if (date) {
       const selectedDate = normalizeDate(date);
@@ -210,10 +213,10 @@ export const getAttendance = async (req, res, next) => {
 
     const [records, total] = await Promise.all([
       Attendance.find(filter)
-        .populate("student_id", "rollNo firstName surname")
-        .populate("course_id", "courseTitle")
-        .populate("batch_id", "batch_name")
-        .populate("marked_by", "name email")
+        .populate({ path: "student_id", select: "rollNo firstName surname", match: { instituteId } })
+        .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
+        .populate({ path: "batch_id", select: "batch_name", match: { instituteId } })
+        .populate({ path: "marked_by", select: "name email", match: { instituteId } })
         .sort({ attendance_date: -1, createdAt: -1 })
         .skip((pageNumber - 1) * limitNumber)
         .limit(limitNumber)
@@ -241,6 +244,7 @@ export const getAttendance = async (req, res, next) => {
 
 export const createAttendance = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       student_id,
       course_id,
@@ -284,6 +288,7 @@ export const createAttendance = async (req, res, next) => {
       student_id,
       course_id,
       batch_id,
+      instituteId,
     });
 
     if (relationError) {
@@ -294,6 +299,7 @@ export const createAttendance = async (req, res, next) => {
     }
 
     const record = await Attendance.create({
+      instituteId,
       student_id,
       course_id,
       batch_id,
@@ -303,11 +309,11 @@ export const createAttendance = async (req, res, next) => {
       marked_by: req.user._id,
     });
 
-    const populatedRecord = await Attendance.findById(record._id)
-      .populate("student_id", "rollNo firstName surname")
-      .populate("course_id", "courseTitle")
-      .populate("batch_id", "batch_name")
-      .populate("marked_by", "name email");
+    const populatedRecord = await Attendance.findOne({ _id: record._id, instituteId })
+      .populate({ path: "student_id", select: "rollNo firstName surname", match: { instituteId } })
+      .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
+      .populate({ path: "batch_id", select: "batch_name", match: { instituteId } })
+      .populate({ path: "marked_by", select: "name email", match: { instituteId } });
 
     return res.status(201).json({
       success: true,
@@ -328,6 +334,7 @@ export const createAttendance = async (req, res, next) => {
 
 export const updateAttendance = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
 
     if (!isValidId(id)) {
@@ -337,7 +344,7 @@ export const updateAttendance = async (req, res, next) => {
       });
     }
 
-    const record = await Attendance.findById(id);
+    const record = await Attendance.findOne({ _id: id, instituteId });
 
     if (!record) {
       return res.status(404).json({
@@ -374,11 +381,11 @@ export const updateAttendance = async (req, res, next) => {
 
     await record.save();
 
-    const updatedRecord = await Attendance.findById(record._id)
-      .populate("student_id", "rollNo firstName surname")
-      .populate("course_id", "courseTitle")
-      .populate("batch_id", "batch_name")
-      .populate("marked_by", "name email");
+    const updatedRecord = await Attendance.findOne({ _id: record._id, instituteId })
+      .populate({ path: "student_id", select: "rollNo firstName surname", match: { instituteId } })
+      .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
+      .populate({ path: "batch_id", select: "batch_name", match: { instituteId } })
+      .populate({ path: "marked_by", select: "name email", match: { instituteId } });
 
     return res.status(200).json({
       success: true,

@@ -81,7 +81,7 @@ export const getAdminCertificatePdf = async (req, res, next) => {
       return fail(res, 400, "Invalid certificate ID.");
     }
 
-    const certificate = await Certificate.findById(id)
+    const certificate = await Certificate.findOne({ _id: id, instituteId: req.institute?.instituteId })
       .select("_id generationState status certificateUrl")
       .lean();
 
@@ -131,6 +131,7 @@ export const getStudentCertificatePdf = async (
       _id: id,
       student_id: studentId,
       status: "Shared",
+      instituteId: req.institute?.instituteId,
       generationState: "Generated",
       certificateUrl: { $ne: "" },
     })

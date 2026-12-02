@@ -204,6 +204,7 @@ const getDuplicateMessage = (error) => {
 // POST /api/students/import
 export const importStudents = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const rows = req.body?.students;
 
     if (!Array.isArray(rows) || rows.length === 0) {
@@ -304,10 +305,12 @@ export const importStudents = async (req, res, next) => {
 
     const [existingRollNumbers, existingEmails] = await Promise.all([
       Student.find({ $or: rollConditions })
+        .where({ instituteId })
         .select("rollNo")
         .lean(),
 
       Student.find({ $or: emailConditions })
+        .where({ instituteId })
         .select("email")
         .lean(),
     ]);
@@ -372,6 +375,7 @@ export const importStudents = async (req, res, next) => {
       readyToInsert.map(async (candidate) => {
         const document = new Student({
           _id: candidate._id,
+          instituteId,
           ...candidate.student,
         });
 

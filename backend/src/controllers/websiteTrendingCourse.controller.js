@@ -5,13 +5,12 @@ import Course from "../models/Course.js";
 import Batch from "../models/Batch.js";
 import WebsiteTrendingCourseSettings from "../models/WebsiteTrendingCourseSettings.js";
 
-const getOrCreateSettings = async () => {
-  let settings = await WebsiteTrendingCourseSettings.findOne({
-    key: "default",
-  });
+const getOrCreateSettings = async (instituteId) => {
+  let settings = await WebsiteTrendingCourseSettings.findOne({ key: "default", instituteId });
 
   if (!settings) {
     settings = await WebsiteTrendingCourseSettings.create({
+      instituteId,
       key: "default",
       selectedCourseIds: [],
     });
@@ -20,12 +19,13 @@ const getOrCreateSettings = async () => {
   return settings;
 };
 
-const getBatchStatusMap = async (courseIds) => {
+const getBatchStatusMap = async (courseIds, instituteId) => {
   if (!courseIds.length) {
     return new Map();
   }
 
   const batches = await Batch.find({
+    instituteId,
     course_id: { $in: courseIds },
   })
     .select("course_id status")
@@ -89,15 +89,15 @@ const sendError = (res, status, message) =>
 
 // Admin: get all courses and the current selection.
 export const getTrendingCourseSettings = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
     const [settings, courses] = await Promise.all([
-      getOrCreateSettings(),
+      getOrCreateSettings(req.institute?.instituteId),
 
-      Course.find({})
+      Course.find({ instituteId: req.institute?.instituteId })
         .select(getCourseFields())
         .sort({
           displayOrder: 1,
@@ -108,7 +108,8 @@ export const getTrendingCourseSettings = async (
     ]);
 
     const batchStatusMap = await getBatchStatusMap(
-      courses.map((course) => course._id)
+      courses.map((course) => course._id),
+      req.institute?.instituteId
     );
 
     const enrichedCourses = courses.map((course) => ({
@@ -183,6 +184,7 @@ export const updateTrendingCourseSettings = async (
 
     if (uniqueIds.length > 0) {
       const publishedCourses = await Course.find({
+        instituteId: req.institute?.instituteId,
         _id: { $in: uniqueIds },
         status: "Published",
       })
@@ -200,7 +202,7 @@ export const updateTrendingCourseSettings = async (
 
     const settings =
       await WebsiteTrendingCourseSettings.findOneAndUpdate(
-        { key: "default" },
+        { key: "default", instituteId: req.institute?.instituteId },
         {
           $set: {
             selectedCourseIds: uniqueIds,
@@ -230,12 +232,12 @@ export const updateTrendingCourseSettings = async (
 
 // Public: only selected Published courses are returned.
 export const getPublicTrendingCourses = async (
-  _req,
+  req,
   res,
   next
 ) => {
   try {
-    const settings = await getOrCreateSettings();
+    const settings = await getOrCreateSettings(req.institute?.instituteId);
 
     const selectedIds = (
       settings.selectedCourseIds || []
@@ -249,6 +251,7 @@ export const getPublicTrendingCourses = async (
     }
 
     const courses = await Course.find({
+      instituteId: req.institute?.instituteId,
       _id: { $in: selectedIds },
       status: "Published",
     })
@@ -256,7 +259,8 @@ export const getPublicTrendingCourses = async (
       .lean();
 
     const batchStatusMap = await getBatchStatusMap(
-      courses.map((course) => course._id)
+      courses.map((course) => course._id),
+      req.institute?.instituteId
     );
 
     const courseMap = new Map(

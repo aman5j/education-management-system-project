@@ -16,7 +16,7 @@ const getLinkedStudent = async (req) => {
     return null;
   }
 
-  return Student.findById(studentId);
+  return Student.findOne({ _id: studentId, instituteId: req.institute?.instituteId });
 };
 
 // Return actual database fields belonging to the logged-in student.
@@ -55,7 +55,7 @@ export const getMyProfile = async (req, res, next) => {
       );
     }
 
-    const user = await User.findById(req.user._id).select(
+    const user = await User.findOne({ _id: req.user._id, instituteId: req.institute?.instituteId }).select(
       "name email role"
     );
 
@@ -90,7 +90,7 @@ export const updateMyProfile = async (req, res, next) => {
       return fail(res, 404, "Linked student record not found.");
     }
 
-    const user = await User.findById(req.user._id);
+    const user = await User.findOne({ _id: req.user._id, instituteId: req.institute?.instituteId });
 
     if (!user || user.role !== "student") {
       return fail(res, 404, "Student login account not found.");

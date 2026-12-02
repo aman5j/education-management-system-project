@@ -24,8 +24,8 @@ import ExamAccessRequest from "../models/ExamAccessRequest.js";
 const normalizeStudentEmail = (value) =>
   typeof value === "string" ? value.trim().toLowerCase() : "";
 
-const checkStudentEmailAvailable = async (email, excludeStudentId = null) => {
-  const filter = { email };
+const checkStudentEmailAvailable = async (instituteId, email, excludeStudentId = null) => {
+  const filter = { instituteId, email };
 
   if (excludeStudentId) {
     filter._id = { $ne: excludeStudentId };
@@ -87,6 +87,7 @@ const escapeRegex = (value) => {
 
 export const getAttendanceRoster = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { course_id, batch_id } = req.query;
 
     if (
@@ -105,6 +106,7 @@ export const getAttendanceRoster = async (req, res, next) => {
     const batch = await Batch.findOne({
       _id: batch_id,
       course_id,
+      instituteId,
     })
       .select("_id")
       .lean();
@@ -120,13 +122,14 @@ export const getAttendanceRoster = async (req, res, next) => {
     const admissions = await StudentAdmission.find({
       course_id,
       batch_id,
+      instituteId,
       status: "Active",
     })
       .select("student_id")
       .populate({
         path: "student_id",
         select: "_id rollNo firstName surname status",
-        match: { status: "active" },
+        match: { status: "active", instituteId },
       })
       .lean();
 
@@ -157,6 +160,7 @@ export const getAttendanceRoster = async (req, res, next) => {
 
 export const getStudents = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       search = "",
       status = "",
@@ -172,7 +176,7 @@ export const getStudents = async (req, res, next) => {
     const limitNumber = Math.min(Math.max(Number(limit) || 10, 1), 100);
     const skip = (pageNumber - 1) * limitNumber;
 
-    const filter = {};
+    const filter = { instituteId };
 
     if (status) {
       filter.status = status;
@@ -193,7 +197,7 @@ export const getStudents = async (req, res, next) => {
     }
 
     if (course_id || batch_id) {
-      const admissionFilter = {};
+      const admissionFilter = { instituteId };
 
       if (course_id) admissionFilter.course_id = course_id;
       if (batch_id) admissionFilter.batch_id = batch_id;
@@ -202,6 +206,7 @@ export const getStudents = async (req, res, next) => {
         const batchExists = await Batch.exists({
           _id: batch_id,
           course_id,
+          instituteId,
         });
 
         if (!batchExists) {
@@ -283,6 +288,7 @@ export const getStudents = async (req, res, next) => {
 
 export const getStudent = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
         success: false,
@@ -290,7 +296,7 @@ export const getStudent = async (req, res, next) => {
       });
     }
 
-    const student = await Student.findById(req.params.id).lean();
+    const student = await Student.findOne({ _id: req.params.id, instituteId }).lean();
 
     if (!student) {
       return res.status(404).json({
@@ -310,6 +316,7 @@ export const getStudent = async (req, res, next) => {
 
 export const createStudent = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       rollNo,
       firstName,
@@ -348,6 +355,7 @@ export const createStudent = async (req, res, next) => {
 
     const existingRollNo = await Student.findOne({
       rollNo: rollNo.trim(),
+      instituteId,
     });
 
     if (existingRollNo) {
@@ -384,7 +392,7 @@ export const createStudent = async (req, res, next) => {
       });
     }
 
-    const emailAvailable = await checkStudentEmailAvailable(normalizedEmail);
+    const emailAvailable = await checkStudentEmailAvailable(instituteId, normalizedEmail);
 
     if (!emailAvailable) {
       return res.status(409).json({
@@ -397,6 +405,7 @@ export const createStudent = async (req, res, next) => {
     let student;
 
       student = await Student.create({
+        instituteId,
         rollNo: rollNo.trim(),
         firstName: firstName.trim(),
         surname: surname?.trim() || "",
@@ -438,7 +447,13 @@ export const createStudent = async (req, res, next) => {
       data: student,
     });
   } catch (error) {
-    
+    if (error?.code === 11000 && error?.keyPattern?.rollNo) {
+      return res.status(409).json({
+        success: false,
+        message: "This roll number is already assigned to another student.",
+      });
+    }
+
     if (error?.code === 11000 && error?.keyPattern?.email) {
       return res.status(409).json({
         success: false,
@@ -452,8 +467,9 @@ export const createStudent = async (req, res, next) => {
 
 export const updateStudent = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
-    const student = await Student.findById(id);
+    const student = await Student.findOne({ _id: id, instituteId });
 
     if (!student) {
       return res.status(404).json({
@@ -532,6 +548,7 @@ export const updateStudent = async (req, res, next) => {
       }
 
       const emailAvailable = await checkStudentEmailAvailable(
+        instituteId,
         normalizedEmail,
         student._id
       );
@@ -599,6 +616,13 @@ export const updateStudent = async (req, res, next) => {
       data: student,
     });
   } catch (error) {    
+    if (error?.code === 11000 && error?.keyPattern?.rollNo) {
+      return res.status(409).json({
+        success: false,
+        message: "This roll number is already assigned to another student.",
+      });
+    }
+
     if (error?.code === 11000 && error?.keyPattern?.email) {
       return res.status(409).json({
         success: false,
@@ -613,6 +637,7 @@ export const updateStudent = async (req, res, next) => {
 
 export const deleteStudent = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -622,7 +647,7 @@ export const deleteStudent = async (req, res, next) => {
       });
     }
 
-    const student = await Student.findById(id);
+    const student = await Student.findOne({ _id: id, instituteId });
 
     if (!student) {
       return res.status(404).json({
@@ -634,19 +659,19 @@ export const deleteStudent = async (req, res, next) => {
     const studentId = student._id;
 
     const dependencyChecks = await Promise.all([
-      StudentAdmission.exists({ student_id: studentId }),
-      Payment.exists({ student_id: studentId }),
-      Attendance.exists({ student_id: studentId }),
-      User.exists({ studentRecord: studentId }),
-      ExamResult.exists({ student_id: studentId }),
-      HallTicket.exists({ student_id: studentId }),
-      PracticeAttempt.exists({ student_id: studentId }),
-      AssignmentSubmission.exists({ student_id: studentId }),
-      AssignmentEvaluation.exists({ student_id: studentId }),
-      Certificate.exists({ student_id: studentId }),
-      LeaveRequest.exists({ student_id: studentId }),
-      SupportTicket.exists({ student_id: studentId }),
-      ExamAccessRequest.exists({ student_id: studentId }),
+      StudentAdmission.exists({ student_id: studentId, instituteId }),
+      Payment.exists({ student_id: studentId, instituteId }),
+      Attendance.exists({ student_id: studentId, instituteId }),
+      User.exists({ studentRecord: studentId, instituteId }),
+      ExamResult.exists({ student_id: studentId, instituteId }),
+      HallTicket.exists({ student_id: studentId, instituteId }),
+      PracticeAttempt.exists({ student_id: studentId, instituteId }),
+      AssignmentSubmission.exists({ student_id: studentId, instituteId }),
+      AssignmentEvaluation.exists({ student_id: studentId, instituteId }),
+      Certificate.exists({ student_id: studentId, instituteId }),
+      LeaveRequest.exists({ student_id: studentId, instituteId }),
+      SupportTicket.exists({ student_id: studentId, instituteId }),
+      ExamAccessRequest.exists({ student_id: studentId, instituteId }),
     ]);
 
     const hasDependencies = dependencyChecks.some(Boolean);
@@ -674,6 +699,7 @@ export const deleteStudent = async (req, res, next) => {
 
 export const updateStudentStatus = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { status } = req.body;
 
     const allowedStatuses = ["active", "inactive"];
@@ -686,7 +712,7 @@ export const updateStudentStatus = async (req, res, next) => {
     }
 
     const student = await Student.findByIdAndUpdate(
-      req.params.id,
+      { _id: req.params.id, instituteId },
       { status },
       {
         new: true,

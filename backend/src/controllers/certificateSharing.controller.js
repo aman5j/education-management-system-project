@@ -18,13 +18,14 @@ const fail = (res, status, message) =>
 
 export const shareCertificate = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
 
     if (!mongoose.isValidObjectId(id)) {
       return fail(res, 400, "Invalid certificate ID.");
     }
 
-    const certificate = await Certificate.findById(id);
+    const certificate = await Certificate.findOne({ _id: id, instituteId });
 
     if (!certificate) {
       return fail(res, 404, "Certificate not found.");
@@ -83,6 +84,7 @@ export const shareCertificate = async (req, res, next) => {
     const updated = await Certificate.findOneAndUpdate(
       {
         _id: certificate._id,
+        instituteId,
         status: "Generated",
         generationState: "Generated",
         certificateUrl: { $ne: "" },
@@ -111,7 +113,7 @@ export const shareCertificate = async (req, res, next) => {
     );
 
     if (!updated) {
-      const latest = await Certificate.findById(id)
+      const latest = await Certificate.findOne({ _id: id, instituteId })
         .select("status generationState")
         .lean();
 
@@ -188,6 +190,7 @@ export const getMySharedCertificates = async (
 
     const certificates = await Certificate.find({
       student_id: studentId,
+      instituteId: req.institute?.instituteId,
       status: "Shared",
       generationState: "Generated",
       certificateUrl: { $ne: "" },

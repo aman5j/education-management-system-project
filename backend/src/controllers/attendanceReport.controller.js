@@ -38,6 +38,7 @@ const sendError = (res, status, message) =>
 
 export const getAttendanceReport = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const {
       from,
       to,
@@ -48,7 +49,7 @@ export const getAttendanceReport = async (req, res, next) => {
       status,
     } = req.query;
 
-    const filter = {};
+    const filter = { instituteId };
 
     if (from || to) {
       const start = from ? parseDate(from) : null;
@@ -118,6 +119,7 @@ export const getAttendanceReport = async (req, res, next) => {
       );
 
       const matchingStudents = await Student.find({
+        instituteId,
         $or: [
           { firstName: searchRegex },
           { surname: searchRegex },
@@ -282,6 +284,7 @@ export const getAttendanceReport = async (req, res, next) => {
             from: "students",
             localField: "_id",
             foreignField: "_id",
+            pipeline: [{ $match: { instituteId } }],
             as: "student",
           },
         },
@@ -327,6 +330,7 @@ export const getAttendanceReport = async (req, res, next) => {
             from: "courses",
             localField: "_id",
             foreignField: "_id",
+            pipeline: [{ $match: { instituteId } }],
             as: "course",
           },
         },
@@ -382,6 +386,7 @@ export const getAttendanceReport = async (req, res, next) => {
             from: "batches",
             localField: "_id",
             foreignField: "_id",
+            pipeline: [{ $match: { instituteId } }],
             as: "batch",
           },
         },
@@ -420,13 +425,10 @@ export const getAttendanceReport = async (req, res, next) => {
       ]),
 
       Attendance.find(filter)
-        .populate(
-          "student_id",
-          "rollNo firstName surname profileImage"
-        )
-        .populate("course_id", "courseTitle")
-        .populate("batch_id", "batch_name")
-        .populate("marked_by", "name email")
+        .populate({ path: "student_id", select: "rollNo firstName surname profileImage", match: { instituteId } })
+        .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
+        .populate({ path: "batch_id", select: "batch_name", match: { instituteId } })
+        .populate({ path: "marked_by", select: "name email", match: { instituteId } })
         .sort({ attendance_date: -1, createdAt: -1 })
         .skip(skip)
         .limit(limit)

@@ -81,9 +81,7 @@ export const getStudentDocuments =
       }
 
       const student =
-        await Student.findById(
-          studentId
-        )
+        await Student.findOne({ _id: studentId, instituteId: req.institute?.instituteId })
           .select(
             "_id rollNo firstName surname uploadDocument"
           )
@@ -228,7 +226,7 @@ export const uploadStudentDocuments = async (req, res, next) => {
       });
     }
 
-    const student = await Student.findById(studentId);
+    const student = await Student.findOne({ _id: studentId, instituteId: req.institute?.instituteId });
 
     if (!student) {
       await removeUploadedFiles();
@@ -311,9 +309,7 @@ export const viewStudentDocument =
       }
 
       const student =
-        await Student.findById(
-          studentId
-        )
+        await Student.findOne({ _id: studentId, instituteId: req.institute?.instituteId })
           .select(
             "uploadDocument"
           )
@@ -417,9 +413,7 @@ export const downloadStudentDocument =
       }
 
       const student =
-        await Student.findById(
-          studentId
-        )
+        await Student.findOne({ _id: studentId, instituteId: req.institute?.instituteId })
           .select(
             "uploadDocument"
           )
@@ -519,9 +513,7 @@ export const deleteStudentDocument =
       }
 
       const student =
-        await Student.findById(
-          studentId
-        );
+        await Student.findOne({ _id: studentId, instituteId: req.institute?.instituteId });
 
       if (!student) {
         return res.status(404).json({
