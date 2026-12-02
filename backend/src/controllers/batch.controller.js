@@ -24,6 +24,18 @@ const getInstituteId = (req, res) => {
   return instituteId;
 };
 
+const handleBatchError = (res, error, next) => {
+  if (error?.code === 11000) {
+    return res.status(409).json({
+      success: false,
+      message: "A batch with this name already exists for this course.",
+      errorCode: "DUPLICATE_BATCH_NAME",
+    });
+  }
+
+  return next(error);
+};
+
 // Student currently has legacy batch_id records even though the latest
 // Student schema does not declare this field. Preserve the existing lookup.
 const getAssignedStudentCount = (batchId, instituteId) =>
@@ -333,8 +345,8 @@ export const createBatch = async (req, res, next) => {
       message: "Batch created successfully.",
       data: populatedBatch,
     });
-  } catch (error) {
-    next(error);
+    } catch (error) {
+    return handleBatchError(res, error, next);
   }
 };
 

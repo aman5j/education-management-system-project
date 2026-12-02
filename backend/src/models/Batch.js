@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 const batchSchema = new mongoose.Schema(
@@ -31,13 +32,15 @@ const batchSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: [
-        "Ongoing",
-        "Upcoming",
-        "Closed",
-      ],
+      enum: ["Ongoing", "Upcoming", "Closed"],
       default: "Upcoming",
       index: true,
+    },
+
+    // Institute ownership
+    instituteId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
     },
   },
   {
@@ -45,29 +48,29 @@ const batchSchema = new mongoose.Schema(
   }
 );
 
-batchSchema.index({
-  course_id: 1,
-  batch_name: 1,
-});
+// Institute + course + batch name must be unique.
+// Collation strength 2 makes batch-name comparison case-insensitive.
+batchSchema.index(
+  {
+    instituteId: 1,
+    course_id: 1,
+    batch_name: 1,
+  },
+  {
+    unique: true,
+    name: "unique_batch_name_per_institute_course",
+    collation: {
+      locale: "en",
+      strength: 2,
+    },
+  }
+);
 
+// Retain text search support.
 batchSchema.index({
   batch_name: "text",
 });
 
-// ==========================================
-// Institute ownership metadata
-// Added by EMS Institute Ownership Phase
-// ==========================================
-batchSchema.add({
-  instituteId: {
-    type: mongoose.Schema.Types.ObjectId,
-    default: null,
-  },
-});
-
-const Batch = mongoose.model(
-  "Batch",
-  batchSchema
-);
+const Batch = mongoose.model("Batch", batchSchema);
 
 export default Batch;
