@@ -531,3 +531,271 @@ export const updatePlatformInstituteStatus = async (
     return next(error);
   }
 };
+
+
+
+
+
+// ============================================================================
+// EXISTING CONTROLLER CODE ABOVE — KEEP UNCHANGED
+// ============================================================================
+
+// >>> START INSERTION: provisionPlatformInstitute controller & model checks <<<
+const PROVISIONING_MODEL_NAMES = [
+  "AlertNotice",
+  "AlertNoticeDismissal",
+  "Assignment",
+  "AssignmentEvaluation",
+  "AssignmentSubmission",
+  "AssignmentSubmissionVersion",
+  "Attendance",
+  "Batch",
+  "Category",
+  "Certificate",
+  "Course",
+  "CourseEnquiry",
+  "Exam",
+  "ExamAccessRequest",
+  "ExamResult",
+  "Expense",
+  "HallTicket",
+  "InstituteLogo",
+  "InstituteSettings",
+  "LeaveRequest",
+  "Note",
+  "Notification",
+  "Payment",
+  "PracticeAttempt",
+  "PracticeTest",
+  "Role",
+  "Student",
+  "StudentAdmission",
+  "Subject",
+  "SupportCounter",
+  "SupportMessage",
+  "SupportTicket",
+  "User",
+  "WebsiteBannerImage",
+  "WebsiteBannerSettings",
+  "WebsiteCareerSettings",
+  "WebsiteCategoryHighlightSettings",
+  "WebsiteCertificateSectionSettings",
+  "WebsiteContactSettings",
+  "WebsiteCourseCategorySettings",
+  "WebsiteFooterSettings",
+  "WebsiteFreeVideoSettings",
+  "WebsiteHeaderSettings",
+  "WebsiteMenuSettings",
+  "WebsitePartnerSettings",
+  "WebsitePlacementSettings",
+  "WebsiteStudyResourceSettings",
+  "WebsiteTeamSettings",
+  "WebsiteTestimonialSettings",
+  "WebsiteTrendingCourseSettings",
+];
+
+// POST /api/platform/institutes/:id/provision
+export const provisionPlatformInstitute = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid institute ID.",
+      });
+    }
+
+    const Institute = getInstituteModelInstance();
+
+    const institute = await Institute.findById(id);
+
+    if (!institute) {
+      return res.status(404).json({
+        success: false,
+        message: "Institute not found.",
+      });
+    }
+
+    // The application models use the default Mongoose connection.
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        success: false,
+        code: "APPLICATION_DATABASE_UNAVAILABLE",
+        message: "Application database is not connected.",
+      });
+    }
+
+    const instituteId = institute._id;
+    const instituteIdString = String(instituteId);
+    const checks = [];
+    const failures = [];
+
+    const addCheck = (name, passed, details = "") => {
+      checks.push({ name, passed, details });
+
+      if (!passed) {
+        failures.push({ name, details });
+      }
+    };
+
+    // 1. Verify institute registry data.
+    addCheck(
+      "Institute registry",
+      Boolean(institute.name && institute.slug),
+      "Institute name and slug must be configured."
+    );
+
+    addCheck(
+      "Registered domain",
+      Boolean(institute.domain && institute.domain.trim()),
+      "A registered domain is required."
+    );
+
+    // 2. Verify an active Admin account exists for this institute.
+    const User = (await import("../models/User.js")).default;
+
+    const activeAdminCount = await User.countDocuments({
+      instituteId,
+      role: "admin",
+      status: "active",
+    });
+
+    addCheck(
+      "Active institute administrator",
+      activeAdminCount > 0,
+      `Found ${activeAdminCount} active Admin account(s). At least one is required.`
+    );
+
+    // 3. Verify all institute-owned models and their records.
+    const modelResults = [];
+
+    for (const modelName of PROVISIONING_MODEL_NAMES) {
+      try {
+        const imported = await import(`../models/${modelName}.js`);
+        const Model = imported.default;
+
+        if (!Model?.schema || !Model?.countDocuments) {
+          throw new Error("Invalid Mongoose model export.");
+        }
+
+        const ownershipPath = Model.schema.path("instituteId");
+
+        if (!ownershipPath || ownershipPath.instance !== "ObjectId") {
+          throw new Error(
+            "Missing instituteId ObjectId schema field."
+          );
+        }
+
+        const missingFilter = {
+          $or: [
+            { instituteId: { $exists: false } },
+            { instituteId: null },
+          ],
+        };
+
+        const [total, missing, assigned, distinctIds] =
+          await Promise.all([
+            Model.countDocuments({}),
+            Model.countDocuments(missingFilter),
+            Model.countDocuments({ instituteId }),
+            Model.distinct("instituteId", {
+              instituteId: { $exists: true, $ne: null },
+            }),
+          ]);
+
+        const knownInstituteIds = await Institute.distinct("_id", {
+          _id: { $in: distinctIds },
+        });
+
+        const knownInstituteIdSet = new Set(
+          knownInstituteIds.map((value) => String(value))
+        );
+
+        const unknownIds = distinctIds.filter(
+          (value) => !knownInstituteIdSet.has(String(value))
+        );
+
+        const unknownCount = unknownIds.length
+          ? await Model.countDocuments({
+              instituteId: { $in: unknownIds },
+            })
+          : 0;
+
+        const passed = missing === 0 && unknownCount === 0;
+
+        modelResults.push({
+          model: modelName,
+          total,
+          assigned,
+          missing,
+          unknown: unknownCount,
+          passed,
+        });
+
+        if (!passed) {
+          failures.push({
+            name: modelName,
+            details: `Missing ownership: ${missing}; unknown ownership: ${unknownCount}.`,
+          });
+        }
+      } catch (error) {
+        modelResults.push({
+          model: modelName,
+          passed: false,
+          error: error.message,
+        });
+
+        failures.push({
+          name: modelName,
+          details: error.message,
+        });
+      }
+    }
+
+    addCheck(
+      "All 50 institute-owned models",
+      modelResults.length === 50 &&
+        modelResults.every((item) => item.passed),
+      `${modelResults.filter((item) => item.passed).length}/50 models passed.`
+    );
+
+    // 4. Never mark ready if any validation failed.
+    if (failures.length > 0) {
+      return res.status(409).json({
+        success: false,
+        code: "INSTITUTE_PROVISIONING_VALIDATION_FAILED",
+        message:
+          "Institute provisioning checks failed. The institute has not been marked ready.",
+        data: {
+          instituteId: instituteIdString,
+          currentStatus: institute.status,
+          currentProvisioningStatus: institute.provisioningStatus,
+          checks,
+          modelResults,
+          failures,
+        },
+      });
+    }
+
+    // 5. Mark provisioning ready, but do NOT activate the institute.
+    institute.provisioningStatus = "ready";
+    institute.provisionedAt = new Date();
+
+    await institute.save();
+
+    return res.status(200).json({
+      success: true,
+      message:
+        "Institute provisioning completed. The institute is ready for activation.",
+      data: {
+        institute: serializeInstitute(institute),
+        checks,
+        modelCount: modelResults.length,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+// >>> END INSERTION: provisionPlatformInstitute controller & model checks <<<
