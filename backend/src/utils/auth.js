@@ -6,9 +6,6 @@ export const ROLES = Object.freeze({
   ADMIN: "admin",
   STAFF: "staff",
   STUDENT: "student",
-
-  // Temporary compatibility for existing legacy records only.
-  // Do not use this constant when creating new accounts.
   WEBSITE_EDITOR: "website_editor",
 });
 
@@ -17,6 +14,15 @@ export const ACCOUNT_STATUS = Object.freeze({
   SUSPENDED: "suspended",
 });
 
+const getInstituteId = (user) => {
+  const instituteId = user?.instituteId;
+
+  if (!instituteId) {
+    throw new Error("User account is not assigned to an institute.");
+  }
+
+  return instituteId.toString();
+};
 
 export const createAccessToken = (
   user,
@@ -27,6 +33,7 @@ export const createAccessToken = (
       sub: user._id.toString(),
       email: user.email,
       role: user.role,
+      instituteId: getInstituteId(user),
       type: "access",
     },
     process.env.JWT_ACCESS_SECRET,
@@ -41,13 +48,13 @@ export const createRefreshToken = (
   return jwt.sign(
     {
       sub: user._id.toString(),
+      instituteId: getInstituteId(user),
       type: "refresh",
     },
     process.env.JWT_REFRESH_SECRET,
     { expiresIn }
   );
 };
-
 
 export const hashToken = (token) => {
   return crypto.createHash("sha256").update(token).digest("hex");
@@ -62,7 +69,6 @@ const sanitizeAssignedRole = (assignedRole) => {
     return null;
   }
 
-  // When populated, assignedRole is a document containing role data.
   if (typeof assignedRole === "object" && assignedRole._id) {
     return {
       id: assignedRole._id.toString(),
@@ -75,7 +81,6 @@ const sanitizeAssignedRole = (assignedRole) => {
     };
   }
 
-  // When not populated, expose only its ID.
   return {
     id: assignedRole.toString(),
   };
@@ -84,6 +89,9 @@ const sanitizeAssignedRole = (assignedRole) => {
 export const sanitizeUser = (user) => {
   return {
     id: user._id.toString(),
+    instituteId: user.instituteId
+      ? user.instituteId.toString()
+      : null,
     name: user.name,
     email: user.email,
     role: user.role,
