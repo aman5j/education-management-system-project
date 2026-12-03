@@ -6,21 +6,21 @@ Date: 2026-12-03
 
 **PHASE 4F NOT COMPLETE — BLOCKED**
 
-Database-dependent audits and regression checks could not be completed safely. The credential visible in the IDE context has not been rotated, as confirmed by the user. Per the execution gate, no further database connection was attempted. Separately, this runtime's Node.js DNS and outbound MongoDB connectivity are not working even though PowerShell resolves the Atlas DNS records.
+Database-dependent audits and regression checks could not be completed safely. The credential visible in the IDE context has not been rotated, as confirmed by the user. Per the execution gate, no database connection was attempted in this continuation. This runtime's Node.js DNS and outbound MongoDB connectivity are still not working even though PowerShell resolves the Atlas DNS records.
 
 ## Repository state
 
-- Latest remote GitHub `main`: `541faa4d7312289536f062eeb9d791f5e6c046d3` (confirmed using the connected GitHub read-only endpoint).
-- Local `HEAD`: `541faa4d7312289536f062eeb9d791f5e6c046d3`.
+- Latest remote GitHub `main`: `b757bd22a9a9b329f7ff79a215d7529fcda66162` (confirmed using the connected GitHub read-only endpoint).
+- Local `HEAD`: `b757bd22a9a9b329f7ff79a215d7529fcda66162`.
 - Branch: `main`.
-- Initial working tree: clean.
-- Final working tree: one intentional source change, `backend/src/models/StudentAdmission.js`.
-- No commits, pushes, merges, resets, or checkout operations occurred.
+- Working tree before this report update: clean.
+- Current change in this continuation: this report file. The `StudentAdmission` cleanup is already present in `HEAD` as part of commit `b757bd2`.
+- No commit, push, merge, reset, or checkout was performed in this continuation.
 - Exam Result and Subject Question Bank files were not changed.
 
 ## Changes made
 
-Removed three redundant single-field `schema.index()` declarations from `StudentAdmission` for `student_id`, `course_id`, and `batch_id`. Each field already has `index: true`; retaining both declarations produced Mongoose duplicate-index warnings. The field-level index declarations remain, so the intended indexes are still declared by the schema. No database index was changed.
+The current `HEAD` contains the previously reviewed removal of three redundant single-field `schema.index()` declarations from `StudentAdmission` for `student_id`, `course_id`, and `batch_id`. Each field retains `index: true`; the compound `{ admission_date: -1, status: 1 }` index and other schema index declarations remain. Model verification after that cleanup passed 50/50 without duplicate-index warnings. No database index was changed.
 
 ## Atlas and DNS preflight
 
@@ -32,12 +32,12 @@ Read-only DNS diagnostics found:
 - PowerShell resolved three SRV targets and one TXT record for the Atlas host. Each SRV target resolved to A and AAAA results.
 - `ipconfig /all` reported OS DNS server `10.130.225.74`. `Get-DnsClientServerAddress` was denied by the sandbox.
 - Node's default c-ares DNS server list was `127.0.0.1`; Node SRV and TXT lookups returned `ECONNREFUSED`.
-- The standalone audit and connection-check scripts override DNS to `1.1.1.1` and `8.8.8.8`; Node lookups through those resolvers timed out.
+- The standalone audit and connection-check scripts override DNS to `1.1.1.1` and `8.8.8.8`; Node lookups through those resolvers timed out. A repeated isolated diagnostic using the exact `dns.setServers(["1.1.1.1", "8.8.8.8"])` configuration also timed out for both SRV and TXT. The user reports that the same DNS setting succeeded outside this Codex runtime; that result was not reproducible here.
 - A diagnostic attempt directly using the OS DNS server from Node timed out. Node `dns.lookup()` returned `ENOTFOUND`.
 - PowerShell TCP probes to all three SRV targets on port 27017 returned `False`.
 - No HTTP(S)/ALL proxy environment variables or WinHTTP proxy were detected. Firewall-profile and VPN-adapter status were unavailable through this sandbox.
 
-This explains the resolver discrepancy: PowerShell resolved through its Windows resolver path, while Node's resolver used a loopback DNS stub; the project scripts then used public DNS servers that timed out. The runtime also could not reach Atlas on port 27017. Atlas cluster health and Atlas network-access-list configuration were not independently verified. The safe next step is to rotate the exposed credential, then run the database audits from an environment where Node can resolve Atlas SRV/TXT records and reach the Atlas hosts on port 27017. Do not change Windows DNS, weaken TLS/firewall settings, or replace the SRV URI with guessed hosts.
+This explains the resolver discrepancy: PowerShell resolved through its Windows resolver path, while Node's resolver used a loopback DNS stub; the project scripts then used public DNS servers that timed out in this runtime. The runtime also could not reach Atlas on port 27017. Atlas cluster health and Atlas network-access-list configuration were not independently verified. The safe next step is to rotate the exposed credential, then run the database audits from an environment where Node can resolve Atlas SRV/TXT records and reach the Atlas hosts on port 27017. Do not change Windows DNS, weaken TLS/firewall settings, or replace the SRV URI with guessed hosts.
 
 ## Backup and capacity
 
@@ -83,7 +83,7 @@ Exact index names alone are insufficient to authorize removal. No database candi
 
 | Command/check | Result |
 |---|---|
-| Read-only GitHub lookup for `commits/main`; local `git status`, branch, and `rev-parse HEAD` | Remote/local SHA match; branch `main`; clean before work. |
+| Read-only GitHub lookup for `commits/main`; local `git status`, branch, and `rev-parse HEAD` | Remote/local SHA `b757bd22a9a9b329f7ff79a215d7529fcda66162` match; branch `main`; clean before this report update. |
 | `node --test scripts/phase4IndexHelpers.test.js` | 4 passed, 0 failed. |
 | `node scripts/verifyInstituteIdModels.js` | 50 checked, 0 failed. After the duplicate declaration cleanup, the duplicate-index warnings no longer appeared. |
 | `node scripts/phase4fSchemaIndexSourceAudit.js` | Passed; 52 model files, 50 relevant index declaration blocks. |
@@ -95,6 +95,7 @@ Exact index names alone are insufficient to authorize removal. No database candi
 | `node scripts/phase4InstituteUniqueIndexes.js --check` (prior attempt) | Failed before connecting with the same SRV timeout. No apply mode was run. |
 | PowerShell SRV/TXT/A/AAAA resolution and TCP port probes | DNS resolved; port 27017 probes returned false for all three targets. |
 | `Get-DnsClientServerAddress`; firewall/VPN checks | DNS-server cmdlet denied; firewall/VPN status unavailable in sandbox. |
+| Isolated Node.js DNS test using `dns.setServers(["1.1.1.1", "8.8.8.8"])` | SRV and TXT lookups timed out in this Codex runtime. |
 
 No dedicated two-institute or API integration test was executed. No test is reported as passed unless it ran successfully.
 
