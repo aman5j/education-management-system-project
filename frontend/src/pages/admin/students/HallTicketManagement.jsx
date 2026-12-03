@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  FiArrowLeft,
+  FiCalendar,
+  FiCheck,
+  FiClock,
   FiDownload,
+  FiFileText,
+  FiInbox,
+  FiLock,
+  FiPlus,
   FiRefreshCw,
   FiSearch,
-  FiFileText,
+  FiSlash,
+  FiUsers,
   FiX,
 } from "react-icons/fi";
 
@@ -26,37 +35,51 @@ import notification, {
 
 import "../../../styles/HallTicketManagement.css";
 
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
 const PAGE_SIZE = 10;
+
+const STEPS = [
+  { id: 1, title: "Exam", hint: "Course and paper" },
+  { id: 2, title: "Schedule", hint: "Date and timings" },
+  { id: 3, title: "Students", hint: "Who gets a ticket" },
+];
+
+const TIME_PRESETS = [
+  { label: "Morning", start: "10:00", end: "12:00" },
+  { label: "Afternoon", start: "14:00", end: "16:00" },
+  { label: "Evening", start: "16:30", end: "18:30" },
+];
 
 const unwrap = (response) => response?.data ?? response;
 
 const getArray = (response, keys = []) => {
   const root = unwrap(response);
   const data = root?.data ?? root;
-
   if (Array.isArray(data)) return data;
-
   for (const key of keys) {
     if (Array.isArray(data?.[key])) return data[key];
   }
-
   return [];
 };
 
 const getFullName = (student) =>
-  [
-    student?.firstName,
-    student?.middleName,
-    student?.surname,
-  ]
+  [student?.firstName, student?.middleName, student?.surname]
     .filter(Boolean)
     .join(" ") || "Unnamed student";
 
+const getInitials = (student) =>
+  [student?.firstName, student?.surname]
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase() || "?";
+
 const formatDate = (value) => {
   if (!value) return "—";
-
   const date = new Date(value);
-
   return Number.isNaN(date.getTime())
     ? "—"
     : date.toLocaleDateString("en-IN", {
@@ -67,20 +90,165 @@ const formatDate = (value) => {
       });
 };
 
-const todayString = () => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+const getDateParts = (value) => {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return { day: "—", month: "" };
+  return {
+    day: date.toLocaleDateString("en-IN", { day: "2-digit", timeZone: "UTC" }),
+    month: date.toLocaleDateString("en-IN", {
+      month: "short",
+      timeZone: "UTC",
+    }),
+  };
+};
+
+const formatTime = (time) => {
+  if (!time) return "—";
+  const date = new Date(`1970-01-01T${time}`);
+  return Number.isNaN(date.getTime())
+    ? time
+    : date.toLocaleTimeString("en-IN", {
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      });
+};
+
+const todayString = () =>
+  new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
 
-  return parts;
+const pad = (n) => String(n).padStart(2, "0");
+
+// "10:00" shifted by -30 minutes => "09:30"
+const shiftTime = (time, minutes) => {
+  const [h, m] = time.split(":").map(Number);
+  const total = Math.max(0, h * 60 + m + minutes);
+  return `${pad(Math.floor(total / 60) % 24)}:${pad(total % 60)}`;
+};
+
+const getDuration = (start, end) => {
+  if (!start || !end || start >= end) return "";
+  const [sh, sm] = start.split(":").map(Number);
+  const [eh, em] = end.split(":").map(Number);
+  const mins = eh * 60 + em - (sh * 60 + sm);
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return [h ? `${h} hr` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+};
+
+// Returns an error string, or "" when the schedule is valid.
+const validateSchedule = ({ date, start, end, reporting, minDate }) => {
+  if (!date) return "Pick the exam date.";
+  if (minDate && date < minDate) return "The exam date cannot be in the past.";
+  if (!start || !end || !reporting) return "Fill in all three timings.";
+  if (start >= end) return "End time must be later than start time.";
+  if (reporting > start) return "Reporting time must be at or before start time.";
+  return "";
 };
 
 const getErrorMessage = (error) => getApiErrorMessage(error);
 
+/* ------------------------------------------------------------------ */
+/* Small presentational pieces                                         */
+/* ------------------------------------------------------------------ */
+
+function TimePresets({ onPick }) {
+  return (
+    <div className="ht-presets" role="group" aria-label="Quick time slots">
+      <span>Quick slots</span>
+      {TIME_PRESETS.map((preset) => (
+        <button
+          key={preset.label}
+          type="button"
+          className="ht-chip"
+          onClick={() => onPick(preset)}
+        >
+          {preset.label} · {formatTime(preset.start)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function TicketPreview({
+  courseTitle,
+  exam,
+  date,
+  start,
+  end,
+  reporting,
+  studentCount,
+}) {
+  const duration = getDuration(start, end);
+
+  return (
+    <aside className="common-car" aria-label="Hall ticket preview">
+     
+      {/* <div className="panel-header">
+        <div>
+          <h3>Live Preview</h3>
+        </div>
+      </div> */}
+
+      <div className="cadbody">
+         <div className="ht-stub">
+        <div className="ht-stub__body">
+          <span className="ht-stub__kicker">Hall Ticket</span>
+          <h3 className={courseTitle ? "" : "is-empty"}>
+            {courseTitle || "Choose a course"}
+          </h3>
+          <p className={exam ? "" : "is-empty"}>
+            {exam
+              ? `${exam.totalQuestions} questions · ${exam.totalMarks} marks`
+              : "Exam details appear here"}
+          </p>
+
+          <dl>
+            <div>
+              <dt>Date</dt>
+              <dd>{formatDate(date)}</dd>
+            </div>
+            <div>
+              <dt>Reporting</dt>
+              <dd>{formatTime(reporting)}</dd>
+            </div>
+            <div>
+              <dt>Starts</dt>
+              <dd>{formatTime(start)}</dd>
+            </div>
+            <div>
+              <dt>Ends</dt>
+              <dd>{formatTime(end)}</dd>
+            </div>
+          </dl>
+
+          {duration && <span className="ht-stub__duration">{duration} paper</span>}
+        </div>
+
+        <div className="ht-stub__tear" aria-hidden="true" />
+
+        <div className="ht-stub__foot">
+          <strong>{studentCount}</strong>
+          <span>{studentCount === 1 ? "Ticket" : "Tickets"}  Issue</span>
+        </div>
+      </div>
+      </div>
+    </aside>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Main component                                                      */
+/* ------------------------------------------------------------------ */
+
 export default function HallTicketManagement() {
+  const [showForm, setShowForm] = useState(false);
+
   const [courses, setCourses] = useState([]);
   const [exams, setExams] = useState([]);
   const [students, setStudents] = useState([]);
@@ -95,7 +263,11 @@ export default function HallTicketManagement() {
 
   const [selectedStudents, setSelectedStudents] = useState([]);
   const [studentSearch, setStudentSearch] = useState("");
+  const [showSelectedOnly, setShowSelectedOnly] = useState(false);
+
+  const [searchInput, setSearchInput] = useState("");
   const [ticketSearch, setTicketSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
 
   const [ticketPage, setTicketPage] = useState(1);
   const [ticketLimit, setTicketLimit] = useState(PAGE_SIZE);
@@ -116,47 +288,97 @@ export default function HallTicketManagement() {
   const [reissueDate, setReissueDate] = useState(todayString());
   const [reissueStartTime, setReissueStartTime] = useState("10:00");
   const [reissueEndTime, setReissueEndTime] = useState("12:00");
-  const [reissueReportingTime, setReissueReportingTime] =
-    useState("09:30");
+  const [reissueReportingTime, setReissueReportingTime] = useState("09:30");
   const [reissueReason, setReissueReason] = useState("");
   const [reissuing, setReissuing] = useState(false);
+
+  /* ---------------------------- derived ---------------------------- */
 
   const selectedExam = useMemo(
     () => exams.find((exam) => exam._id === examId),
     [exams, examId]
   );
 
+  const selectedCourse = useMemo(
+    () => courses.find((course) => course._id === courseId),
+    [courses, courseId]
+  );
+
+  const selectedSet = useMemo(
+    () => new Set(selectedStudents),
+    [selectedStudents]
+  );
+
   const filteredStudents = useMemo(() => {
     const value = studentSearch.trim().toLowerCase();
 
-    if (!value) return students;
-
     return students.filter((student) => {
-      const searchable = [
-        getFullName(student),
-        student.rollNo,
-        student.mobile,
-        student.email,
-      ]
+      if (showSelectedOnly && !selectedSet.has(student._id)) return false;
+      if (!value) return true;
+
+      return [getFullName(student), student.rollNo, student.mobile, student.email]
         .filter(Boolean)
         .join(" ")
-        .toLowerCase();
-
-      return searchable.includes(value);
+        .toLowerCase()
+        .includes(value);
     });
-  }, [students, studentSearch]);
+  }, [students, studentSearch, showSelectedOnly, selectedSet]);
 
-  const visibleSelectedCount = filteredStudents.filter((student) =>
-    selectedStudents.includes(student._id)
+  const visibleSelectedCount = filteredStudents.filter((s) =>
+    selectedSet.has(s._id)
   ).length;
 
   const allVisibleSelected =
     filteredStudents.length > 0 &&
     visibleSelectedCount === filteredStudents.length;
 
+  const scheduleError = validateSchedule({
+    date: examDate,
+    start: startTime,
+    end: endTime,
+    reporting: reportingTime,
+    minDate: todayString(),
+  });
+
+  const stepValid = {
+    1: Boolean(courseId && examId),
+    2: !scheduleError,
+    3: selectedStudents.length > 0,
+  };
+
+  const statusOptions = useMemo(() => {
+    const counts = tickets.reduce((acc, ticket) => {
+      acc[ticket.status] = (acc[ticket.status] || 0) + 1;
+      return acc;
+    }, {});
+    return [
+      { label: "All", count: tickets.length },
+      ...Object.entries(counts).map(([label, count]) => ({ label, count })),
+    ];
+  }, [tickets]);
+
+  const visibleTickets = useMemo(
+    () =>
+      statusFilter === "All"
+        ? tickets
+        : tickets.filter((ticket) => ticket.status === statusFilter),
+    [tickets, statusFilter]
+  );
+
+  const reissueError = reissueTicket
+    ? validateSchedule({
+        date: reissueDate,
+        start: reissueStartTime,
+        end: reissueEndTime,
+        reporting: reissueReportingTime,
+        minDate: todayString(),
+      })
+    : "";
+
+  /* ----------------------------- loaders --------------------------- */
+
   const loadCourses = useCallback(async () => {
     setLoadingCourses(true);
-
     try {
       const response = await getCourses({ page: 1, limit: 100 });
       setCourses(getArray(response, ["courses"]));
@@ -169,7 +391,6 @@ export default function HallTicketManagement() {
 
   const loadTickets = useCallback(async () => {
     setLoadingTickets(true);
-
     try {
       const response = await getHallTickets({
         page: ticketPage,
@@ -183,7 +404,6 @@ export default function HallTicketManagement() {
       setTickets(data?.hallTickets || []);
 
       const pagination = data?.pagination || {};
-
       setTicketPagination({
         page: Number(pagination.page) || ticketPage,
         limit: Number(pagination.limit) || ticketLimit,
@@ -205,6 +425,75 @@ export default function HallTicketManagement() {
     loadTickets();
   }, [loadTickets]);
 
+  // Debounce the ticket search so we don't call the API on every keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setTicketSearch((current) => {
+        if (current !== searchInput) setTicketPage(1);
+        return searchInput;
+      });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // Close the reissue dialog with Escape.
+  useEffect(() => {
+    if (!reissueTicket) return undefined;
+    const onKey = (event) => {
+      if (event.key === "Escape" && !reissuing) setReissueTicket(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [reissueTicket, reissuing]);
+
+  // Reset the status chip if that status no longer exists on this page.
+  useEffect(() => {
+    if (
+      statusFilter !== "All" &&
+      !tickets.some((ticket) => ticket.status === statusFilter)
+    ) {
+      setStatusFilter("All");
+    }
+  }, [tickets, statusFilter]);
+
+  /* ----------------------------- wizard ---------------------------- */
+
+  const resetForm = () => {
+    setCourseId("");
+    setExamId("");
+    setExams([]);
+    setStudents([]);
+    setSelectedStudents([]);
+    setStudentSearch("");
+    setShowSelectedOnly(false);
+    setExamDate(todayString());
+    setStartTime("10:00");
+    setEndTime("12:00");
+    setReportingTime("09:30");
+  };
+
+  const handleCreateClick = () => {
+    resetForm();
+    setShowForm(true);
+  };
+
+  const handleBackToList = async () => {
+    if (saving) return;
+
+    if (selectedStudents.length > 0) {
+      const confirmed = await notification.confirm({
+        title: "Discard this hall ticket draft?",
+        text: "Your selected students and schedule will be cleared.",
+        icon: "warning",
+        confirmText: "Discard",
+        confirmButtonColor: "#dc2626",
+      });
+      if (!confirmed) return;
+    }
+
+    setShowForm(false);
+  };
+
   const loadExamsForCourse = async (nextCourseId) => {
     setCourseId(nextCourseId);
     setExamId("");
@@ -212,6 +501,7 @@ export default function HallTicketManagement() {
     setStudents([]);
     setSelectedStudents([]);
     setStudentSearch("");
+    setShowSelectedOnly(false);
 
     if (!nextCourseId) return;
 
@@ -220,27 +510,21 @@ export default function HallTicketManagement() {
 
     try {
       const [examResponse, studentResponse] = await Promise.all([
-        getExams({
-          course_id: nextCourseId,
-          page: 1,
-          limit: 100,
-        }),
+        getExams({ course_id: nextCourseId, page: 1, limit: 100 }),
         getEligibleHallTicketStudents(nextCourseId),
       ]);
 
       const examRoot = unwrap(examResponse);
       const examData = examRoot?.data ?? examRoot;
+      const examList = examData?.exams || getArray(examResponse, ["exams"]);
+      setExams(examList);
 
-      setExams(
-        examData?.exams || getArray(examResponse, ["exams"])
-      );
+      // Only one exam? Save the admin a click.
+      if (examList.length === 1) setExamId(examList[0]._id);
 
       const eligibleStudents = getArray(studentResponse, ["students"]);
-
       setStudents(
-        eligibleStudents.filter(
-          (student) => student.status === "active"
-        )
+        eligibleStudents.filter((student) => student.status === "active")
       );
     } catch (error) {
       notification.error(getErrorMessage(error));
@@ -248,6 +532,18 @@ export default function HallTicketManagement() {
       setLoadingExams(false);
       setLoadingStudents(false);
     }
+  };
+
+  const applyPreset = (preset) => {
+    setStartTime(preset.start);
+    setEndTime(preset.end);
+    setReportingTime(shiftTime(preset.start, -30));
+  };
+
+  const applyReissuePreset = (preset) => {
+    setReissueStartTime(preset.start);
+    setReissueEndTime(preset.end);
+    setReissueReportingTime(shiftTime(preset.start, -30));
   };
 
   const toggleStudent = (id, checked) => {
@@ -263,48 +559,24 @@ export default function HallTicketManagement() {
   const toggleVisibleStudents = (checked) => {
     setSelectedStudents((current) => {
       const next = new Set(current);
-
       filteredStudents.forEach((student) => {
         if (checked) next.add(student._id);
         else next.delete(student._id);
       });
-
       return [...next];
     });
   };
 
-  const handleGenerate = async (event) => {
-    event.preventDefault();
+  /* ----------------------------- actions --------------------------- */
 
-    if (!courseId) {
-      notification.warning("Please select a course.");
+  const handleGenerate = async () => {
+    if (!courseId || !examId) {
+      notification.warning("Please select a course and an exam.");
       return;
     }
 
-    if (!examId) {
-      notification.warning("Please select an exam.");
-      return;
-    }
-
-    if (!examDate) {
-      notification.warning("Please select the exam date.");
-      return;
-    }
-
-    if (!startTime || !endTime || !reportingTime) {
-      notification.warning("Please complete all exam times.");
-      return;
-    }
-
-    if (startTime >= endTime) {
-      notification.warning("End time must be later than start time.");
-      return;
-    }
-
-    if (reportingTime > startTime) {
-      notification.warning(
-        "Reporting time must be at or before the start time."
-      );
+    if (scheduleError) {
+      notification.warning(scheduleError);
       return;
     }
 
@@ -333,16 +605,11 @@ export default function HallTicketManagement() {
           `Generated ${root?.generatedCount || 0} hall ticket(s).`
       );
 
-      setSelectedStudents([]);
-      setStudentSearch("");
+      resetForm();
+      setShowForm(false);
 
-      setTicketPage(1);
-
-      if (ticketPage !== 1) {
-        return;
-      }
-
-      await loadTickets();
+      if (ticketPage !== 1) setTicketPage(1);
+      else await loadTickets();
     } catch (error) {
       notification.error(getErrorMessage(error));
     } finally {
@@ -366,11 +633,9 @@ export default function HallTicketManagement() {
     try {
       const response = await cancelHallTicket(ticket._id);
       const root = unwrap(response);
-
       notification.success(
         root?.message || "Hall ticket cancelled successfully."
       );
-
       await loadTickets();
     } catch (error) {
       notification.error(getErrorMessage(error));
@@ -387,41 +652,30 @@ export default function HallTicketManagement() {
 
     try {
       const linkedExamId =
-        typeof ticket.exam_id === "object"
-          ? ticket.exam_id?._id
-          : ticket.exam_id;
+        typeof ticket.exam_id === "object" ? ticket.exam_id?._id : ticket.exam_id;
 
       if (!linkedExamId) {
-        throw new Error(
-          "The exam linked to this hall ticket was not found."
-        );
+        throw new Error("The exam linked to this hall ticket was not found.");
       }
 
       const response = await getExam(linkedExamId);
-      const examResponse =
-        response?.data?.data ?? response?.data;
+      const examResponse = response?.data?.data ?? response?.data;
 
       if (!examResponse) {
-        throw new Error(
-          "Unable to load exam details for this hall ticket."
-        );
+        throw new Error("Unable to load exam details for this hall ticket.");
       }
 
       const ticketForPDF = {
         ...ticket,
         exam_id: {
-          ...(typeof ticket.exam_id === "object"
-            ? ticket.exam_id
-            : {}),
+          ...(typeof ticket.exam_id === "object" ? ticket.exam_id : {}),
           ...examResponse,
         },
       };
 
       await generateHallTicketPDF({ ticket: ticketForPDF });
 
-      notification.success(
-        `Hall ticket ${ticket.hallTicketNo} downloaded.`
-      );
+      notification.success(`Hall ticket ${ticket.hallTicketNo} downloaded.`);
     } catch (error) {
       notification.error(getErrorMessage(error));
     }
@@ -443,23 +697,10 @@ export default function HallTicketManagement() {
 
   const handleReissueSubmit = async (event) => {
     event.preventDefault();
-
     if (!reissueTicket) return;
 
-    if (reissueDate < todayString()) {
-      notification.warning("The new exam date cannot be in the past.");
-      return;
-    }
-
-    if (reissueStartTime >= reissueEndTime) {
-      notification.warning("End time must be later than start time.");
-      return;
-    }
-
-    if (reissueReportingTime > reissueStartTime) {
-      notification.warning(
-        "Reporting time must be at or before exam start time."
-      );
+    if (reissueError) {
+      notification.warning(reissueError);
       return;
     }
 
@@ -473,25 +714,17 @@ export default function HallTicketManagement() {
     setReissuing(true);
 
     try {
-      const response = await rescheduleMissedHallTicket(
-        reissueTicket._id,
-        {
-          examDate: reissueDate,
-          startTime: reissueStartTime,
-          endTime: reissueEndTime,
-          reportingTime: reissueReportingTime,
-          reason: reissueReason.trim(),
-        }
-      );
+      const response = await rescheduleMissedHallTicket(reissueTicket._id, {
+        examDate: reissueDate,
+        startTime: reissueStartTime,
+        endTime: reissueEndTime,
+        reportingTime: reissueReportingTime,
+        reason: reissueReason.trim(),
+      });
 
       const root = unwrap(response);
-
       setReissueTicket(null);
-
-      notification.success(
-        root?.message || "Hall ticket reissued successfully."
-      );
-
+      notification.success(root?.message || "Hall ticket reissued successfully.");
       await loadTickets();
     } catch (error) {
       notification.error(getErrorMessage(error));
@@ -504,548 +737,711 @@ export default function HallTicketManagement() {
     await Promise.all([loadCourses(), loadTickets()]);
   };
 
-  return (
-    <main className="hall-ticket-page">
-      <header className="hall-ticket-header">
-        <div>
-          <span className="hall-ticket-eyebrow">
-            STUDENTS / HALL TICKET MANAGEMENT
-          </span>
-          <h1>Generate Hall Tickets</h1>
-          <p>
-            Choose a saved exam, set its schedule, and assign it to selected
-            active students.
-          </p>
-        </div>
+  /* ------------------------------ render --------------------------- */
 
-        <button
-          type="button"
-          className="hall-ticket-secondary-btn"
-          onClick={handleRefresh}
-          disabled={loadingCourses || loadingTickets}
-        >
-          <FiRefreshCw /> Refresh
-        </button>
+  // Each section unlocks once the one before it is complete.
+  const unlocked = {
+    1: true,
+    2: stepValid[1],
+    3: stepValid[1] && stepValid[2],
+  };
+  const activeStep = !stepValid[1] ? 1 : !stepValid[2] ? 2 : !stepValid[3] ? 3 : 0;
+
+  const readyMessage = !stepValid[1]
+    ? "Choose a course and an exam to begin."
+    : scheduleError
+      ? scheduleError
+      : selectedStudents.length === 0
+        ? "Select at least one student."
+        : `${selectedStudents.length} ticket${
+            selectedStudents.length === 1 ? "" : "s"
+          } ready to issue.`;
+
+  const blockClass = (id) =>
+    `ht-block ${!unlocked[id] ? "is-locked" : ""} ${
+      unlocked[id] && stepValid[id] ? "is-done" : ""
+    } ${activeStep === id ? "is-active" : ""}`;
+
+  return (
+    <main className="ht-page">
+      {/* ------------------------- HEADER ------------------------- */}
+      <header className="ht-header">
+        
+
+       
       </header>
 
-      <section className="hall-ticket-card">
-        <div className="hall-ticket-section-heading">
-          <div className="hall-ticket-heading-icon">
-            <FiFileText />
-          </div>
-          <div>
-            <h2>Hall Ticket Details</h2>
-            <p>Choose the exam schedule and students.</p>
-          </div>
-        </div>
-
-        <form onSubmit={handleGenerate}>
-          <div className="hall-ticket-form-grid">
-            <label className="hall-ticket-field hall-ticket-field-wide">
-              Select Course <span>*</span>
-              <select
-                value={courseId}
-                onChange={(event) =>
-                  loadExamsForCourse(event.target.value)
-                }
-                disabled={loadingCourses || saving}
-                required
-              >
-                <option value="">
-                  {loadingCourses ? "Loading courses..." : "Select course"}
-                </option>
-                {courses.map((course) => (
-                  <option key={course._id} value={course._id}>
-                    {course.courseTitle}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="hall-ticket-field hall-ticket-field-wide">
-              Select Exam <span>*</span>
-              <select
-                value={examId}
-                onChange={(event) => setExamId(event.target.value)}
-                disabled={!courseId || loadingExams || saving}
-                required
-              >
-                <option value="">
-                  {!courseId
-                    ? "Select course first"
-                    : loadingExams
-                      ? "Loading exams..."
-                      : "Select exam"}
-                </option>
-
-                {exams.map((exam) => (
-                  <option key={exam._id} value={exam._id}>
-                    {exam.course_id?.courseTitle || "Exam"} —{" "}
-                    {exam.totalQuestions} questions / {exam.totalMarks} marks
-                    {exam.createdAt
-                      ? ` — Created ${formatDate(exam.createdAt)}`
-                      : ""}
-                  </option>
-                ))}
-              </select>
-
-              {courseId && !loadingExams && exams.length === 0 && (
-                <small>No exams have been created for this course.</small>
-              )}
-            </label>
-
-            {selectedExam && (
-              <div className="hall-ticket-exam-summary hall-ticket-field-wide">
-                <div>
-                  <span>Total Questions</span>
-                  <strong>{selectedExam.totalQuestions}</strong>
-                </div>
-                <div>
-                  <span>Total Marks</span>
-                  <strong>{selectedExam.totalMarks}</strong>
-                </div>
-                <div>
-                  <span>Marks / Question</span>
-                  <strong>{selectedExam.marksPerQuestion}</strong>
-                </div>
-              </div>
-            )}
-
-            <label className="hall-ticket-field">
-              Exam Date <span>*</span>
-              <input
-                type="date"
-                value={examDate}
-                min={todayString()}
-                onChange={(event) => setExamDate(event.target.value)}
-                required
-              />
-            </label>
-
-            <label className="hall-ticket-field">
-              Start Time <span>*</span>
-              <input
-                type="time"
-                value={startTime}
-                onChange={(event) => setStartTime(event.target.value)}
-                required
-              />
-            </label>
-
-            <label className="hall-ticket-field">
-              End Time <span>*</span>
-              <input
-                type="time"
-                value={endTime}
-                onChange={(event) => setEndTime(event.target.value)}
-                required
-              />
-            </label>
-
-            <label className="hall-ticket-field">
-              Reporting Time <span>*</span>
-              <input
-                type="time"
-                value={reportingTime}
-                onChange={(event) => setReportingTime(event.target.value)}
-                required
-              />
-            </label>
-          </div>
-
-          <div className="hall-ticket-student-heading">
-            <div>
-              <h2>Select Students</h2>
-              <p>
-                Only active students assigned to the selected course are shown.
-              </p>
-            </div>
-
-            <span className="hall-ticket-selected-count">
-              {selectedStudents.length} selected
-            </span>
-          </div>
-
-          <div className="hall-ticket-student-toolbar">
-            <label className="hall-ticket-search">
-              <FiSearch />
-              <input
-                type="search"
-                value={studentSearch}
-                onChange={(event) => setStudentSearch(event.target.value)}
-                placeholder="Search name, roll number or mobile..."
-                disabled={!courseId || loadingStudents}
-              />
-            </label>
-
-            <label className="hall-ticket-select-all">
-              <input
-                type="checkbox"
-                checked={allVisibleSelected}
-                onChange={(event) =>
-                  toggleVisibleStudents(event.target.checked)
-                }
-                disabled={filteredStudents.length === 0}
-              />
-              Select visible
-            </label>
-          </div>
-
-          <div className="hall-ticket-student-table-wrap">
-            <table className="hall-ticket-table">
-              <thead>
-                <tr>
-                  <th aria-label="Select student"></th>
-                  <th>#</th>
-                  <th>Student Name</th>
-                  <th>Roll No</th>
-                  <th>Mobile</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {loadingStudents ? (
-                  <tr>
-                    <td colSpan="5" className="hall-ticket-empty">
-                      Loading students...
-                    </td>
-                  </tr>
-                ) : !courseId ? (
-                  <tr>
-                    <td colSpan="5" className="hall-ticket-empty">
-                      Select a course to load eligible students.
-                    </td>
-                  </tr>
-                ) : filteredStudents.length === 0 ? (
-                  <tr>
-                    <td colSpan="5" className="hall-ticket-empty">
-                      No active students found for this course.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredStudents.map((student, index) => (
-                    <tr
-                      key={student._id}
-                      className={
-                        selectedStudents.includes(student._id)
-                          ? "hall-ticket-student-selected"
-                          : ""
-                      }
-                    >
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={selectedStudents.includes(student._id)}
-                          onChange={(event) =>
-                            toggleStudent(
-                              student._id,
-                              event.target.checked
-                            )
-                          }
-                          aria-label={`Select ${getFullName(student)}`}
-                        />
-                      </td>
-                      <td>{index + 1}</td>
-                      <td>
-                        <strong>{getFullName(student)}</strong>
-                      </td>
-                      <td>{student.rollNo || "—"}</td>
-                      <td>{student.mobile || "—"}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="hall-ticket-form-footer">
-            <span>
-              {selectedStudents.length} student(s) selected for this exam.
-            </span>
-
+      <div class="page-header"><div><h1>{showForm ? "Issue Hall Tickets" : "Hall Tickets"}</h1>
+     <p>
+            {showForm
+              ? "Three quick steps: pick the exam, set the schedule, choose students."
+              : "Download, reissue or cancel the tickets you have issued."}
+          </p>
+     
+     </div>
+     
+ <div className="admission-report-actions">
+          {showForm ? (
             <button
-              type="submit"
-              className="hall-ticket-primary-btn"
-              disabled={
-                saving ||
-                !courseId ||
-                !examId ||
-                selectedStudents.length === 0 ||
-                loadingStudents
-              }
+              type="button"
+              className="themebtn"
+              onClick={handleBackToList}
+              disabled={saving}
             >
-              <FiFileText />
-              {saving ? "Generating..." : "Generate Hall Tickets"}
+              <FiArrowLeft /> Back to List
             </button>
-          </div>
-        </form>
-      </section>
-
-      <section className="hall-ticket-card">
-        <div className="hall-ticket-section-heading hall-ticket-list-heading">
-          <div>
-            <h2>Generated Hall Tickets</h2>
-            <p>Review, download, reissue or cancel assigned tickets.</p>
-          </div>
-
-          <label className="hall-ticket-search hall-ticket-list-search">
-            <FiSearch />
-            <input
-              type="search"
-              value={ticketSearch}
-              onChange={(event) => {
-                setTicketSearch(event.target.value);
-                setTicketPage(1);
-              }}
-              placeholder="Search ticket, student or roll number..."
-            />
-          </label>
-        </div>
-
-        <div className="hall-ticket-student-table-wrap">
-          <table className="hall-ticket-table hall-ticket-generated-table">
-            <thead>
-              <tr>
-                <th>Hall Ticket No.</th>
-                <th>Student</th>
-                <th>Course</th>
-                <th>Exam Date</th>
-                <th>Exam Time</th>
-                <th>Reporting</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {loadingTickets ? (
-                <tr>
-                  <td colSpan="8" className="hall-ticket-empty">
-                    Loading hall tickets...
-                  </td>
-                </tr>
-              ) : tickets.length === 0 ? (
-                <tr>
-                  <td colSpan="8" className="hall-ticket-empty">
-                    {ticketSearch.trim()
-                      ? "No hall tickets match your search."
-                      : "No hall tickets generated yet."}
-                  </td>
-                </tr>
-              ) : (
-                tickets.map((ticket) => (
-                  <tr key={ticket._id}>
-                    <td>
-                      <strong>{ticket.hallTicketNo}</strong>
-                    </td>
-
-                    <td>
-                      <strong>{getFullName(ticket.student_id)}</strong>
-                      <small>
-                        Roll No: {ticket.student_id?.rollNo || "—"}
-                      </small>
-                    </td>
-
-                    <td>{ticket.course_id?.courseTitle || "—"}</td>
-                    <td>{formatDate(ticket.examDate)}</td>
-                    <td>
-                      {ticket.startTime}–{ticket.endTime}
-                    </td>
-                    <td>{ticket.reportingTime}</td>
-
-                    <td>
-                      <span
-                        className={`hall-ticket-status hall-ticket-status-${ticket.status?.toLowerCase()}`}
-                      >
-                        {ticket.status}
-                      </span>
-                    </td>
-
-                    <td>
-                      <button
-                        type="button"
-                        className="hall-ticket-download-btn"
-                        title={
-                          ticket.status === "Cancelled"
-                            ? "Cancelled tickets cannot be downloaded"
-                            : "Download hall ticket PDF"
-                        }
-                        disabled={ticket.status === "Cancelled"}
-                        onClick={() => handleDownloadPDF(ticket)}
-                      >
-                        <FiDownload />
-                        PDF
-                      </button>
-
-                      {ticket.status === "Active" && (
-                        <>
-                          <button
-                            type="button"
-                            className="hall-ticket-reissue-btn"
-                            onClick={() => openReissueModal(ticket)}
-                            title="Reissue after the original exam window has ended"
-                          >
-                            <FiRefreshCw />
-                            Reissue
-                          </button>
-
-                          <button
-                            type="button"
-                            className="hall-ticket-cancel-btn"
-                            onClick={() => handleCancelTicket(ticket)}
-                            title="Cancel hall ticket"
-                          >
-                            Cancel
-                          </button>
-                        </>
-                      )}
-
-                      {ticket.status !== "Active" && (
-                        <span className="hall-ticket-muted">—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <Pagination
-          page={ticketPagination.page}
-          totalPages={ticketPagination.totalPages}
-          total={ticketPagination.total}
-          itemCount={tickets.length}
-          itemLabel="hall tickets"
-          limit={ticketLimit}
-          loading={loadingTickets}
-          onPageChange={setTicketPage}
-          onLimitChange={(nextLimit) => {
-            setTicketLimit(nextLimit);
-            setTicketPage(1);
-          }}
-        />
-      </section>
-
-      {reissueTicket && (
-        <div className="ht-modal-overlay">
-          <div className="ht-reissue-modal">
-            <div className="ht-modal-header">
-              <div>
-                <h2>Reissue Hall Ticket</h2>
-                <p>
-                  Reschedule the missed examination for this student.
-                </p>
-              </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="themebtn themebtnline"
+                onClick={handleRefresh}
+                disabled={loadingCourses || loadingTickets}
+              >
+                <FiRefreshCw className={loadingTickets ? "ht-spin" : ""} />
+                Refresh
+              </button>
 
               <button
                 type="button"
+                className="themebtn"
+                onClick={handleCreateClick}
+              >
+                <FiPlus /> Issue Hall Tickets
+              </button>
+            </>
+          )}
+        </div>
+
+     </div>
+
+
+       
+          {/* ======================= CREATE FORM ======================= */}
+      {showForm && (
+        <div className="ht-wizard ">
+          <div className="ht-wizard__main ">
+            {/* ---------- 1. EXAM ---------- */}
+            <section className={`common-card ${blockClass(1)}`}>
+              <header className="panel-header">
+<div className="text-icon-align">
+                 <span className="ht-block__dot">
+                  {stepValid[1] ? <FiCheck /> : 1}
+                </span>
+                <div className="">
+                  <h3 className="ce-panel__title">Which exam is this for?</h3>
+                  <p>Pick the course first, then the exam paper.</p>
+                </div>
+</div>
+
+                {stepValid[1] && (
+                  <span className="ht-block__summary">
+                    {selectedCourse?.courseTitle}
+                  </span>
+                )}
+              </header>
+
+
+              <fieldset className="ht-block__body" disabled={saving}>
+                <div className="input-felid ">
+                  <label>Select Course</label>
+                  <select
+                    value={courseId}
+                    onChange={(event) => loadExamsForCourse(event.target.value)}
+                    disabled={loadingCourses || saving}
+                  >
+                    <option value="">
+                      {loadingCourses ? "Loading courses..." : "Select a course"}
+                    </option>
+                    {courses.map((course) => (
+                      <option key={course._id} value={course._id}>
+                        {course.courseTitle}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+               <div className="input-felid ">
+                  <label>Select Exam</label>
+                  <select
+                    value={examId}
+                    onChange={(event) => setExamId(event.target.value)}
+                    disabled={!courseId || loadingExams || saving}
+                  >
+                    <option value="">
+                      {!courseId
+                        ? "Select a course first"
+                        : loadingExams
+                          ? "Loading exams..."
+                          : "Select an exam"}
+                    </option>
+                    {exams.map((exam) => (
+                      <option key={exam._id} value={exam._id}>
+                        {exam.course_id?.courseTitle || "Exam"} —{" "}
+                        {exam.totalQuestions} questions / {exam.totalMarks} marks
+                        {exam.createdAt
+                          ? ` — Created ${formatDate(exam.createdAt)}`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                  {courseId && !loadingExams && exams.length === 0 && (
+                    <em className="ht-note ht-note--warn">
+                      This course has no exams yet. Create an exam first, then
+                      come back.
+                    </em>
+                  )}
+                </div>
+
+                {selectedExam && (
+                  <div className="ht-facts">
+                    <div>
+                      <span>Questions</span>
+                      <strong>{selectedExam.totalQuestions}</strong>
+                    </div>
+                    <div>
+                      <span>Total marks</span>
+                      <strong>{selectedExam.totalMarks}</strong>
+                    </div>
+                    <div>
+                      <span>Marks / question</span>
+                      <strong>{selectedExam.marksPerQuestion}</strong>
+                    </div>
+                  </div>
+                )}
+              </fieldset>
+            </section>
+
+            {/* ---------- 2. SCHEDULE ---------- */}
+            <section className={`common-card ${blockClass(2)}`}>
+              <header className="panel-header">
+                <div className="text-icon-align">
+                   <span className="ht-block__dot">
+                  {!unlocked[2] ? (
+                    <FiLock />
+                  ) : stepValid[2] ? (
+                    <FiCheck />
+                  ) : (
+                    2
+                  )}
+                </span>
+                <div >
+                  <h3>When is the exam?</h3>
+                  <p>
+                    {unlocked[2]
+                      ? "Reporting time is when students must be at the venue."
+                      : "Complete step 1 to unlock this."}
+                  </p>
+                </div>
+                </div>
+                {unlocked[2] && stepValid[2] && (
+                  <span className="ht-block__summary">
+                    {formatDate(examDate)} · {formatTime(startTime)}
+                  </span>
+                )}
+              </header>
+
+              <fieldset className="ht-block__body" disabled={!unlocked[2] || saving}>
+                <div className="input-felid ">
+                  <label>Set Exam date</label>
+                  <input
+                    type="date"
+                    value={examDate}
+                    min={todayString()}
+                    onChange={(event) => setExamDate(event.target.value)}
+                  />
+                </div>
+
+                <TimePresets onPick={applyPreset} />
+
+                <div className="ht-grid-3">
+                  <div className="input-felid ">
+                    <label>Set Reporting Time</label>
+                    <input
+                      type="time"
+                      value={reportingTime}
+                      onChange={(event) => setReportingTime(event.target.value)}
+                    />
+                  </div>
+                  <div className="input-felid ">
+                    <label>Set Start Time</label>
+                    <input
+                      type="time"
+                      value={startTime}
+                      onChange={(event) => setStartTime(event.target.value)}
+                    />
+                  </div>
+                  <div className="input-felid ">
+                    <label>Set End Time</label>
+                    <input
+                      type="time"
+                      value={endTime}
+                      onChange={(event) => setEndTime(event.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {scheduleError ? (
+                  <p className="ht-note ht-note--warn" role="alert">
+                    {scheduleError}
+                  </p>
+                ) : (
+                  <p className="ht-note ht-note--ok">
+                    <FiClock /> {getDuration(startTime, endTime)} exam, students
+                    report at {formatTime(reportingTime)}.
+                  </p>
+                )}
+              </fieldset>
+            </section>
+
+            {/* ---------- 3. STUDENTS ---------- */}
+            <section className={`common-card ${blockClass(3)}`}>
+              <header className="panel-header">
+                <div className="text-icon-align">
+                   <span className="ht-block__dot">
+                  {!unlocked[3] ? (
+                    <FiLock />
+                  ) : stepValid[3] ? (
+                    <FiCheck />
+                  ) : (
+                    3
+                  )}
+                </span>
+                <div className="ht-block__title">
+                  <h3>Who is sitting this exam?</h3>
+                  <p>
+                    {unlocked[3]
+                      ? "Only active students assigned to this course appear here."
+                      : "Complete steps 1 and 2 to unlock this."}
+                  </p>
+                </div>
+                </div>
+               
+
+
+                {unlocked[3] && (
+                  <span className="ht-count">
+                    <FiUsers /> {selectedStudents.length} selected
+                  </span>
+                )}
+              </header>
+
+              <fieldset className="ht-block__body" disabled={!unlocked[3] || saving}>
+                <div className="ht-toolbar">
+                  <div className="input-felid withicon">
+                    <FiSearch />
+                    <input
+                      type="search"
+                      value={studentSearch}
+                      onChange={(event) => setStudentSearch(event.target.value)}
+                      placeholder="Search name, roll number or mobile"
+                      disabled={loadingStudents}
+                    />
+                  </div>
+
+                  <label className="ht-check">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={(event) =>
+                        toggleVisibleStudents(event.target.checked)
+                      }
+                      disabled={filteredStudents.length === 0}
+                    />
+                    {studentSearch || showSelectedOnly ? "Select shown" : "Select all"}
+                  </label>
+                </div>
+
+                <ul className="ht-students">
+                  {loadingStudents ? (
+                    <li className="ht-empty">Loading students...</li>
+                  ) : filteredStudents.length === 0 ? (
+                    <li className="ht-empty">
+                      <FiInbox />
+                      {showSelectedOnly
+                        ? "No students selected yet."
+                        : studentSearch
+                          ? "No student matches your search."
+                          : !courseId
+                            ? "Select a course to see its students."
+                            : "No active students found for this course."}
+                    </li>
+                  ) : (
+                    filteredStudents.map((student) => {
+                      const checked = selectedSet.has(student._id);
+                      return (
+                        <li key={student._id}>
+                          <label
+                            className={`ht-student ${checked ? "is-selected" : ""}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(event) =>
+                                toggleStudent(student._id, event.target.checked)
+                              }
+                            />
+                            <span className="ht-avatar">{getInitials(student)}</span>
+                            <span className="ht-student__info admission-student-info">
+                              <strong>{getFullName(student)}</strong>
+                              <small>
+                                Roll {student.rollNo || "—"}
+                                {student.mobile ? ` · ${student.mobile}` : ""}
+                              </small>
+                            </span>
+                            {checked && <FiCheck className="ht-student__tick" />}
+                          </label>
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
+              </fieldset>
+            </section>
+
+           {/* ---------- SUBMIT BAR ---------- */}
+            <div className="ht-submitbar">
+              <div className={activeStep === 0 ? "ht-note ht-note--warn ht-note--ok fullwidth" : "fullwidth ht-note ht-note--warn"}>
+                <p >
+                {activeStep === 0 && <FiCheck />} {readyMessage}
+              </p>
+              </div>
+              
+              <button
+                type="button"
+                className="themebtn fullwidth"
+                onClick={handleGenerate}
+                disabled={
+                  saving ||
+                  activeStep !== 0 ||
+                  loadingStudents
+                }
+              >
+                <FiFileText />
+                {saving
+                  ? "Generating..."
+                  : `Generate ${selectedStudents.length || ""} Hall Ticket${
+                      selectedStudents.length === 1 ? "" : "s"
+                    }`}
+              </button>
+            </div>
+          </div>
+
+         <div className="ticketsticky">
+           <TicketPreview
+            courseTitle={selectedCourse?.courseTitle}
+            exam={selectedExam}
+            date={examDate}
+            start={startTime}
+            end={endTime}
+            reporting={reportingTime}
+            studentCount={selectedStudents.length}
+          /> 
+         </div>
+        </div>
+      )}
+ 
+      {/* ======================== TICKET LIST ======================== */}
+      {!showForm && (
+        <div className="common-card ">
+        <section className="ht-list">
+          <div className="panel-header">
+            <div>
+              <h3>{ticketPagination.total} hall ticket
+            {ticketPagination.total === 1 ? "" : "s"} in total </h3>
+            </div>
+
+<div>
+    <div className="input-search">
+            
+              <FiSearch />
+              <input
+                type="search"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="Search ticket number, student or roll number"
+              />
+             
+           
+
+           
+          </div>
+</div>
+
+          </div>
+
+          {loadingTickets ? (
+            <div className="cardbody">
+            <ul className="ht-tickets" aria-busy="true">
+              {[0, 1, 2, 3].map((n) => (
+                <li key={n} className="ht-ticket ht-ticket--skeleton" />
+              ))}
+            </ul>
+            </div>
+          ) : visibleTickets.length === 0 ? (
+            <div className="cardbody">
+              <div className="ht-blank">
+                <FiInbox />
+                {ticketSearch.trim() || statusFilter !== "All" ? (
+                  <>
+                    <h3>Nothing matches</h3>
+                    <p>Try a different search or clear the status filter.</p>
+                  </>
+                ) : (
+                  <>
+                    <h3>No hall tickets yet</h3>
+                    <p>Issue your first batch and they will show up here.</p>
+                    <button
+                      type="button"
+                      className="ht-btn ht-btn--primary"
+                      onClick={handleCreateClick}
+                    >
+                      <FiPlus /> Issue tickets
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="cardbody">
+              <ul className="ht-tickets">
+              {visibleTickets.map((ticket) => {
+                const { day, month } = getDateParts(ticket.examDate);
+                const status = (ticket.status || "").toLowerCase();
+                const cancelled = ticket.status === "Cancelled";
+
+                return (
+                  <li
+                    key={ticket._id}
+                    className={`ht-ticket ${cancelled ? "is-cancelled" : ""}`}
+                  >
+                    <div className="ht-ticket__date" title={formatDate(ticket.examDate)}>
+                      <strong>{day}</strong>
+                      <span>{month}</span>
+                    </div>
+
+                    <div className="ht-ticket__main">
+                      <div className="ht-ticket__who">
+                        <span className="ht-avatar">
+                          {getInitials(ticket.student_id)}
+                        </span>
+                        <div className="admission-student-info">
+                          <strong>{getFullName(ticket.student_id)}</strong>
+                          <small>Roll {ticket.student_id?.rollNo || "—"}</small>
+                        </div>
+                      </div>
+
+                      <p className="ht-ticket__course">
+                       Course: {ticket.course_id?.courseTitle || "—"}
+                      </p>
+
+                      <p className="ht-ticket__meta">
+                        <span>
+                          <FiFileText /> {ticket.hallTicketNo}
+                        </span>
+                        <span>
+                          <FiCalendar /> {formatTime(ticket.startTime)} –{" "}
+                          {formatTime(ticket.endTime)}
+                        </span>
+                        <span>
+                          <FiClock /> Report by {formatTime(ticket.reportingTime)}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="ht-ticket__side">
+                      <span className={`ht-status ht-status--${status}`}>
+                        {ticket.status}
+                      </span>
+
+                      <div className="ht-ticket__actions">
+                        <button
+                          type="button"
+                          className="tablebtn accept"
+                          disabled={cancelled}
+                          onClick={() => handleDownloadPDF(ticket)}
+                          title={
+                            cancelled
+                              ? "Cancelled tickets cannot be downloaded"
+                              : "Download PDF"
+                          }
+                        >
+                          <FiDownload /> PDF
+                        </button>
+
+                        {ticket.status === "Active" && (
+                          <>
+                            <button
+                              type="button"
+                              className="tablebtn "
+                              onClick={() => openReissueModal(ticket)}
+                              title="Reissue after the original exam window has ended"
+                            >
+                              <FiRefreshCw /> Reissue
+                            </button>
+                            <button
+                              type="button"
+                              className="tablebtn cancle"
+                              onClick={() => handleCancelTicket(ticket)}
+                              title="Cancel hall ticket"
+                            >
+                              <FiSlash /> Cancel
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            </div>
+          )}
+
+          <Pagination
+            page={ticketPagination.page}
+            totalPages={ticketPagination.totalPages}
+            total={ticketPagination.total}
+            itemCount={tickets.length}
+            itemLabel="hall tickets"
+            limit={ticketLimit}
+            loading={loadingTickets}
+            onPageChange={setTicketPage}
+            onLimitChange={(nextLimit) => {
+              setTicketLimit(nextLimit);
+              setTicketPage(1);
+            }}
+          />
+        </section>
+        </div>
+      )}
+        
+
+      {/* ======================= REISSUE MODAL ======================= */}
+      {reissueTicket && (
+        <div
+          className="ht-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeReissueModal();
+          }}
+        >
+          <div
+            className="ht-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ht-reissue-title"
+          >
+            <header className="ht-modal__head">
+              <div>
+                <h2 id="ht-reissue-title">Reissue hall ticket</h2>
+                <p>Set a new slot for a student who missed the exam.</p>
+              </div>
+              <button
+                type="button"
+                className="ht-modal__close"
                 onClick={closeReissueModal}
                 disabled={reissuing}
-                aria-label="Close reissue dialog"
+                aria-label="Close"
               >
                 <FiX />
               </button>
+            </header>
+
+            <div className="ht-modal__student">
+              <span className="ht-avatar ht-avatar--lg">
+                {getInitials(reissueTicket.student_id)}
+              </span>
+              <div>
+                <strong>{getFullName(reissueTicket.student_id)}</strong>
+                <small>
+                  Roll {reissueTicket.student_id?.rollNo || "—"} · Previous ticket{" "}
+                  {reissueTicket.hallTicketNo}
+                </small>
+              </div>
             </div>
 
-            <div className="ht-reissue-student">
-              <strong>{getFullName(reissueTicket.student_id)}</strong>
+            <form onSubmit={handleReissueSubmit} className="ht-modal__form">
+              <label className="ht-field">
+                <span>New exam date</span>
+                <input
+                  type="date"
+                  value={reissueDate}
+                  min={todayString()}
+                  onChange={(event) => setReissueDate(event.target.value)}
+                  required
+                />
+              </label>
 
-              <span>
-                Roll No: {reissueTicket.student_id?.rollNo || "—"}
-              </span>
+              <TimePresets onPick={applyReissuePreset} />
 
-              <span>
-                Previous Ticket: {reissueTicket.hallTicketNo}
-              </span>
-            </div>
-
-            <form onSubmit={handleReissueSubmit}>
-              <div className="hall-ticket-form-grid">
-                <label className="hall-ticket-field">
-                  New Exam Date *
-                  <input
-                    type="date"
-                    value={reissueDate}
-                    min={todayString()}
-                    onChange={(event) =>
-                      setReissueDate(event.target.value)
-                    }
-                    required
-                  />
-                </label>
-
-                <label className="hall-ticket-field">
-                  Start Time *
-                  <input
-                    type="time"
-                    value={reissueStartTime}
-                    onChange={(event) =>
-                      setReissueStartTime(event.target.value)
-                    }
-                    required
-                  />
-                </label>
-
-                <label className="hall-ticket-field">
-                  End Time *
-                  <input
-                    type="time"
-                    value={reissueEndTime}
-                    onChange={(event) =>
-                      setReissueEndTime(event.target.value)
-                    }
-                    required
-                  />
-                </label>
-
-                <label className="hall-ticket-field">
-                  Reporting Time *
+              <div className="ht-grid-3">
+                <label className="ht-field">
+                  <span>Reporting</span>
                   <input
                     type="time"
                     value={reissueReportingTime}
-                    onChange={(event) =>
-                      setReissueReportingTime(event.target.value)
-                    }
+                    onChange={(event) => setReissueReportingTime(event.target.value)}
                     required
                   />
                 </label>
-
-                <label className="hall-ticket-field hall-ticket-field-wide">
-                  Reason for Reissue *
-                  <textarea
-                    value={reissueReason}
-                    onChange={(event) =>
-                      setReissueReason(event.target.value)
-                    }
-                    placeholder="Example: Student missed the scheduled examination."
-                    minLength={5}
-                    maxLength={1000}
+                <label className="ht-field">
+                  <span>Starts</span>
+                  <input
+                    type="time"
+                    value={reissueStartTime}
+                    onChange={(event) => setReissueStartTime(event.target.value)}
                     required
-                    rows={3}
+                  />
+                </label>
+                <label className="ht-field">
+                  <span>Ends</span>
+                  <input
+                    type="time"
+                    value={reissueEndTime}
+                    onChange={(event) => setReissueEndTime(event.target.value)}
+                    required
                   />
                 </label>
               </div>
 
-              <div className="ht-modal-footer">
+              {reissueError && (
+                <p className="ht-note ht-note--warn" role="alert">
+                  {reissueError}
+                </p>
+              )}
+
+              <label className="ht-field">
+                <span>Reason</span>
+                <textarea
+                  value={reissueReason}
+                  onChange={(event) => setReissueReason(event.target.value)}
+                  placeholder="Example: Student missed the scheduled examination."
+                  minLength={5}
+                  maxLength={1000}
+                  rows={3}
+                  required
+                />
+                <small className="ht-counter">{reissueReason.length}/1000</small>
+              </label>
+
+              <footer className="ht-modal__foot">
                 <button
                   type="button"
-                  className="hall-ticket-secondary-btn"
+                  className="ht-btn ht-btn--ghost"
                   onClick={closeReissueModal}
                   disabled={reissuing}
                 >
-                  Cancel
+                  Keep original
                 </button>
-
                 <button
                   type="submit"
-                  className="hall-ticket-primary-btn"
-                  disabled={reissuing}
+                  className="ht-btn ht-btn--primary"
+                  disabled={reissuing || Boolean(reissueError)}
                 >
                   <FiRefreshCw />
-                  {reissuing ? "Reissuing..." : "Confirm Reissue"}
+                  {reissuing ? "Reissuing..." : "Reissue ticket"}
                 </button>
-              </div>
+              </footer>
             </form>
           </div>
         </div>

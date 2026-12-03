@@ -10,6 +10,12 @@
   --sb-hover: rgba(255, 255, 255, 0.07);
   --sb-line: rgba(255, 255, 255, 0.12);
   --sb-accent: #fbbf24;
+  --sb-on-accent: #0b1f3a;
+  --sb-strong: #ffffff;
+  --sb-soft: rgba(255, 255, 255, 0.06);
+  --sb-dot: #425678;
+  --sb-active: linear-gradient(100deg, #2563eb, #1d4ed8);
+  --sb-sub-active: rgba(37, 99, 235, 0.28);
 
   position: fixed;
   inset: 0 auto 0 0;
@@ -74,7 +80,7 @@
 
 .sidebar-collapse-button {
   position: absolute;
-  top: 24px;
+  top: 10px;
   right: -52px;
   width: 40px;
   height: 40px;
@@ -111,7 +117,7 @@
   gap: 9px;
   border: 1px solid var(--sb-line);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--sb-soft);
   color: var(--sb-muted);
 }
 
@@ -128,7 +134,7 @@
   outline: 0;
   box-shadow: none;
   background: transparent;
-  color: #ffffff;
+  color: var(--sb-strong);
   font: inherit;
   font-size: 13px;
 }
@@ -199,7 +205,7 @@
 
 .admin-sidebar .sidebar-link:hover {
   background: var(--sb-hover);
-  color: #ffffff;
+  color: var(--sb-strong);
   text-decoration: none;
 }
 
@@ -211,7 +217,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--sb-soft);
 }
 
 .sidebar-icon svg {
@@ -231,9 +237,9 @@
 
 .admin-sidebar .sidebar-link-active,
 .admin-sidebar .sidebar-link-active:hover {
-  background: linear-gradient(100deg, #2563eb, #1d4ed8);
+  background: var(--sb-active);
   color: #ffffff;
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.2);
 }
 
 .sidebar-link-active .sidebar-icon {
@@ -242,12 +248,12 @@
 
 .sidebar-link-active-parent {
   background: var(--sb-hover);
-  color: #ffffff;
+  color: var(--sb-strong);
 }
 
 .sidebar-link-active-parent .sidebar-icon {
   background: var(--sb-accent);
-  color: var(--sb-bg);
+  color: var(--sb-on-accent);
 }
 
 .admin-sidebar a:focus-visible,
@@ -320,25 +326,25 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #425678;
+  background: var(--sb-dot);
   transform: translateY(-50%);
 }
 
 .admin-sidebar .sidebar-submenu-link:hover {
   background: var(--sb-hover);
-  color: #ffffff;
+  color: var(--sb-strong);
   text-decoration: none;
 }
 
 .admin-sidebar .sidebar-submenu-link-active {
-  background: rgba(37, 99, 235, 0.28);
-  color: #ffffff;
+  background: var(--sb-sub-active);
+  color: var(--sb-strong);
   font-weight: 600;
 }
 
 .sidebar-submenu-link-active::before {
   background: var(--sb-accent);
-  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.25);
+  box-shadow: 0 0 0 3px var(--sb-hover);
 }
 
 /* Collapsed sidebar */
@@ -402,3 +408,77 @@
     transition: none !important;
   }
 }
+
+/* Jo theme pasand ho, sirf uska block Sidebar.css ke sabse aakhir mein paste karein */
+
+/* 1. Maroon and Gold */
+/* .admin-sidebar {
+  --sb-bg: #5b1424;
+  --sb-bg-deep: #3a0a16;
+  --sb-text: #f3d9de;
+  --sb-muted: #cf9aa5;
+  --sb-hover: rgba(255, 255, 255, 0.08);
+  --sb-line: rgba(255, 255, 255, 0.14);
+  --sb-accent: #fbbf24;
+  --sb-on-accent: #3a0a16;
+  --sb-strong: #ffffff;
+  --sb-soft: rgba(255, 255, 255, 0.07);
+  --sb-dot: #8e4a57;
+  --sb-active: linear-gradient(100deg, #c2410c, #9a3412);
+  --sb-sub-active: rgba(255, 255, 255, 0.14);
+} */
+
+/* 2. Clean White */
+/* .admin-sidebar {
+  --sb-bg: #ffffff;
+  --sb-bg-deep: #ffffff;
+  --sb-text: #334155;
+  --sb-muted: #64748b;
+  --sb-hover: #eef4ff;
+  --sb-line: #e2e8f0;
+  --sb-accent: #f59e0b;
+  --sb-on-accent: #ffffff;
+  --sb-strong: #0f172a;
+  --sb-soft: #f1f5f9;
+  --sb-dot: #cbd5e1;
+  --sb-active: linear-gradient(100deg, #034584, #2563eb);
+  --sb-sub-active: #dbeafe;
+} */
+/* .admin-sidebar .sidebar-link-active,
+.admin-sidebar .sidebar-link-active:hover {
+  color: #ffffff;
+} */
+
+/* 3. Royal Blue */
+/* .admin-sidebar {
+  --sb-bg: #0a4a8f;
+  --sb-bg-deep: #062d5c;
+  --sb-text: #dbeafe;
+  --sb-muted: #9dbfe8;
+  --sb-hover: rgba(255, 255, 255, 0.1);
+  --sb-line: rgba(255, 255, 255, 0.16);
+  --sb-accent: #fbbf24;
+  --sb-on-accent: #062d5c;
+  --sb-strong: #ffffff;
+  --sb-soft: rgba(255, 255, 255, 0.09);
+  --sb-dot: #4f7fb8;
+  --sb-active: linear-gradient(100deg, #3b82f6, #2563eb);
+  --sb-sub-active: rgba(255, 255, 255, 0.16);
+} */
+
+/* 4. Emerald */
+/* .admin-sidebar {
+  --sb-bg: #0b3b34;
+  --sb-bg-deep: #06251f;
+  --sb-text: #cfe9e2;
+  --sb-muted: #86b5aa;
+  --sb-hover: rgba(255, 255, 255, 0.08);
+  --sb-line: rgba(255, 255, 255, 0.13);
+  --sb-accent: #fbbf24;
+  --sb-on-accent: #06251f;
+  --sb-strong: #ffffff;
+  --sb-soft: rgba(255, 255, 255, 0.06);
+  --sb-dot: #3f6f65;
+  --sb-active: linear-gradient(100deg, #059669, #047857);
+  --sb-sub-active: rgba(255, 255, 255, 0.13);
+} */

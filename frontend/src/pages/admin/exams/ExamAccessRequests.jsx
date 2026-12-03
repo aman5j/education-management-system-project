@@ -287,28 +287,21 @@ export default function ExamAccessRequests() {
 
   return (
     <main className="exam-access-page">
-      <header className="ear-header">
-        <div>
-          <span className="ear-eyebrow">EXAM MANAGEMENT</span>
-
-          <h1>Exam Access Requests</h1>
-
-          <p>
-            Review student requests and approve or reject access
-            before an exam attempt can begin.
-          </p>
-        </div>
-
-        <button
+<div class="page-header">
+  <div><h1>Exam Access Requests</h1>
+  <p>Review student requests and approve or reject access before an exam attempt can begin.</p></div>
+  
+  <button
           type="button"
-          className="ear-button ear-button--light"
+          className="themebtn"
           onClick={loadRequests}
           disabled={loading}
         >
           <FiRefreshCw className={loading ? "ear-spin" : ""} />
           Refresh
         </button>
-      </header>
+  </div>
+
 
       {error && !rejectingRequest && (
         <div className="ear-alert ear-alert--error" role="alert">
@@ -317,7 +310,7 @@ export default function ExamAccessRequests() {
         </div>
       )}
 
-      <section className="ear-summary-grid">
+      {/* <section className="ear-summary-grid">
         <article className="ear-summary-card">
           <span className="ear-summary-icon ear-summary-icon--orange">
             <FiClock />
@@ -339,16 +332,13 @@ export default function ExamAccessRequests() {
             <strong>{pagination.total ?? 0}</strong>
           </div>
         </article>
-      </section>
-
-      <section className="ear-card">
-        <div className="ear-toolbar">
-          <div className="ear-tabs">
+      </section> */}
+ <div className="student-profile__tabs">
             {["Pending", "Approved", "Rejected", "All"].map((item) => (
               <button
                 key={item}
                 type="button"
-                className={status === item ? "is-active" : ""}
+                className={status === item ? "active" : ""}
                 onClick={() => changeStatus(item)}
                 disabled={loading && status === item}
               >
@@ -357,11 +347,22 @@ export default function ExamAccessRequests() {
                 {item === "Pending" && (
                   <span>{summary.pending ?? 0}</span>
                 )}
+                 {item === "Approved" && (
+                  <span>{summary.approved ?? 0}</span>
+                )}
+                 {item === "All" && (
+                  <span>{summary.total ?? 0}</span>
+                )}
               </button>
             ))}
           </div>
+      <section className="common-card">
+       
 
-          <label className="ear-search">
+            <div className="panel-header">
+              <div><h3>Requests</h3></div>
+            <div> <div className="input-search">
+          {/* <label className="ear-search"></label> */}
             <FiSearch />
 
             <input
@@ -370,8 +371,10 @@ export default function ExamAccessRequests() {
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search student, roll no., course..."
             />
-          </label>
-        </div>
+          
+        </div></div>
+            </div>
+
 
         {loading ? (
           <div className="ear-state">
@@ -390,13 +393,13 @@ export default function ExamAccessRequests() {
             </p>
           </div>
         ) : (
-          <div className="ear-table-wrap">
-            <table className="ear-table">
+          <div className="common-table-wrapper">
+            <table className="common-table">
               <thead>
                 <tr>
                   <th>Student</th>
-                  <th>Exam / Course</th>
                   <th>Hall Ticket</th>
+                  <th>Exam / Course</th>
                   <th>Exam Schedule</th>
                   <th>Requested On</th>
                   <th>Status</th>
@@ -417,29 +420,24 @@ export default function ExamAccessRequests() {
                   return (
                     <tr key={request._id}>
                       <td>
-                        <div className="ear-student">
+                        <div className="admission-student-info">
                           <strong>{fullName(student)}</strong>
                           <span>
                             Roll No: {student.rollNo || "—"}
                           </span>
-                          <span>{student.email || "—"}</span>
+                          
                         </div>
                       </td>
-
+ <td >   <strong className="tabletitle">{ticket.hallTicketNo || "—"}</strong> </td>
                       <td>
-                        <div className="ear-exam">
-                          <strong>
+                       
+                          <strong className="tabletitle">
                             {course.courseTitle || "Course unavailable"}
                           </strong>
-
-                          <span>
-                            {exam.totalQuestions ?? "—"} questions ·{" "}
-                            {exam.totalMarks ?? "—"} marks
-                          </span>
-                        </div>
+                       
                       </td>
 
-                      <td>{ticket.hallTicketNo || "—"}</td>
+                     
 
                       <td>
                         <div className="ear-exam">
@@ -462,22 +460,24 @@ export default function ExamAccessRequests() {
                           <div className="ear-actions">
                             <button
                               type="button"
-                              className="ear-icon-button ear-icon-button--approve"
+                              className="tablebtn accept"
                               title="Approve request"
                               disabled={Boolean(workingId)}
                               onClick={() => handleApprove(request)}
                             >
+                             
                               <FiCheck />
+                               Approve
                             </button>
 
                             <button
                               type="button"
-                              className="ear-icon-button ear-icon-button--reject"
+                              className="tablebtn cancle"
                               title="Reject request"
                               disabled={Boolean(workingId)}
                               onClick={() => openReject(request)}
                             >
-                              <FiX />
+                              <FiX /> Reject
                             </button>
                           </div>
                         ) : (
