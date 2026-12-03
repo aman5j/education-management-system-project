@@ -7,12 +7,12 @@
  * This script never changes documents or drops indexes. Legacy index removal
  * requires a separately reviewed plan after the read-only inventory.
  */
-import "dotenv/config";
-import mongoose from "mongoose";
-import { findExpectedIndex, sameIndexKeys } from "./phase4IndexHelpers.js";
-import dns from "dns";
+import dns from "node:dns";
 
 dns.setServers(["1.1.1.1", "8.8.8.8"]);
+await import("dotenv/config");
+const { default: mongoose } = await import("mongoose");
+const { findExpectedIndex, sameIndexKeys } = await import("./phase4IndexHelpers.js");
 
 
 const mode = process.argv.slice(2);

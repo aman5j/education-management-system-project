@@ -1,9 +1,9 @@
 
 import dns from "node:dns";
-import mongoose from "mongoose";
-import "dotenv/config";
 
 dns.setServers(["1.1.1.1", "8.8.8.8"]);
+await import("dotenv/config");
+const { default: mongoose } = await import("mongoose");
 
 const connect = async () => {
   try {
@@ -22,7 +22,11 @@ const connect = async () => {
 
   } catch (error) {
     console.error("MongoDB connection failed:");
-    console.error(error.message);
+    console.error({
+      name: error?.name || "Error",
+      code: error?.code || null,
+      codeName: error?.codeName || null,
+    });
     process.exitCode = 1;
   } finally {
     await mongoose.disconnect().catch(() => {});

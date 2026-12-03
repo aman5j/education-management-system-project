@@ -11,11 +11,11 @@
  *   node scripts/phase4fLegacyIndexMigrationPlan.js
  */
 
-import "dotenv/config";
 import dns from "node:dns";
-import mongoose from "mongoose";
 
 dns.setServers(["1.1.1.1", "8.8.8.8"]);
+await import("dotenv/config");
+const { default: mongoose } = await import("mongoose");
 
 const SCALAR_CANDIDATES = [
   { collection: "students", field: "rollNo", indexes: ["rollNo_1"] },

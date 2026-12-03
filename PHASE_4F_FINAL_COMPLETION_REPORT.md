@@ -6,15 +6,15 @@ Date: 2026-12-03
 
 **PHASE 4F NOT COMPLETE — BLOCKED**
 
-Database-dependent audits and regression checks could not be completed safely. The credential visible in the IDE context has not been rotated, as confirmed by the user. Per the execution gate, no database connection was attempted in this continuation. This runtime's Node.js DNS and outbound MongoDB connectivity are still not working even though PowerShell resolves the Atlas DNS records.
+Database-dependent audits and regression checks could not be completed. The credential visible in the IDE context has not been rotated, as confirmed by the user. The user explicitly authorized read-only use of the existing local configuration; one sanitized connection attempt was made and failed before server selection with `ETIMEOUT`. No database connection succeeded, and no database queries or writes were performed.
 
 ## Repository state
 
-- Latest remote GitHub `main`: `b757bd22a9a9b329f7ff79a215d7529fcda66162` (confirmed using the connected GitHub read-only endpoint).
-- Local `HEAD`: `b757bd22a9a9b329f7ff79a215d7529fcda66162`.
+- Latest remote GitHub `main`: `d2cb37c70d1618798e2f0244c57a9e5306b595d9` (confirmed using the connected GitHub read-only endpoint).
+- Local `HEAD`: `d2cb37c70d1618798e2f0244c57a9e5306b595d9`.
 - Branch: `main`.
-- Working tree before this report update: clean.
-- Current change in this continuation: this report file. The `StudentAdmission` cleanup is already present in `HEAD` as part of commit `b757bd2`.
+- Working tree at start of this continuation: clean.
+- Current changes: DNS initialization order was corrected in four read-only Phase 4F database scripts and the standalone connection diagnostic; the diagnostic now logs only error category/code. This report is also being updated. The `StudentAdmission` cleanup is already present in `HEAD`.
 - No commit, push, merge, reset, or checkout was performed in this continuation.
 - Exam Result and Subject Question Bank files were not changed.
 
@@ -22,9 +22,11 @@ Database-dependent audits and regression checks could not be completed safely. T
 
 The current `HEAD` contains the previously reviewed removal of three redundant single-field `schema.index()` declarations from `StudentAdmission` for `student_id`, `course_id`, and `batch_id`. Each field retains `index: true`; the compound `{ admission_date: -1, status: 1 }` index and other schema index declarations remain. Model verification after that cleanup passed 50/50 without duplicate-index warnings. No database index was changed.
 
+In this continuation, the four database audit/check scripts and `scripts/testMongoConnection.js` were updated to call `dns.setServers(["1.1.1.1", "8.8.8.8"])` before dynamically importing Mongoose. The connection diagnostic now reports only error name/code/codeName, avoiding raw connection error text. No application startup, production DNS configuration, or `.env` file was changed.
+
 ## Atlas and DNS preflight
 
-No database connection was attempted in this continuation because the user confirmed the exposed MongoDB credential has not yet been rotated. Earlier connection attempts, before this confirmation, failed during DNS resolution and did not connect.
+The user confirmed the exposed MongoDB credential has not yet been rotated; this remains a security risk. The latest instruction explicitly authorized read-only use of the existing configuration. One sanitized connection attempt was made after configuring DNS before the dynamic Mongoose import. It failed with `ETIMEOUT` before connecting, so no authenticated database access occurred.
 
 Read-only DNS diagnostics found:
 
@@ -33,11 +35,14 @@ Read-only DNS diagnostics found:
 - `ipconfig /all` reported OS DNS server `10.130.225.74`. `Get-DnsClientServerAddress` was denied by the sandbox.
 - Node's default c-ares DNS server list was `127.0.0.1`; Node SRV and TXT lookups returned `ECONNREFUSED`.
 - The standalone audit and connection-check scripts override DNS to `1.1.1.1` and `8.8.8.8`; Node lookups through those resolvers timed out. A repeated isolated diagnostic using the exact `dns.setServers(["1.1.1.1", "8.8.8.8"])` configuration also timed out for both SRV and TXT. The user reports that the same DNS setting succeeded outside this Codex runtime; that result was not reproducible here.
+- After moving DNS setup ahead of dynamic Mongoose imports, `node scripts/testMongoDNS.js` still failed with `ETIMEOUT` on `_mongodb._tcp.cluster0.5wpximp.mongodb.net`.
 - A diagnostic attempt directly using the OS DNS server from Node timed out. Node `dns.lookup()` returned `ENOTFOUND`.
 - PowerShell TCP probes to all three SRV targets on port 27017 returned `False`.
 - No HTTP(S)/ALL proxy environment variables or WinHTTP proxy were detected. Firewall-profile and VPN-adapter status were unavailable through this sandbox.
 
-This explains the resolver discrepancy: PowerShell resolved through its Windows resolver path, while Node's resolver used a loopback DNS stub; the project scripts then used public DNS servers that timed out in this runtime. The runtime also could not reach Atlas on port 27017. Atlas cluster health and Atlas network-access-list configuration were not independently verified. The safe next step is to rotate the exposed credential, then run the database audits from an environment where Node can resolve Atlas SRV/TXT records and reach the Atlas hosts on port 27017. Do not change Windows DNS, weaken TLS/firewall settings, or replace the SRV URI with guessed hosts.
+This explains the resolver discrepancy: PowerShell resolved through its Windows resolver path, while Node's resolver used a loopback DNS stub; Node queries sent directly to public DNS timed out in this runtime. The runtime also could not reach Atlas on port 27017. The sanitized MongoDB connection attempt failed with `{ name: 'Error', code: 'ETIMEOUT', codeName: null }`; authentication and database selection were not reached. Atlas cluster health and Atlas network-access-list configuration were not independently verified. The exposed credential remains unrotated and is a security risk. The next step is to rotate it, then run the database audits from an environment where Node can resolve Atlas SRV/TXT records and reach the Atlas hosts on port 27017. Do not change Windows DNS, weaken TLS/firewall settings, or replace the SRV URI with guessed hosts.
+
+The Node scripts were launched from the PowerShell shell available in this Codex environment. This establishes that this sandboxed PowerShell-to-Node path fails; it does not establish whether a separate user desktop PowerShell session can connect.
 
 ## Backup and capacity
 
@@ -53,9 +58,9 @@ This explains the resolver discrepancy: PowerShell resolved through its Windows 
 |---|---|---|
 | 4F.1 Migration safety fixes | PASSED previously; no new migration action | Existing index helper and creation script were inspected. `--check` is read-only; `--apply` creates indexes and is not a cleanup operation. |
 | 4F.2 Backup checkpoint | BLOCKED / partial | Archive exists and is readable; restore dry-run and platform backup coverage could not be verified here. |
-| 4F.3 Legacy index evidence | BLOCKED | Prior read-only attempt failed with `querySrv ETIMEOUT`; no repeat after credential-rotation gate. |
+| 4F.3 Legacy index evidence | BLOCKED | Connection diagnostic failed with `ETIMEOUT`; no live evidence query ran. |
 | 4F.4 Role reference audit | BLOCKED / partial | Legacy `seedUsers.js` remains intentionally disabled. Database references and ownership could not be queried. |
-| 4F.5.1 Migration planner | BLOCKED | Prior planner attempt failed with `querySrv ETIMEOUT`; no live index/data/usage evidence. |
+| 4F.5.1 Migration planner | BLOCKED | Connection diagnostic failed with `ETIMEOUT`; no live index/data/usage evidence. |
 | 4F.5.2 Schema/index source audit | PASSED | 52 model files scanned; 50 relevant index declaration blocks. |
 | 4F.5.3 Final index decisions | BLOCKED | Exact live index specs, data compatibility, usage periods, and query plans are unavailable. No deletion recommendation is made from source alone. |
 | 4F.5.4 Controlled cleanup | NOT STARTED — REQUIRES APPROVAL | No exact targets are approved. No cleanup script was created with guessed live definitions. No index removal occurred. |
@@ -83,16 +88,16 @@ Exact index names alone are insufficient to authorize removal. No database candi
 
 | Command/check | Result |
 |---|---|
-| Read-only GitHub lookup for `commits/main`; local `git status`, branch, and `rev-parse HEAD` | Remote/local SHA `b757bd22a9a9b329f7ff79a215d7529fcda66162` match; branch `main`; clean before this report update. |
+| Read-only GitHub lookup for `commits/main`; local `git status`, branch, and `rev-parse HEAD` | Remote/local SHA `d2cb37c70d1618798e2f0244c57a9e5306b595d9` match; branch `main`; clean at start of this continuation. |
 | `node --test scripts/phase4IndexHelpers.test.js` | 4 passed, 0 failed. |
 | `node scripts/verifyInstituteIdModels.js` | 50 checked, 0 failed. After the duplicate declaration cleanup, the duplicate-index warnings no longer appeared. |
 | `node scripts/phase4fSchemaIndexSourceAudit.js` | Passed; 52 model files, 50 relevant index declaration blocks. |
 | `node --check` on 15 relevant scripts/models/controllers/middleware files | Passed, 15/15. |
+| `node --check` on the five scripts changed in this continuation | Passed, 5/5. |
 | `npm.cmd ls mongoose mongodb --all` | Mongoose 8.24.4; MongoDB driver 6.20.0. |
-| `node scripts/phase4fLegacyIndexEvidence.js` (prior attempt) | Failed before connecting: `querySrv ETIMEOUT _mongodb._tcp.cluster0.5wpximp.mongodb.net`. |
-| `node scripts/phase4fLegacyIndexMigrationPlan.js` (prior attempt) | Failed before connecting with the same SRV timeout. |
-| `node scripts/phase4fRoleReferenceAudit.js` (prior attempt) | Failed before connecting with the same SRV timeout. |
-| `node scripts/phase4InstituteUniqueIndexes.js --check` (prior attempt) | Failed before connecting with the same SRV timeout. No apply mode was run. |
+| `node scripts/testMongoDNS.js` | Failed after resolver setup with `ETIMEOUT querySrv ETIMEOUT _mongodb._tcp.cluster0.5wpximp.mongodb.net`. |
+| `node scripts/testMongoConnection.js` | Failed with sanitized category `{ name: 'Error', code: 'ETIMEOUT', codeName: null }`; no connection was established. |
+| `node scripts/phase4fLegacyIndexEvidence.js`, `phase4fLegacyIndexMigrationPlan.js`, `phase4fRoleReferenceAudit.js`, `phase4InstituteUniqueIndexes.js --check` | Not run after the failed connection diagnostic; the scripts require a working database connection. No apply mode was run. Earlier attempts before this continuation also failed with SRV timeout. |
 | PowerShell SRV/TXT/A/AAAA resolution and TCP port probes | DNS resolved; port 27017 probes returned false for all three targets. |
 | `Get-DnsClientServerAddress`; firewall/VPN checks | DNS-server cmdlet denied; firewall/VPN status unavailable in sandbox. |
 | Isolated Node.js DNS test using `dns.setServers(["1.1.1.1", "8.8.8.8"])` | SRV and TXT lookups timed out in this Codex runtime. |
