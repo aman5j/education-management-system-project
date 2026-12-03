@@ -97,7 +97,8 @@ async function main() {
           },
           {
             $project: {
-              userRole: 1,
+              // Correctly expose the account type for classification.
+              userRole: "$role",
               userInstituteId: "$instituteId",
               userInstituteIdType: { $type: "$instituteId" },
             },
