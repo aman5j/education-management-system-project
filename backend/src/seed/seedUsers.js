@@ -1,171 +1,45 @@
-import dotenv from "dotenv";
-import mongoose from "mongoose";
-import dns from "dns";
 
-dns.setServers(["1.1.1.1", "8.8.8.8"]);
+/**
+ * EMS — Legacy User Seed (Retired)
+ *
+ * Phase 4F.4 — Step 2
+ *
+ * The previous seed implementation:
+ * - Globally upserted Role documents by name.
+ * - Created users without institute ownership.
+ * - Updated existing user accounts.
+ *
+ * The current EMS architecture requires institute-scoped
+ * user accounts and staff permission roles.
+ *
+ * This legacy seed is intentionally disabled.
+ *
+ * No database connection is made.
+ * No user or role records are modified.
+ */
 
-import connectDB from "../config/db.js";
-import User from "../models/User.js";
-import Role from "../models/Role.js";
+console.error("====================================================");
+console.error("EMS LEGACY USER SEED — DISABLED");
+console.error("====================================================");
 
-dotenv.config();
+console.error("");
+console.error("The legacy seedUsers.js script is no longer supported.");
+console.error("");
+console.error("Reason:");
+console.error("- Role records are institute-owned.");
+console.error("- User accounts require institute ownership.");
+console.error("- Existing accounts must not be overwritten by demo seeds.");
+console.error("");
+console.error("Current supported architecture:");
+console.error("- Admin access uses User.role.");
+console.error("- Staff permissions use User.assignedRole.");
+console.error("- Staff roles are managed through the institute-scoped API.");
+console.error("- Student accounts are managed through the student account workflow.");
+console.error("");
+console.error("No MongoDB connection was established.");
+console.error("No database documents were modified.");
+console.error("");
+console.error("Use the appropriate institute-scoped account creation workflow.");
+console.error("====================================================");
 
-const roles = [
-  {
-    name: "admin",
-    label: "Administrator",
-    permissions: [
-      "dashboard.view",
-      "students.view",
-      "students.create",
-      "students.update",
-      "students.delete",
-      "admissions.view",
-      "courses.view",
-      "courses.create",
-      "courses.update",
-      "courses.delete",
-      "attendance.view",
-      "attendance.manage",
-      "fees.view",
-      "fees.manage",
-      "exams.view",
-      "exams.manage",
-      "results.view",
-      "results.manage",
-      "certificates.view",
-      "certificates.manage",
-      "website.view",
-      "website.manage",
-      "reports.view",
-      "settings.manage",
-    ],
-  },
-
-  {
-    name: "website_editor",
-    label: "Website Editor",
-    permissions: [
-      "dashboard.view",
-      "website.view",
-      "website.manage",
-    ],
-  },
-
-  {
-    name: "student",
-    label: "Student",
-    permissions: [
-      "student.dashboard.view",
-      "student.profile.view",
-      "student.courses.view",
-      "student.attendance.view",
-      "student.fees.view",
-      "student.exams.view",
-      "student.results.view",
-      "student.certificates.view",
-    ],
-  },
-];
-
-const users = [
-  {
-    name: "System Administrator",
-    email: "admin@example.com",
-    password: "Admin@54321",
-    role: "admin",
-    status: "active",
-  },
-
-  {
-    name: "Website Editor",
-    email: "websiteeditor@example.com",
-    password: "Editor@12345",
-    role: "website_editor",
-    status: "active",
-  },
-
-  {
-    name: "Demo Student",
-    email: "student@example.com",
-    password: "Student@12345",
-    role: "student",
-    status: "active",
-  },
-];
-
-const seedDatabase = async () => {
-  try {
-    await connectDB();
-
-    console.log("Connected to MongoDB.");
-
-    for (const roleData of roles) {
-      await Role.findOneAndUpdate(
-        {
-          name: roleData.name,
-        },
-        roleData,
-        {
-          upsert: true,
-          new: true,
-          setDefaultsOnInsert: true,
-        }
-      );
-    }
-
-    console.log("Roles seeded.");
-
-    for (const userData of users) {
-      const existingUser = await User.findOne({
-        email: userData.email,
-      });
-
-      if (!existingUser) {
-        await User.create(userData);
-
-        console.log(
-          `Created user: ${userData.email}`
-        );
-      } else {
-        existingUser.name = userData.name;
-        existingUser.role = userData.role;
-        existingUser.status = userData.status;
-
-        await existingUser.save();
-
-        console.log(
-          `Updated user: ${userData.email}`
-        );
-      }
-    }
-
-    console.log("\nSeed completed successfully.");
-
-    console.log("\nDevelopment users:");
-
-    console.log(
-      "ADMIN          : admin@example.com / Admin@12345"
-    );
-
-    console.log(
-      "WEBSITE EDITOR : websiteeditor@example.com / Editor@12345"
-    );
-
-    console.log(
-      "STUDENT        : student@example.com / Student@12345"
-    );
-
-    await mongoose.connection.close();
-
-    process.exit(0);
-  } catch (error) {
-    console.error("Seed failed:", error);
-
-    await mongoose.connection.close();
-
-    process.exit(1);
-  }
-};
-
-seedDatabase();
+process.exitCode = 1;
