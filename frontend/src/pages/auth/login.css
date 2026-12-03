@@ -586,7 +586,7 @@
   height: 50px;
   padding: 0 12px 0 14px;
   border-radius: 13px;
-  background: var(--chalk);
+  /* background: var(--chalk); */
   border: 1.5px solid var(--line);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.2s ease;
 }
@@ -752,6 +752,27 @@
   color: rgba(255, 255, 255, 0.7);
   text-align: center;
   animation: lg-rise 0.8s ease 1s both;
+}
+
+
+.lg-powered {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: center;
+    margin-top: 20px;
+    margin-bottom: -28px;
+    background: #80808026;
+    margin-left: -34px;
+    margin-right: -35px;
+    border-radius: 0 0 20px 20px;
+    padding: 10px;
+    font-weight: 500;
+    font-size: 14px;
+}
+
+.lg-powered img {
+    max-width: 90px;
 }
 
 /* ───────── Responsive ───────── */
