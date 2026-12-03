@@ -9,7 +9,7 @@
  */
 import "dotenv/config";
 import mongoose from "mongoose";
-import { findExpectedIndex } from "./phase4IndexHelpers.js";
+import { findExpectedIndex, sameIndexKeys } from "./phase4IndexHelpers.js";
 import dns from "dns";
 
 dns.setServers(["1.1.1.1", "8.8.8.8"]);
@@ -102,7 +102,7 @@ const main = async () => {
     const ownershipGapsBlock = plan.collection !== "roles" && (missing || nulls);
     if (nameConflicts.length || ownershipGapsBlock || invalid || Object.values(duplicateGroups).some(Boolean)) blocked = true;
     const legacyCandidates = indexes.filter((index) => index.unique &&
-      (plan.fields.some((field) => sameKeys(index.key, { [field]: 1 })) ||
+      (plan.fields.some((field) => sameIndexKeys(index.key, { [field]: 1 })) ||
        (plan.collection.startsWith("website") && (Object.keys(index.key).includes("key") || Object.keys(index.key).some((key) => key.includes(".key"))))));
     const unexpectedNested = indexes.filter((index) => index.unique &&
       Object.keys(index.key).some((key) => key.includes(".") && (key.endsWith(".key") || key.endsWith(".instituteId"))));

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { findExpectedIndex, matchesExpectedIndex } from "./phase4IndexHelpers.js";
+import { findExpectedIndex, matchesExpectedIndex, sameIndexKeys } from "./phase4IndexHelpers.js";
 
 const expected = {
   name: "institute_settings_key_unique",
@@ -27,4 +27,11 @@ test("blocks a conflicting expected name even if another index is equivalent", (
     { name: "legacy_equivalent", key: expected.key, unique: true },
   ];
   assert.equal(findExpectedIndex(indexes, expected).status, "name-conflict");
+});
+
+test("detects legacy single-field indexes using exact ordered keys", () => {
+  assert.equal(sameIndexKeys({ rollNo: 1 }, { rollNo: 1 }), true);
+  assert.equal(sameIndexKeys({ instituteId: 1, rollNo: 1 }, { rollNo: 1 }), false);
+  assert.equal(sameIndexKeys({ rollNo: 1, email: 1 }, { email: 1, rollNo: 1 }), false);
+  assert.equal(sameIndexKeys({ rollNo: -1 }, { rollNo: 1 }), false);
 });
