@@ -42,7 +42,7 @@ websiteTrendingCourseSettingsSchema.add({
   },
 });
 
-websiteTrendingCourseSettingsSchema.index({ instituteId: 1, key: 1 }, { unique: true, name: "institute_key_unique" });
+websiteTrendingCourseSettingsSchema.index({ instituteId: 1, key: 1 }, { unique: true, name: "institute_settings_key_unique" });
 
 export default mongoose.model(
   "WebsiteTrendingCourseSettings",

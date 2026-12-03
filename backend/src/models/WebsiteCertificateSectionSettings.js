@@ -117,7 +117,7 @@ websiteCertificateSectionSettingsSchema.add({
   },
 });
 
-websiteCertificateSectionSettingsSchema.index({ instituteId: 1, key: 1 }, { unique: true, name: "institute_key_unique" });
+websiteCertificateSectionSettingsSchema.index({ instituteId: 1, key: 1 }, { unique: true, name: "institute_settings_key_unique" });
 
 export default mongoose.model(
   "WebsiteCertificateSectionSettings",

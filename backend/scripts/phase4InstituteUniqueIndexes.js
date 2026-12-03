@@ -1,29 +1,22 @@
 /**
- * Prepare institute-scoped unique indexes for Phase 4.
+ * Phase 4 institute-scoped index audit and controlled index creation.
  *
- * Read-only validation:
- *   node scripts/phase4InstituteUniqueIndexes.js --check
+ *   node scripts/phase4InstituteUniqueIndexes.js --check  (read only)
+ *   node scripts/phase4InstituteUniqueIndexes.js --apply  (creates indexes only)
  *
- * Build replacement indexes and then drop the replaced global unique indexes:
- *   node scripts/phase4InstituteUniqueIndexes.js --apply
- *
- * The script refuses to proceed when institute ownership is missing or when
- * scoped values collide. It never assigns instituteId or deletes documents.
+ * This script never changes documents or drops indexes. Legacy index removal
+ * requires a separately reviewed plan after the read-only inventory.
  */
 import "dotenv/config";
-import dns from "node:dns";
 import mongoose from "mongoose";
 
-// Use public DNS servers for MongoDB SRV resolution.
-dns.setServers(["1.1.1.1", "8.8.8.8"]);
-
-
-const apply = process.argv.includes("--apply");
-if (!apply && !process.argv.includes("--check")) {
-  throw new Error("Choose --check or --apply.");
+const mode = process.argv.slice(2);
+if (mode.length !== 1 || !["--check", "--apply"].includes(mode[0])) {
+  throw new Error("Choose exactly one mode: --check or --apply.");
 }
+const apply = mode[0] === "--apply";
 
-const replacements = [
+const plans = [
   { collection: "students", fields: ["rollNo", "email"], indexes: [
     { key: { instituteId: 1, rollNo: 1 }, name: "institute_rollNo_unique" },
     { key: { instituteId: 1, email: 1 }, name: "institute_email_unique" },
@@ -33,7 +26,7 @@ const replacements = [
   ] },
   { collection: "roles", fields: ["name"], indexes: [
     { key: { instituteId: 1, name: 1 }, name: "institute_role_name_unique", partialFilterExpression: { instituteId: { $type: "objectId" } } },
-  ], roleOnly: true },
+  ] },
   { collection: "supportcounters", fields: ["name"], indexes: [
     { key: { instituteId: 1, name: 1 }, name: "institute_support_counter_unique" },
   ] },
@@ -41,127 +34,119 @@ const replacements = [
     { key: { instituteId: 1, ticketNumber: 1 }, name: "institute_ticket_number_unique" },
   ] },
   ...[
-    "websitebannersettings",
-    "websitecareersettings",
-    "websitecategoryhighlightsettings",
-    "websitecertificatesectionsettings",
-    "websitecontactsettings",
-    "websitecoursecategorysettings",
-    "websitefootersettings",
-    "websitefreevideosettings",
-    "websiteheadersettings",
-    "websitemenusettings",
-    "websitepartnersettings",
-    "websiteplacementsettings",
-    "websitestudyresourcesettings",
-    "websiteteamsettings",
-    "websitetestimonialsettings",
+    "websitebannersettings", "websitecareersettings", "websitecategoryhighlightsettings",
+    "websitecertificatesectionsettings", "websitecontactsettings", "websitecoursecategorysettings",
+    "websitefootersettings", "websitefreevideosettings", "websiteheadersettings",
+    "websitemenusettings", "websitepartnersettings", "websiteplacementsettings",
+    "websitestudyresourcesettings", "websiteteamsettings", "websitetestimonialsettings",
     "websitetrendingcoursesettings",
   ].map((collection) => ({
-    collection,
-    fields: ["key"],
-    indexes: [{ key: { instituteId: 1, key: 1 }, name: "institute_key_unique" }],
+    collection, fields: ["key"],
+    indexes: [{ key: { instituteId: 1, key: 1 }, name: "institute_settings_key_unique" }],
   })),
 ];
 
-const hasKeys = (actual, expected) => {
-  const actualEntries = Object.entries(actual);
-  const expectedEntries = Object.entries(expected);
-  return actualEntries.length === expectedEntries.length &&
-    expectedEntries.every(([field, direction], index) =>
-      actualEntries[index]?.[0] === field && actualEntries[index]?.[1] === direction
-    );
+const sameObject = (a = {}, b = {}) => JSON.stringify(a) === JSON.stringify(b);
+const sameKeys = (a = {}, b = {}) => {
+  const aa = Object.entries(a); const bb = Object.entries(b);
+  return aa.length === bb.length && aa.every(([key, value], i) => bb[i]?.[0] === key && bb[i]?.[1] === value);
+};
+const expectedMatches = (actual, expected) => sameKeys(actual.key, expected.key) &&
+  actual.unique === true && sameObject(actual.partialFilterExpression || {}, expected.partialFilterExpression || {});
+const groupDuplicates = async (collection, field, scoped = true, roleOnly = false) => {
+  const groupId = scoped ? { instituteId: "$instituteId", value: `$${field}` } : `$${field}`;
+  return collection.aggregate([
+    ...(roleOnly ? [{ $match: { instituteId: { $type: "objectId" } } }] : []),
+    { $group: { _id: groupId, count: { $sum: 1 } } },
+    { $match: { count: { $gt: 1 } } },
+    { $count: "groups" },
+  ]).toArray();
 };
 
 const main = async () => {
   if (!process.env.MONGO_URI) throw new Error("MONGO_URI is required.");
   await mongoose.connect(process.env.MONGO_URI);
   const db = mongoose.connection.db;
-  const existingCollections = new Set(
-    (await db.listCollections({}, { nameOnly: true }).toArray()).map(
-      (collection) => collection.name
-    )
-  );
+  console.log(`Database: ${mongoose.connection.name} | Mode: ${apply ? "APPLY (create only)" : "READ ONLY CHECK"}`);
+
+  const names = new Set((await db.listCollections({}, { nameOnly: true }).toArray()).map((item) => item.name));
+  const rows = [];
   let blocked = false;
 
-  for (const plan of replacements) {
-    if (!existingCollections.has(plan.collection)) {
-      console.log(`${plan.collection}: collection is missing`);
+  for (const plan of plans) {
+    if (!names.has(plan.collection)) {
+      rows.push({ collection: plan.collection, status: "BLOCKED", reason: "collection missing; no collection will be created" });
       blocked = true;
       continue;
     }
-
     const collection = db.collection(plan.collection);
-    const missingOwnership = await collection.countDocuments({
-      $or: [{ instituteId: { $exists: false } }, { instituteId: null }],
+    const [total, missing, nulls, invalid, indexes] = await Promise.all([
+      collection.countDocuments(),
+      collection.countDocuments({ instituteId: { $exists: false } }),
+      collection.countDocuments({ instituteId: { $exists: true, $eq: null } }),
+      collection.countDocuments({ instituteId: { $exists: true, $ne: null, $not: { $type: "objectId" } } }),
+      collection.listIndexes().toArray(),
+    ]);
+    const duplicateGroups = {};
+    for (const field of plan.fields) {
+      duplicateGroups[field] = (await groupDuplicates(collection, field, true, plan.collection === "roles"))[0]?.groups || 0;
+    }
+    const expectedStatus = plan.indexes.map((expected) => {
+      const byName = indexes.find((actual) => actual.name === expected.name);
+      const byDefinition = indexes.find((actual) => expectedMatches(actual, expected));
+      return { name: expected.name, key: expected.key, unique: true,
+        partialFilterExpression: expected.partialFilterExpression || null,
+        status: byName ? (expectedMatches(byName, expected) ? "PASS" : "BLOCKED_NAME_CONFLICT") : byDefinition ? "PASS_DIFFERENT_NAME" : "MISSING" };
     });
-    const duplicateGroups = await collection.aggregate([
-      { $match: plan.roleOnly ? { instituteId: { $type: "objectId" } } : {} },
-      { $group: { _id: { instituteId: "$instituteId", values: plan.fields.map((field) => `$${field}`) }, count: { $sum: 1 } } },
-      { $match: { count: { $gt: 1 } } },
-      { $count: "groups" },
-    ]).toArray();
-    const duplicateCount = duplicateGroups[0]?.groups || 0;
-
-    console.log(`${plan.collection}: missing instituteId=${missingOwnership}, duplicate groups=${duplicateCount}`);
-    if (missingOwnership || duplicateCount) blocked = true;
+    const nameConflicts = expectedStatus.filter((item) => item.status === "BLOCKED_NAME_CONFLICT");
+    // Role documents without instituteId are intentional platform/global roles;
+    // the partial unique index deliberately excludes them.
+    const ownershipGapsBlock = plan.collection !== "roles" && (missing || nulls);
+    if (nameConflicts.length || ownershipGapsBlock || invalid || Object.values(duplicateGroups).some(Boolean)) blocked = true;
+    const legacyCandidates = indexes.filter((index) => index.unique &&
+      (plan.fields.some((field) => sameKeys(index.key, { [field]: 1 })) ||
+       (plan.collection.startsWith("website") && (Object.keys(index.key).includes("key") || Object.keys(index.key).some((key) => key.includes(".key"))))));
+    const unexpectedNested = indexes.filter((index) => index.unique &&
+      Object.keys(index.key).some((key) => key.includes(".") && (key.endsWith(".key") || key.endsWith(".instituteId"))));
+    rows.push({ collection: plan.collection, status: "AUDITED", total, missing, nulls, invalid,
+      duplicateGroups, globalRolesExcludedByPartialIndex: plan.collection === "roles" ? missing + nulls : undefined,
+      expected: expectedStatus,
+      legacyUniqueCandidates: legacyCandidates.map(({ name, key, unique, partialFilterExpression }) => ({ name, key, unique, partialFilterExpression })),
+      unexpectedNestedUnique: unexpectedNested.map(({ name, key, unique, partialFilterExpression }) => ({ name, key, unique, partialFilterExpression })),
+      actualIndexes: indexes.map(({ name, key, unique, partialFilterExpression, sparse }) => ({ name, key, unique: unique === true, partialFilterExpression: partialFilterExpression || null, sparse: sparse === true })) });
   }
 
+  for (const row of rows) console.log(JSON.stringify(row));
   if (blocked) {
-    throw new Error("Resolve ownership gaps and scoped duplicates before applying indexes.");
+    console.log("RESULT: BLOCKED — resolve ownership, duplicate, collection, or index-name conflicts before applying.");
+    process.exitCode = 1;
+    return;
   }
-
   if (!apply) {
-    console.log("Index preflight passed. No database changes made.");
+    const allPresent = rows.every((row) => row.expected?.every((item) => item.status.startsWith("PASS")));
+    console.log(`RESULT: ${allPresent ? "PASS" : "WARNING"} — read-only inventory complete; legacy indexes are retained.`);
     return;
   }
 
-  // Build and verify every replacement before dropping any global index.
-  for (const plan of replacements) {
+  // Re-check all blockers above before any mutation. Create indexes one by one;
+  // if an operation fails, stop and preserve all completed work for safe reruns.
+  for (const plan of plans) {
     const collection = db.collection(plan.collection);
-    for (const index of plan.indexes) {
-      await collection.createIndex(index.key, {
-        unique: true,
-        name: index.name,
-        ...(index.partialFilterExpression ? { partialFilterExpression: index.partialFilterExpression } : {}),
-      });
-    }
-    const indexes = await collection.listIndexes().toArray();
     for (const expected of plan.indexes) {
-      const replacement = indexes.find((item) => item.name === expected.name && item.unique === true);
-      if (!replacement || !hasKeys(replacement.key, expected.key)) {
-        throw new Error(`Replacement index verification failed for ${plan.collection}.${expected.name}`);
+      let actual = (await collection.listIndexes().toArray()).find((item) => item.name === expected.name);
+      if (actual && !expectedMatches(actual, expected)) throw new Error(`${plan.collection}: index name ${expected.name} conflicts with a different definition.`);
+      if (!actual) {
+        console.log(`Creating ${plan.collection}.${expected.name} ${JSON.stringify(expected.key)}`);
+        await collection.createIndex(expected.key, { unique: true, name: expected.name,
+          ...(expected.partialFilterExpression ? { partialFilterExpression: expected.partialFilterExpression } : {}) });
       }
-      if (
-        expected.partialFilterExpression &&
-        replacement.partialFilterExpression?.instituteId?.$type !==
-          expected.partialFilterExpression.instituteId.$type
-      ) {
-        throw new Error(`Replacement index filter verification failed for ${plan.collection}.${expected.name}`);
-      }
+      actual = (await collection.listIndexes().toArray()).find((item) => item.name === expected.name);
+      if (!actual || !expectedMatches(actual, expected)) throw new Error(`${plan.collection}: exact index verification failed for ${expected.name}.`);
+      console.log(`Verified ${plan.collection}.${expected.name}`);
     }
   }
-
-  // Drop only the old unique single-field indexes after replacement indexes exist.
-  for (const plan of replacements) {
-    const collection = db.collection(plan.collection);
-    const indexes = await collection.listIndexes().toArray();
-    for (const field of plan.fields) {
-      for (const index of indexes) {
-        if (index.unique === true && hasKeys(index.key, { [field]: 1 })) {
-          await collection.dropIndex(index.name);
-          console.log(`Dropped replaced index ${plan.collection}.${index.name}`);
-        }
-      }
-    }
-  }
-
-  console.log("Institute-scoped unique indexes applied.");
+  console.log("RESULT: INDEXES CREATED AND VERIFIED. No legacy or nested indexes were dropped.");
 };
 
-main()
-  .catch((error) => {
-    console.error(error.message);
-    process.exitCode = 1;
-  })
-  .finally(async () => mongoose.disconnect());
+main().catch((error) => { console.error(`FAILED: ${error.message}`); process.exitCode = 1; })
+  .finally(async () => { if (mongoose.connection.readyState !== 0) await mongoose.disconnect(); });
