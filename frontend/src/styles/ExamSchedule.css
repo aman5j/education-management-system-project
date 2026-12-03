@@ -220,7 +220,44 @@
   font-weight: 800;
   color: var(--ce-ink);
 }
+/* Limit reached note */
+.ce-limit-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #8a5a06;
+  background: #fff3da;
+  border: 1px solid #f3dca3;
+}
 
+.ce-limit-note svg {
+  flex: none;
+  margin-top: 2px;
+  font-size: 1.05rem;
+}
+
+/* Locked (disabled) question cards */
+.ce-q.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: #f7f8fc;
+}
+
+.ce-q.is-disabled:hover {
+  border-color: var(--ce-line);
+  box-shadow: none;
+}
+
+.ce-q.is-disabled .ce-q__box {
+  background: #eef1f9;
+  border-color: #dde3f2;
+}
 .ce-stat span {
   font-size: 0.84rem;
   color: var(--ce-muted);
@@ -653,7 +690,7 @@
   gap: 14px;
   padding: 14px 16px;
   border: 1.5px solid var(--ce-line);
-  border-radius: 14px;
+  border-radius: 5px;
   background: #fff;
   cursor: pointer;
   transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease,
@@ -684,13 +721,13 @@
 
 .ce-q__box {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   margin-top: 2px;
   display: grid;
   place-items: center;
   border: 2px solid #c6cee6;
-  border-radius: 8px;
+  border-radius: 4px;
   background: #fff;
   color: transparent;
   font-size: 0.9rem;
@@ -734,9 +771,9 @@
 }
 
 .ce-q__text {
-  font-size: 0.95rem;
+  font-size: 14px;
   line-height: 1.5;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ce-ink);
   overflow-wrap: anywhere;
 }
@@ -927,8 +964,8 @@
   margin: 0;
   max-width: 62%;
   text-align: right;
-  font-size: 0.9rem;
-  font-weight: 800;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--ce-ink);
   overflow-wrap: anywhere;
 }
@@ -945,10 +982,10 @@
   display: block;
   margin-bottom: 8px;
   font-size: 0.74rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ce-muted);
+  color: var(--ce-ink);
 }
 
 .ce-breakdown__row {
@@ -1001,8 +1038,12 @@
 .ce-checklist li.is-done svg { background: var(--ce-green); }
 
 .ce-summary__actions {
-  display: grid;
+  display: flex;
   gap: 10px;
+  margin-top: 30px;
+}
+.ce-summary__actions button{
+  width: 100%;
 }
 
 /* Mobile sticky bar (hidden on desktop) */

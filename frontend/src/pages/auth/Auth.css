@@ -694,14 +694,14 @@ position: relative;
 }
 .input-felid input, .input-felid select, .input-felid textarea {
     width: 100%;
-    border: 1px solid var(--border-color);
-    border-radius: 5px;
     outline: none;
-    padding: 11px 12px;
-    background: #ffffff;
-    color: var(--text-primary);
-    font-family: inherit;
-    font-size: 13px;
+    padding: 12px 12px;
+    font-size: 14px;
+    border: 1.5px solid #e3e8f4;
+    border-radius: 5px;
+    background: #f7f9fe;
+    color: #66718f;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
 
@@ -709,10 +709,9 @@ position: relative;
 .input-felid input:focus,
 .input-felid select:focus,
 .input-felid textarea:focus {
-  border-color: #2563eb;
-
-  box-shadow:
-    0 0 0 3px rgba(37, 99, 235, 0.08);
+ background: #fff;
+    border-color: var(--ce-primary);
+    box-shadow: 0 0 0 4px rgba(59, 87, 245, 0.14);
 }
 
 .input-felid select:disabled {

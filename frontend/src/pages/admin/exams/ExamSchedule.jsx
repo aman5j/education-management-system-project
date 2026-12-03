@@ -6,9 +6,9 @@ import {
   FiCheckCircle,
   FiClipboard,
   FiEdit2,
+  FiInfo,
   FiLayers,
   FiPlus,
-  FiRefreshCw,
   FiSearch,
   FiShuffle,
   FiTrash2,
@@ -28,7 +28,6 @@ import {
 import Pagination from "../../../components/common/Pagination";
 import notification from "../../../utils/notification";
 
-// New stylesheet: all classes start with "ce-" so nothing else in the app is affected.
 import "../../../styles/ExamSchedule.css";
 
 const EMPTY_FORM = {
@@ -203,6 +202,10 @@ export default function ExamSchedule() {
   const marksOk =
     Number.isInteger(totalQuestions) && totalQuestions >= 1 && totalMarks > 0;
   const countOk = marksOk && selectedCount === totalQuestions;
+
+  // NEW: true when the required number of questions is already selected
+  const limitReached = marksOk && selectedCount >= totalQuestions;
+
   const canSubmit =
     !saving && !loadingQuestions && courseOk && marksOk && countOk;
 
@@ -470,6 +473,14 @@ export default function ExamSchedule() {
     const questionId = String(question._id);
     const key = `${subjectId}:${questionId}`;
 
+    // NEW: once the limit is reached, no new question can be added
+    if (!selectedKeys.has(key) && limitReached) {
+      notification.warning(
+        `You can select only ${totalQuestions} question(s) for this exam.`
+      );
+      return;
+    }
+
     setForm((current) => {
       const exists = current.selectedQuestions.some(
         (item) => `${item.subject_id}:${item.question_id}` === key
@@ -507,6 +518,8 @@ export default function ExamSchedule() {
         const key = `${item.subject_id}:${item.question_id}`;
 
         if (checked) {
+          // NEW: never add more than the allowed number of questions
+          if (marksOk && next.size >= totalQuestions) return;
           next.set(key, item);
         } else {
           next.delete(key);
@@ -655,9 +668,6 @@ export default function ExamSchedule() {
 
   return (
     <main className="ce-page">
-     
-     
-
       {/* Alerts */}
       {error && (
         <div className="ce-alert ce-alert--error" role="alert">
@@ -682,55 +692,39 @@ export default function ExamSchedule() {
       {/* ───────── Create / edit form ───────── */}
       {formOpen && (
         <section className="ce-card ce-form" ref={formRef}>
-
-            <div class="page-header"><div>
-        <h1>{editingId ? "Editing Exam" : "Add New Exam"}</h1><p>Pick a course, set the marks, then choose its MCQs.</p>
-        </div>
-         <button
-            type="button"
-            className="themebtn"
-           onClick={resetForm}
-              aria-label="Close form">
-            Back to Exams
-          </button>
-        </div>
-
-          {/* <div className="ce-form__head">
+          <div className="page-header">
             <div>
-              <span className={`ce-badge ${editingId ? "ce-badge--edit" : ""}`}>
-                {editingId ? "Editing exam" : "New exam"}
-              </span>
-              <h2>{editingId ? "Edit Exam" : "Exam Details"}</h2>
+              <h1>{editingId ? "Editing Exam" : "Add New Exam"}</h1>
               <p>Pick a course, set the marks, then choose its MCQs.</p>
             </div>
 
             <button
               type="button"
-              className="ce-icon-btn"
+              className="themebtn"
               onClick={resetForm}
               aria-label="Close form"
             >
-              <FiX />
+              Back to Exams
             </button>
-          </div> */}
+          </div>
 
-
-
-         <ol className="ce-steps" aria-label="Progress">
-  {steps.map((step) => (
-    <li
-      key={step.n}
-      className={`ce-steps__item ${step.done ? "is-done" : ""} ${
-        steps.findIndex((s) => !s.done) === step.n - 1 ? "is-current" : ""
-      }`}
-    >
-      <span className="ce-steps__dot">
-        {step.done ? <FiCheck /> : step.n}
-      </span>
-      <span>{step.title}</span>
-    </li>
-  ))}
-</ol>
+          <ol className="ce-steps" aria-label="Progress">
+            {steps.map((step) => (
+              <li
+                key={step.n}
+                className={`ce-steps__item ${step.done ? "is-done" : ""} ${
+                  steps.findIndex((s) => !s.done) === step.n - 1
+                    ? "is-current"
+                    : ""
+                }`}
+              >
+                <span className="ce-steps__dot">
+                  {step.done ? <FiCheck /> : step.n}
+                </span>
+                <span>{step.title}</span>
+              </li>
+            ))}
+          </ol>
 
           <form onSubmit={handleSubmit} className="ce-layout">
             {/* Left column */}
@@ -745,94 +739,96 @@ export default function ExamSchedule() {
                   </div>
                 </div>
 
-                  <div className="cardbody">
-                    <div className="ce-grid">
-                  <label className="ce-field ce-field--wide">
-                    <span className="ce-label">
-                      Select course <b>*</b>
-                    </span>
-                    <select
-                      value={form.course_id}
-                      onChange={(event) =>
-                        loadCourseQuestions(event.target.value)
-                      }
-                      disabled={loadingCourses || loadingQuestions || saving}
-                      required
-                    >
-                      <option value="">
-                        {loadingCourses ? "Loading courses..." : "Select course"}
-                      </option>
-
-                      {courses.map((course) => (
-                        <option key={course._id} value={course._id}>
-                          {course.courseTitle}
+                <div className="cardbody">
+                  <div className="ce-grid">
+                    <div className="input-felid admission-form-full">
+                      <label >
+                        Select course <span className="required">*</span>
+                      </label>
+                      <select
+                        value={form.course_id}
+                        onChange={(event) =>
+                          loadCourseQuestions(event.target.value)
+                        }
+                        disabled={loadingCourses || loadingQuestions || saving}
+                        required
+                      >
+                        <option value="">
+                          {loadingCourses
+                            ? "Loading courses..."
+                            : "Select course"}
                         </option>
-                      ))}
-                    </select>
-                  </label>
 
-                  <label className="ce-field">
-                    <span className="ce-label">
-                      Total questions <b>*</b>
-                    </span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="500"
-                      step="1"
-                      value={form.totalQuestions}
-                      onChange={(event) =>
-                        setForm((current) => ({
-                          ...current,
-                          totalQuestions: event.target.value,
-                        }))
-                      }
-                      required
-                    />
-                    <small>How many MCQs will the exam have?</small>
-                  </label>
+                        {courses.map((course) => (
+                          <option key={course._id} value={course._id}>
+                            {course.courseTitle}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-                  <label className="ce-field">
-                    <span className="ce-label">
-                      Total marks <b>*</b>
-                    </span>
-                    <input
-                      type="number"
-                      min="0.01"
-                      step="any"
-                      value={form.totalMarks}
-                      onChange={(event) =>
-                        setForm((current) => ({
-                          ...current,
-                          totalMarks: event.target.value,
-                        }))
-                      }
-                      required
-                    />
-                    <small>
-                      Each question carries{" "}
-                      <strong>
-                        {marksPerQuestion > 0
-                          ? formatNumber(marksPerQuestion)
-                          : "—"}
-                      </strong>{" "}
-                      mark(s).
-                    </small>
-                  </label>
-                </div>
+                    <div className="input-felid">
+                      <label className="ce-div">
+                        Total questions <span className="required">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="500"
+                        step="1"
+                        value={form.totalQuestions}
+                        onChange={(event) =>
+                          setForm((current) => ({
+                            ...current,
+                            totalQuestions: event.target.value,
+                          }))
+                        }
+                        required
+                      />
+                      <small>How many MCQs will the exam have?</small>
+                    </div>
+
+                    <div className="input-felid">
+                      <label>
+                        Total marks <span className="required">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        value={form.totalMarks}
+                        onChange={(event) =>
+                          setForm((current) => ({
+                            ...current,
+                            totalMarks: event.target.value,
+                          }))
+                        }
+                        required
+                      />
+                      <small>
+                        Each question carries{" "}
+                        <strong>
+                          {marksPerQuestion > 0
+                            ? formatNumber(marksPerQuestion)
+                            : "—"}
+                        </strong>{" "}
+                        mark(s).
+                      </small>
+                    </div>
                   </div>
+                </div>
               </section>
 
               {/* Questions */}
               <section className="common-card">
-                
-                 <div className="panel-header">
+                <div className="panel-header">
                   <div>
                     <h3 className="ce-panel__title">
                       <span>2</span> Choose Questions
                     </h3>
                   </div>
-                      <div className="ce-panel__tools">
+
+                  <div className="ce-panel__tools">
                     <button
                       type="button"
                       className="ce-btn ce-btn--soft ce-btn--sm"
@@ -853,140 +849,170 @@ export default function ExamSchedule() {
                     </button>
                   </div>
                 </div>
-<div className="cardbody">
 
-                <div className="ce-toolbar">
-                  <label className="ce-search">
-                    <FiSearch aria-hidden="true" />
-                    <input
-                      type="search"
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                      placeholder="Search question, option or subject..."
-                      disabled={!form.course_id}
-                    />
-                  </label>
+                <div className="cardbody">
+                  <div className="ce-toolbar">
+                    <label className="ce-search">
+                      <FiSearch aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        placeholder="Search question, option or subject..."
+                        disabled={!form.course_id}
+                      />
+                    </label>
 
-                  <label className="ce-check-all">
-                    <input
-                      type="checkbox"
-                      checked={allVisibleSelected}
-                      onChange={(event) =>
-                        selectVisibleQuestions(event.target.checked)
-                      }
-                      disabled={filteredQuestions.length === 0}
-                    />
-                    Select visible
-                  </label>
-                </div>
+                    <label className="ce-check-all">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={(event) =>
+                          selectVisibleQuestions(event.target.checked)
+                        }
+                        disabled={
+                          filteredQuestions.length === 0 ||
+                          (limitReached && !allVisibleSelected)
+                        }
+                      />
+                      Select visible
+                    </label>
+                  </div>
 
-                {subjectStats.length > 1 && (
-                  <div className="ce-chips" role="tablist" aria-label="Subjects">
-                    <button
-                      type="button"
-                      className={`ce-chip ${subjectFilter === "all" ? "is-active" : ""}`}
-                      onClick={() => setSubjectFilter("all")}
+                  {/* NEW: info shown when the question limit is reached */}
+                  {limitReached && (
+                    <div className="ce-limit-note" role="status">
+                      <FiInfo />
+                      <span>
+                        {selectedCount > totalQuestions
+                          ? `You selected ${selectedCount} questions but this exam allows only ${totalQuestions}. Remove ${selectedCount - totalQuestions} to continue.`
+                          : `You can select only ${totalQuestions} question(s) and you have selected all of them. To pick a different one, remove a selected question first.`}
+                      </span>
+                    </div>
+                  )}
+
+                  {subjectStats.length > 1 && (
+                    <div
+                      className="ce-chips"
+                      role="tablist"
+                      aria-label="Subjects"
                     >
-                      All <em>{questions.length}</em>
-                    </button>
-
-                    {subjectStats.map((subject) => (
                       <button
                         type="button"
-                        key={subject.id}
-                        className={`ce-chip ${subjectFilter === subject.id ? "is-active" : ""}`}
-                        onClick={() => setSubjectFilter(subject.id)}
+                        className={`ce-chip ${subjectFilter === "all" ? "is-active" : ""}`}
+                        onClick={() => setSubjectFilter("all")}
                       >
-                        {subject.name} <em>{subject.available}</em>
+                        All <em>{questions.length}</em>
                       </button>
-                    ))}
-                  </div>
-                )}
 
-                {!form.course_id ? (
-                  <div className="ce-empty">
-                    <span className="ce-empty__icon">
-                      <FiBookOpen />
-                    </span>
-                    <strong>Select a course first</strong>
-                    <span>Its linked subjects and MCQs will appear here.</span>
-                  </div>
-                ) : loadingQuestions ? (
-                  <div className="ce-qlist" aria-busy="true">
-                    {[0, 1, 2, 3].map((n) => (
-                      <div className="ce-skeleton ce-skeleton--q" key={n} />
-                    ))}
-                  </div>
-                ) : questions.length === 0 ? (
-                  <div className="ce-empty">
-                    <span className="ce-empty__icon">
-                      <FiBookOpen />
-                    </span>
-                    <strong>No questions found</strong>
-                    <span>
-                      Add MCQs to this course&apos;s linked subjects first.
-                    </span>
-                  </div>
-                ) : filteredQuestions.length === 0 ? (
-                  <div className="ce-empty">
-                    <span className="ce-empty__icon">
-                      <FiSearch />
-                    </span>
-                    <strong>No matching questions</strong>
-                    <span>Try a different search or subject.</span>
-                  </div>
-                ) : (
-                  <div className="ce-qlist">
-                    {filteredQuestions.map((question, index) => {
-                      const key = `${question.subject_id}:${question._id}`;
-                      const checked = selectedKeys.has(key);
-
-                      return (
-                        <label
-                          key={key}
-                          className={`ce-q ${checked ? "is-selected" : ""}`}
+                      {subjectStats.map((subject) => (
+                        <button
+                          type="button"
+                          key={subject.id}
+                          className={`ce-chip ${subjectFilter === subject.id ? "is-active" : ""}`}
+                          onClick={() => setSubjectFilter(subject.id)}
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleQuestion(question)}
-                          />
+                          {subject.name} <em>{subject.available}</em>
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
-                          <span className="ce-q__box" aria-hidden="true">
-                            <FiCheck />
-                          </span>
+                  {!form.course_id ? (
+                    <div className="ce-empty">
+                      <span className="ce-empty__icon">
+                        <FiBookOpen />
+                      </span>
+                      <strong>Select a course first</strong>
+                      <span>
+                        Its linked subjects and MCQs will appear here.
+                      </span>
+                    </div>
+                  ) : loadingQuestions ? (
+                    <div className="ce-qlist" aria-busy="true">
+                      {[0, 1, 2, 3].map((n) => (
+                        <div className="ce-skeleton ce-skeleton--q" key={n} />
+                      ))}
+                    </div>
+                  ) : questions.length === 0 ? (
+                    <div className="ce-empty">
+                      <span className="ce-empty__icon">
+                        <FiBookOpen />
+                      </span>
+                      <strong>No questions found</strong>
+                      <span>
+                        Add MCQs to this course&apos;s linked subjects first.
+                      </span>
+                    </div>
+                  ) : filteredQuestions.length === 0 ? (
+                    <div className="ce-empty">
+                      <span className="ce-empty__icon">
+                        <FiSearch />
+                      </span>
+                      <strong>No matching questions</strong>
+                      <span>Try a different search or subject.</span>
+                    </div>
+                  ) : (
+                    <div className="ce-qlist">
+                      {filteredQuestions.map((question, index) => {
+                        const key = `${question.subject_id}:${question._id}`;
+                        const checked = selectedKeys.has(key);
 
-                          <span className="ce-q__body">
-                            <span className="ce-q__top">
-                              <span className="ce-q__no">Q{index + 1}</span>
-                              <span className="ce-q__subject">
-                                {question.subjectName}
-                                {question.subjectCode
-                                  ? ` (${question.subjectCode})`
-                                  : ""}
-                              </span>
+                        // NEW: lock unselected questions once the limit is reached
+                        const locked = limitReached && !checked;
+
+                        return (
+                          <label
+                            key={key}
+                            className={`ce-q ${checked ? "is-selected" : ""} ${locked ? "is-disabled" : ""}`}
+                            title={
+                              locked
+                                ? `Limit reached: only ${totalQuestions} question(s) allowed`
+                                : undefined
+                            }
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={locked}
+                              onChange={() => toggleQuestion(question)}
+                            />
+
+                            <span className="ce-q__box" aria-hidden="true">
+                              <FiCheck />
                             </span>
 
-                            <strong className="ce-q__text">
-                              {getQuestionText(question)}
-                            </strong>
+                            <span className="ce-q__body">
+                              <span className="ce-q__top">
+                                <span className="ce-q__no">Q{index + 1}</span>
+                                <span className="ce-q__subject">
+                                  {question.subjectName}
+                                  {question.subjectCode
+                                    ? ` (${question.subjectCode})`
+                                    : ""}
+                                </span>
+                              </span>
 
-                            <span className="ce-q__options">
-                              {OPTION_KEYS.filter(([, field]) => question[field]).map(
-                                ([letter, field]) => (
+                              <strong className="ce-q__text">
+                                {getQuestionText(question)}
+                              </strong>
+
+                              <span className="ce-q__options">
+                                {OPTION_KEYS.filter(
+                                  ([, field]) => question[field]
+                                ).map(([letter, field]) => (
                                   <span key={letter}>
                                     <b>{letter}</b>
                                     {question[field]}
                                   </span>
-                                )
-                              )}
+                                ))}
+                              </span>
                             </span>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </section>
             </div>
@@ -994,105 +1020,105 @@ export default function ExamSchedule() {
             {/* Right column: live summary */}
             <aside className="ce-aside">
               <div className="common-card">
-               
-                 <div className="panel-header">
+                <div className="panel-header">
                   <div>
                     <h3 className="ce-panel__title">
                       <span>3</span> Review and save
                     </h3>
                   </div>
-                     
                 </div>
 
                 <div className="cardbody">
-                <div className={`ce-progress is-${selectionState}`}>
-                  <div
-                    className="ce-ring"
-                    style={{ "--p": progress }}
-                    role="img"
-                    aria-label={`${selectedCount} of ${totalQuestions || 0} questions selected`}
-                  >
-                    <span>
-                      <strong>{selectedCount}</strong>/{totalQuestions || 0}
-                    </span>
+                  <div className={`ce-progress is-${selectionState}`}>
+                    <div
+                      className="ce-ring"
+                      style={{ "--p": progress }}
+                      role="img"
+                      aria-label={`${selectedCount} of ${totalQuestions || 0} questions selected`}
+                    >
+                      <span>
+                        <strong>{selectedCount}</strong>/{totalQuestions || 0}
+                      </span>
+                    </div>
+
+                    <div className="ce-progress__text">
+                      <strong>Questions selected</strong>
+                      <span>{selectionMessage}</span>
+                    </div>
                   </div>
 
-                  <div className="ce-progress__text">
-                    <strong>Questions selected</strong>
-                    <span>{selectionMessage}</span>
-                  </div>
-                </div>
+                  <dl className="ce-facts">
+                    <div>
+                      <dt>Course</dt>
+                      <dd>{selectedCourse?.courseTitle || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt>Total marks</dt>
+                      <dd>{totalMarks > 0 ? formatNumber(totalMarks) : "—"}</dd>
+                    </div>
+                    <div>
+                      <dt>Marks / question</dt>
+                      <dd>
+                        {marksPerQuestion > 0
+                          ? formatNumber(marksPerQuestion)
+                          : "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Available MCQs</dt>
+                      <dd>{questions.length}</dd>
+                    </div>
+                  </dl>
 
-                <dl className="ce-facts">
-                  <div>
-                    <dt>Course</dt>
-                    <dd>{selectedCourse?.courseTitle || "—"}</dd>
-                  </div>
-                  <div>
-                    <dt>Total marks</dt>
-                    <dd>{totalMarks > 0 ? formatNumber(totalMarks) : "—"}</dd>
-                  </div>
-                  <div>
-                    <dt>Marks / question</dt>
-                    <dd>
-                      {marksPerQuestion > 0 ? formatNumber(marksPerQuestion) : "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Available MCQs</dt>
-                    <dd>{questions.length}</dd>
-                  </div>
-                </dl>
+                  {subjectStats.length > 0 && (
+                    <div className="ce-breakdown">
+                      <span className="ce-breakdown__title">By subject</span>
+                      {subjectStats.map((subject) => (
+                        <div className="ce-breakdown__row" key={subject.id}>
+                          <span title={subject.name}>{subject.name}</span>
+                          <b>
+                            {subject.selected}
+                            <small> / {subject.available}</small>
+                          </b>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
-                {subjectStats.length > 0 && (
-                  <div className="ce-breakdown">
-                    <span className="ce-breakdown__title">By subject</span>
-                    {subjectStats.map((subject) => (
-                      <div className="ce-breakdown__row" key={subject.id}>
-                        <span title={subject.name}>{subject.name}</span>
-                        <b>
-                          {subject.selected}
-                          <small> / {subject.available}</small>
-                        </b>
-                      </div>
-                    ))}
+                  <ul className="ce-checklist">
+                    <li className={courseOk ? "is-done" : ""}>
+                      <FiCheck /> Course selected
+                    </li>
+                    <li className={marksOk ? "is-done" : ""}>
+                      <FiCheck /> Valid questions and marks
+                    </li>
+                    <li className={countOk ? "is-done" : ""}>
+                      <FiCheck /> Exactly {totalQuestions || 0} questions chosen
+                    </li>
+                  </ul>
+
+                  <div className="ce-summary__actions">
+                    <button
+                      type="submit"
+                      className="themebtn"
+                      disabled={!canSubmit}
+                    >
+                      {saving
+                        ? "Saving..."
+                        : editingId
+                          ? "Update Exam"
+                          : "Create Exam"}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="themebtn themebtnline"
+                      onClick={resetForm}
+                      disabled={saving}
+                    >
+                      Cancel
+                    </button>
                   </div>
-                )}
-
-                <ul className="ce-checklist">
-                  <li className={courseOk ? "is-done" : ""}>
-                    <FiCheck /> Course selected
-                  </li>
-                  <li className={marksOk ? "is-done" : ""}>
-                    <FiCheck /> Valid questions and marks
-                  </li>
-                  <li className={countOk ? "is-done" : ""}>
-                    <FiCheck /> Exactly {totalQuestions || 0} questions chosen
-                  </li>
-                </ul>
-
-                <div className="ce-summary__actions">
-                  <button
-                    type="submit"
-                    className="ce-btn ce-btn--primary ce-btn--block"
-                    disabled={!canSubmit}
-                  >
-                    {saving
-                      ? "Saving..."
-                      : editingId
-                        ? "Update Exam"
-                        : "Create Exam"}
-                  </button>
-
-                  <button
-                    type="button"
-                    className="ce-btn ce-btn--ghost ce-btn--block"
-                    onClick={resetForm}
-                    disabled={saving}
-                  >
-                    Cancel
-                  </button>
-                </div>
                 </div>
               </div>
             </aside>
@@ -1119,42 +1145,50 @@ export default function ExamSchedule() {
       )}
 
       {/* ───────── Created exams ───────── */}
-     
-      {/* ───────── Created exams ───────── */}
       {!formOpen && (
         <section className="ce-card">
-           <div class="page-header"><div>
-        <h1>Exams Schedule</h1><p>Manage your exam schedule and view upcoming exams.</p>
-        </div>
-         <button
-            type="button"
-            className="themebtn"
-            onClick={openCreate}
-          >
-            <FiPlus /> Create Exam
-          </button>
-        </div>
+          <div className="page-header">
+            <div>
+              <h1>Exams Schedule</h1>
+              <p>Manage your exam schedule and view upcoming exams.</p>
+            </div>
 
+            <button type="button" className="themebtn" onClick={openCreate}>
+              <FiPlus /> Create Exam
+            </button>
+          </div>
 
-      {/* Quick stats */}
-      <div className="ce-stats">
-       
+          {/* Quick stats */}
+          <div className="ce-stats">
+            <article className="dashboard-stat-card card-success">
+              <div className="stat-card-top">
+                <div className="stat-icon stat-icon-success">
+                  <FiClipboard />
+                </div>
+              </div>
+              <div className="stat-card-body">
+                <span className="stat-card-title">Total Exams</span>
+                <strong className="stat-card-value">
+                  {pagination.total || 0}
+                </strong>
+              </div>
+            </article>
 
-        <article class="dashboard-stat-card card-success"><div class="stat-card-top">
-          <div class="stat-icon stat-icon-success"> <FiClipboard /></div>
-          </div><div class="stat-card-body"><span class="stat-card-title">Total Exams</span><strong class="stat-card-value">{pagination.total || 0}</strong></div>
-          </article>
+            <article className="dashboard-stat-card card-purple">
+              <div className="stat-card-top">
+                <div className="stat-icon stat-icon-purple">
+                  <FiLayers />
+                </div>
+              </div>
+              <div className="stat-card-body">
+                <span className="stat-card-title">Courses Available</span>
+                <strong className="stat-card-value">{courses.length}</strong>
+              </div>
+            </article>
+          </div>
 
-           <article class="dashboard-stat-card card-purple"><div class="stat-card-top">
-          <div class="stat-icon stat-icon-purple">  <FiLayers /></div>
-          </div><div class="stat-card-body"><span class="stat-card-title">Courses Available</span><strong class="stat-card-value">{courses.length}</strong></div>
-          </article>
-
-
-      </div>
-           <div className="common-card-filters">
-           <div className="input-search">
-              {/* <span>Filter by course</span> */}
+          <div className="common-card-filters">
+            <div className="input-search">
               <select
                 value={courseSearch}
                 onChange={(event) => {
@@ -1171,135 +1205,130 @@ export default function ExamSchedule() {
                 ))}
               </select>
             </div>
-            </div>
-         
+          </div>
+
           <div className="common-card">
-          <div className="common-table-wrapper">
-            <table className="common-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Course</th>
-                  <th>Questions</th>
-                  <th>Total marks</th>
-                  <th>Marks / question</th>
-                  <th>Created</th>
-                  <th className="ce-th-actions">Actions</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {loading ? (
-                  [0, 1, 2, 3, 4].map((n) => (
-                    <tr key={n}>
-                      <td colSpan="7">
-                        <div className="ce-skeleton ce-skeleton--row" />
-                      </td>
-                    </tr>
-                  ))
-                ) : exams.length === 0 ? (
+            <div className="common-table-wrapper">
+              <table className="common-table">
+                <thead>
                   <tr>
-                    <td colSpan="7">
-                      <div className="ce-empty ce-empty--table">
-                        <span className="ce-empty__icon">
-                          <FiClipboard />
-                        </span>
-                        <strong>No exams created yet</strong>
-                        <span>
-                          Create your first exam to see it here.
-                        </span>
-                        <button
-                          type="button"
-                          className="ce-btn ce-btn--primary ce-btn--sm"
-                          onClick={openCreate}
-                        >
-                          <FiPlus /> Create Exam
-                        </button>
-                      </div>
-                    </td>
+                    <th>#</th>
+                    <th>Course</th>
+                    <th>Questions</th>
+                    <th>Total marks</th>
+                    <th>Marks / question</th>
+                    <th>Created</th>
+                    <th className="ce-th-actions">Actions</th>
                   </tr>
-                ) : (
-                  exams.map((exam, index) => (
-                    <tr key={exam._id}>
-                      <td data-label="#">
-                        {(page - 1) * limit + index + 1}
-                      </td>
+                </thead>
 
-                      <td data-label="Course">
-                        <div className="admission-student-info">
-                         
-                          <strong>
-                            {exam.course_id?.courseTitle || "Course"}
-                          </strong>
-                        </div>
-                      </td>
-
-                      <td data-label="Questions">
-                        <span className="tag-success">
-                          {exam.totalQuestions}
-                        </span>
-                      </td>
-
-                      <td data-label="Total marks">
-                        <span className="tag-purple">
-                          {exam.totalMarks}
-                        </span>
-                      </td>
-
-                      <td data-label="Marks / question">
-                        {formatNumber(exam.marksPerQuestion)}
-                      </td>
-
-                      <td data-label="Created">
-                        {exam.createdAt
-                          ? new Date(exam.createdAt).toLocaleDateString("en-IN")
-                          : "—"}
-                      </td>
-
-                      <td data-label="Actions">
-                        <div className="admission-actions">
-                          <button className="tooltip" data-tooltip="Edit exam"
-                            type="button"
-                            aria-label="Edit exam"
-                            onClick={() => openEdit(exam)}
-                          >
-                            <FiEdit2 />
-                          </button>
-
+                <tbody>
+                  {loading ? (
+                    [0, 1, 2, 3, 4].map((n) => (
+                      <tr key={n}>
+                        <td colSpan="7">
+                          <div className="ce-skeleton ce-skeleton--row" />
+                        </td>
+                      </tr>
+                    ))
+                  ) : exams.length === 0 ? (
+                    <tr>
+                      <td colSpan="7">
+                        <div className="ce-empty ce-empty--table">
+                          <span className="ce-empty__icon">
+                            <FiClipboard />
+                          </span>
+                          <strong>No exams created yet</strong>
+                          <span>Create your first exam to see it here.</span>
                           <button
                             type="button"
-                            className="tooltip" data-tooltip="Delete exam"
-                           
-                            aria-label="Delete exam"
-                            onClick={() => handleDelete(exam)}
+                            className="ce-btn ce-btn--primary ce-btn--sm"
+                            onClick={openCreate}
                           >
-                            <FiTrash2 />
+                            <FiPlus /> Create Exam
                           </button>
                         </div>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-           <Pagination
-            page={page}
-            totalPages={pagination.totalPages || 1}
-            total={pagination.total || 0}
-            itemCount={exams.length}
-            itemLabel="exams"
-            limit={limit}
-            loading={loading}
-            onPageChange={handlePageChange}
-            onLimitChange={handleLimitChange}
-          />
-          </div>
+                  ) : (
+                    exams.map((exam, index) => (
+                      <tr key={exam._id}>
+                        <td data-label="#">{(page - 1) * limit + index + 1}</td>
 
-         
+                        <td data-label="Course">
+                          <div className="admission-student-info">
+                            <strong>
+                              {exam.course_id?.courseTitle || "Course"}
+                            </strong>
+                          </div>
+                        </td>
+
+                        <td data-label="Questions">
+                          <span className="tag-success">
+                            {exam.totalQuestions}
+                          </span>
+                        </td>
+
+                        <td data-label="Total marks">
+                          <span className="tag-purple">{exam.totalMarks}</span>
+                        </td>
+
+                        <td data-label="Marks / question">
+                          {formatNumber(exam.marksPerQuestion)}
+                        </td>
+
+                        <td data-label="Created">
+                          {exam.createdAt
+                            ? new Date(exam.createdAt).toLocaleDateString(
+                                "en-IN"
+                              )
+                            : "—"}
+                        </td>
+
+                        <td data-label="Actions">
+                          <div className="admission-actions">
+                            <button
+                              className="tooltip"
+                              data-tooltip="Edit exam"
+                              type="button"
+                              aria-label="Edit exam"
+                              onClick={() => openEdit(exam)}
+                            >
+                              <FiEdit2 />
+                            </button>
+
+                            <button
+                              type="button"
+                              className="tooltip"
+                              data-tooltip="Delete exam"
+                              aria-label="Delete exam"
+                              onClick={() => handleDelete(exam)}
+                            >
+                              <FiTrash2 />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <Pagination
+              page={page}
+              totalPages={pagination.totalPages || 1}
+              total={pagination.total || 0}
+              itemCount={exams.length}
+              itemLabel="exams"
+              limit={limit}
+              loading={loading}
+              onPageChange={handlePageChange}
+              onLimitChange={handleLimitChange}
+            />
+          </div>
         </section>
       )}
-
     </main>
   );
 }
