@@ -9,10 +9,7 @@
  */
 import "dotenv/config";
 import mongoose from "mongoose";
-import dns from "dns";
-
-dns.setServers(["1.1.1.1", "8.8.8.8"]);
-
+import { findExpectedIndex } from "./phase4IndexHelpers.js";
 
 const mode = process.argv.slice(2);
 if (mode.length !== 1 || !["--check", "--apply"].includes(mode[0])) {
@@ -50,13 +47,6 @@ const plans = [
   })),
 ];
 
-const sameObject = (a = {}, b = {}) => JSON.stringify(a) === JSON.stringify(b);
-const sameKeys = (a = {}, b = {}) => {
-  const aa = Object.entries(a); const bb = Object.entries(b);
-  return aa.length === bb.length && aa.every(([key, value], i) => bb[i]?.[0] === key && bb[i]?.[1] === value);
-};
-const expectedMatches = (actual, expected) => sameKeys(actual.key, expected.key) &&
-  actual.unique === true && sameObject(actual.partialFilterExpression || {}, expected.partialFilterExpression || {});
 const groupDuplicates = async (collection, field, scoped = true, roleOnly = false) => {
   const groupId = scoped ? { instituteId: "$instituteId", value: `$${field}` } : `$${field}`;
   return collection.aggregate([
@@ -96,11 +86,11 @@ const main = async () => {
       duplicateGroups[field] = (await groupDuplicates(collection, field, true, plan.collection === "roles"))[0]?.groups || 0;
     }
     const expectedStatus = plan.indexes.map((expected) => {
-      const byName = indexes.find((actual) => actual.name === expected.name);
-      const byDefinition = indexes.find((actual) => expectedMatches(actual, expected));
+      const match = findExpectedIndex(indexes, expected);
       return { name: expected.name, key: expected.key, unique: true,
         partialFilterExpression: expected.partialFilterExpression || null,
-        status: byName ? (expectedMatches(byName, expected) ? "PASS" : "BLOCKED_NAME_CONFLICT") : byDefinition ? "PASS_DIFFERENT_NAME" : "MISSING" };
+        equivalentIndexName: match.status === "equivalent" ? match.index.name : undefined,
+        status: match.status === "named" ? "PASS" : match.status === "equivalent" ? "PASS_DIFFERENT_NAME" : match.status === "name-conflict" ? "BLOCKED_NAME_CONFLICT" : "MISSING" };
     });
     const nameConflicts = expectedStatus.filter((item) => item.status === "BLOCKED_NAME_CONFLICT");
     // Role documents without instituteId are intentional platform/global roles;
@@ -137,16 +127,29 @@ const main = async () => {
   for (const plan of plans) {
     const collection = db.collection(plan.collection);
     for (const expected of plan.indexes) {
-      let actual = (await collection.listIndexes().toArray()).find((item) => item.name === expected.name);
-      if (actual && !expectedMatches(actual, expected)) throw new Error(`${plan.collection}: index name ${expected.name} conflicts with a different definition.`);
-      if (!actual) {
+      let indexes = await collection.listIndexes().toArray();
+      let match = findExpectedIndex(indexes, expected);
+      if (match.status === "name-conflict") throw new Error(`${plan.collection}: index name ${expected.name} conflicts with a different definition.`);
+      if (match.status === "equivalent") {
+        console.log(`Found equivalent index ${plan.collection}.${match.index.name}; exact key, unique flag, and partial filter verified. Keeping its existing name.`);
+        continue;
+      }
+      if (match.status === "missing") {
         console.log(`Creating ${plan.collection}.${expected.name} ${JSON.stringify(expected.key)}`);
         await collection.createIndex(expected.key, { unique: true, name: expected.name,
           ...(expected.partialFilterExpression ? { partialFilterExpression: expected.partialFilterExpression } : {}) });
       }
-      actual = (await collection.listIndexes().toArray()).find((item) => item.name === expected.name);
-      if (!actual || !expectedMatches(actual, expected)) throw new Error(`${plan.collection}: exact index verification failed for ${expected.name}.`);
-      console.log(`Verified ${plan.collection}.${expected.name}`);
+      indexes = await collection.listIndexes().toArray();
+      match = findExpectedIndex(indexes, expected);
+      if (match.status !== "named" && match.status !== "equivalent") throw new Error(`${plan.collection}: exact index verification failed for ${expected.name} (status ${match.status}).`);
+      console.log(`Verified ${plan.collection}.${match.index.name}`);
+    }
+  }
+  for (const plan of plans) {
+    const indexes = await db.collection(plan.collection).listIndexes().toArray();
+    for (const expected of plan.indexes) {
+      const match = findExpectedIndex(indexes, expected);
+      if (match.status !== "named" && match.status !== "equivalent") throw new Error(`${plan.collection}: final verification failed for ${expected.name} (status ${match.status}).`);
     }
   }
   console.log("RESULT: INDEXES CREATED AND VERIFIED. No legacy or nested indexes were dropped.");
