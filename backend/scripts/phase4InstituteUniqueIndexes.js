@@ -159,5 +159,11 @@ const main = async () => {
   console.log("RESULT: INDEXES CREATED AND VERIFIED. No legacy or nested indexes were dropped.");
 };
 
+
+
 main().catch((error) => { console.error(`FAILED: ${error.message}`); process.exitCode = 1; })
   .finally(async () => { if (mongoose.connection.readyState !== 0) await mongoose.disconnect(); });
+
+
+
+
