@@ -394,13 +394,10 @@ const Login = () => {
             </form>
 
             <footer className="lg-powered lg-in" style={{ "--d": "0.65s" }}>
-  <span>Powered by</span>
+  <span>Powered by</span>|
 
    {/* Logo ho to ye line use kijiye (public folder me file rakhiye): */}
   <img src={defaultLogo} alt="India Tech Samadaan" className="lg-powered__logo" /> 
-
-  <span className="lg-powered__mark" aria-hidden="true">IT</span>
-  <strong>India Tech Samadaan</strong>
 </footer>
           </div>
 
