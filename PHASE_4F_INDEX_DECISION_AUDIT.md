@@ -4,11 +4,11 @@ Audit date: 2026-12-03
 
 ## Scope and evidence status
 
-Remote `main` and local `HEAD` were both `d5fa2e87d6ac15f2a3a149d00c42246490539237`; branch `main` was clean at the start of this audit. The latest saved successful index-check output available in the repository is [phase4f-final-preflight.txt](backend/phase4f-final-preflight.txt), timestamped 2026-12-03 08:18:54 UTC. It reports database `education_management_system`, read-only mode, and `RESULT: PASS — read-only inventory complete; legacy indexes are retained`.
+At the start of this toolkit update, local `main` is `2d9928e8c4315ee62baf2ccf48b860f084f3b2f5`; connected GitHub reports latest `main` at `42a045a5e9258ff096869788488548ea980a86e3`. The remote `main` commit is the second parent of local `HEAD`; local `main` includes it and is two local commits ahead per branch tracking. No synchronization operation was performed. The latest saved successful index-check output available in the repository is [phase4f-final-preflight.txt](backend/phase4f-final-preflight.txt), timestamped 2026-12-03 08:18:54 UTC. It reports database `education_management_system`, read-only mode, and `RESULT: PASS — read-only inventory complete; legacy indexes are retained`.
 
 That saved output contains the exact index inventory and index-creation preconditions, but it does **not** contain `$indexStats`, timestamps, nested-array element counts, role-reference results, or explain plans. A fresh `node scripts/phase4fLegacyIndexEvidence.js` attempt failed before connecting with `querySrv ETIMEOUT _mongodb._tcp.cluster0.5wpximp.mongodb.net`. I did not retry the planner or role audit after that same connection failure. Therefore, decisions below are recommendations from the saved live index check plus current source; usage and execution-plan evidence remain open.
 
-No indexes or documents were changed. No `--apply` command was run. No removal is approved by this audit.
+No indexes or documents were changed. No `--apply` command was run. No removal is approved by this audit. The new executable audit is [phase4fCompleteIndexDecisionAudit.js](backend/scripts/phase4fCompleteIndexDecisionAudit.js); run it manually only after the exposed MongoDB credential has been rotated. It collects fresh usage/timestamps, duplicate and nested data summaries, and read-only explain results. Do not treat this script's creation as fresh live evidence.
 
 ## Saved live data and replacement-index results
 

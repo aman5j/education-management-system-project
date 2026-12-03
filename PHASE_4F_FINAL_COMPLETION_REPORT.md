@@ -10,8 +10,8 @@ Database-dependent audits and regression checks could not be completed. The cred
 
 ## Repository state
 
-- Latest remote GitHub `main`: `d2cb37c70d1618798e2f0244c57a9e5306b595d9` (confirmed using the connected GitHub read-only endpoint).
-- Local `HEAD`: `d2cb37c70d1618798e2f0244c57a9e5306b595d9`.
+- Latest remote GitHub `main` at the start of this toolkit work: `42a045a5e9258ff096869788488548ea980a86e3` (confirmed using the connected GitHub read-only endpoint).
+- Local `HEAD` at the start of this toolkit work: `2d9928e8c4315ee62baf2ccf48b860f084f3b2f5`; local and remote do not match.
 - Branch: `main`.
 - Working tree at start of this continuation: clean.
 - Current changes: DNS initialization order was corrected in four read-only Phase 4F database scripts and the standalone connection diagnostic; the diagnostic now logs only error category/code. This report is also being updated. The `StudentAdmission` cleanup is already present in `HEAD`.
@@ -84,7 +84,21 @@ The replacement definitions below are what current Mongoose source declares. Act
 
 Exact index names alone are insufficient to authorize removal. No database candidate has been classified `SAFE TO REMOVE`.
 
-## Local commands and results
+## Phase 4F final execution toolkit update
+
+The local working tree was clean before this update. GitHub `main` was checked through the connected read-only GitHub endpoint and is at `42a045a5e9258ff096869788488548ea980a86e3`; local `main` is at `2d9928e8c4315ee62baf2ccf48b860f084f3b2f5`. The remote `main` commit is the second parent of local `HEAD`; local `main` includes it and is two local commits ahead per branch tracking. No synchronization or history-changing Git operation was performed. The user's unrotated credential remains a prerequisite blocker for authenticated execution.
+
+Created seven standalone read-only scripts under `backend/scripts/`: preflight, backup audit, database capacity audit, complete index decision audit, final role-reference audit, two-institute readiness audit, and local final verification. Each standalone script that connects to MongoDB sets DNS before dynamic Mongoose import. Created the manual execution guide, index cleanup approval record, and remaining-work report. No MongoDB command was run during toolkit preparation; no indexes/documents were changed, no restore was performed, and no test institute/data was created.
+
+The earlier saved preflight/index output and backup statements in this report are historical evidence only. The new scripts have not been run by the user yet. Therefore DNS/TCP/authentication, current collection capacity, platform database contents/backup coverage, index usage periods, fresh explain plans, role references, and two-institute readiness remain NOT VERIFIED. Verdict remains **PHASE 4F NOT COMPLETE — BLOCKED**.
+
+First command for manual execution, after credential rotation and environment configuration:
+
+```powershell
+cd "D:\Education Management System Project Details\project\education-management-system\backend"
+```
+
+## Historical local commands and results (earlier checkpoint)
 
 | Command/check | Result |
 |---|---|
