@@ -151,18 +151,6 @@ studentAdmissionSchema.index({
   status: 1,
 });
 
-studentAdmissionSchema.index({
-  student_id: 1,
-});
-
-studentAdmissionSchema.index({
-  course_id: 1,
-});
-
-studentAdmissionSchema.index({
-  batch_id: 1,
-});
-
 // ==========================================
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
