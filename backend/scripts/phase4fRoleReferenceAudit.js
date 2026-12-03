@@ -1,10 +1,10 @@
 
-import "dotenv/config";
 import dns from "node:dns";
-import mongoose from "mongoose";
 
 // DNS override is scoped to this standalone read-only audit.
 dns.setServers(["1.1.1.1", "8.8.8.8"]);
+await import("dotenv/config");
+const { default: mongoose } = await import("mongoose");
 
 async function main() {
   const uri = process.env.MONGO_URI;

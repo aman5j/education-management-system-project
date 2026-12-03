@@ -1,10 +1,10 @@
 
-import "dotenv/config";
 import dns from "node:dns";
-import mongoose from "mongoose";
 
 // DNS override is intentionally limited to this standalone audit script.
 dns.setServers(["1.1.1.1", "8.8.8.8"]);
+await import("dotenv/config");
+const { default: mongoose } = await import("mongoose");
 
 const TARGET_COLLECTIONS = [
   "students",
