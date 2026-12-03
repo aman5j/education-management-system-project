@@ -10,6 +10,10 @@
 import "dotenv/config";
 import mongoose from "mongoose";
 import { findExpectedIndex } from "./phase4IndexHelpers.js";
+import dns from "dns";
+
+dns.setServers(["1.1.1.1", "8.8.8.8"]);
+
 
 const mode = process.argv.slice(2);
 if (mode.length !== 1 || !["--check", "--apply"].includes(mode[0])) {
