@@ -404,14 +404,14 @@ input:-webkit-autofill:active {
 }
 
 .themebtn{
-    height: 35px;
+    height: 40px;
     padding: 0 15px;
     color: #fff;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    border-radius: 3px;
+    border-radius: 5px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
@@ -599,6 +599,7 @@ position: relative;
     color: #5d616c;
     font-size: 13px;
     white-space: nowrap;
+    font-weight: 500;
 }
 .common-table tbody tr:hover {
   background: #fafcff;
@@ -1095,7 +1096,6 @@ color: #16834A;
 .tablebtn.accept:hover {
     background: #daf5e5;
 }
-
 
 .swal2-title {
     font-size: 20px;

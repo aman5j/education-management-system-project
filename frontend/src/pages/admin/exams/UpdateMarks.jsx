@@ -1,18 +1,18 @@
-
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FiAward,
-  FiCheckCircle,
-  FiEdit,
+  FiClock,
+  FiEdit3,
   FiFileText,
-  FiInfo,
-  FiPercent,
+  FiInbox,
+  FiLock,
+  FiMinus,
+  FiPlus,
   FiRefreshCw,
   FiSave,
   FiSearch,
-  FiStar,
-  FiUpload,
+  FiSend,
   FiX,
 } from "react-icons/fi";
 
@@ -29,6 +29,13 @@ import notification from "../../../utils/notification";
 import "../../../styles/UpdateMarks.css";
 
 const PAGE_SIZE = 10;
+const PASS_PERCENTAGE = 40;
+
+const STATUS_TABS = [
+  { value: "All", label: "All Results" },
+  { value: "Draft", label: "Draft" },
+  { value: "Published", label: "Published" },
+];
 
 const unwrap = (response) =>
   response?.data?.data ?? response?.data ?? response;
@@ -42,10 +49,21 @@ const fullName = (student) =>
   [student?.firstName, student?.surname].filter(Boolean).join(" ") ||
   "Student";
 
+const initials = (student) =>
+  fullName(student)
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+
 const fmt = (value) =>
   Number(value || 0).toLocaleString("en-IN", {
     maximumFractionDigits: 2,
   });
+
+const totalOf = (item) =>
+  Number(item?.exam_id?.totalMarks ?? item?.totalMarks ?? 0);
 
 const gradeFor = (percentage) => {
   if (percentage >= 90) return "A+";
@@ -53,8 +71,27 @@ const gradeFor = (percentage) => {
   if (percentage >= 70) return "B";
   if (percentage >= 60) return "C";
   if (percentage >= 50) return "D";
-  if (percentage >= 40) return "E";
+  if (percentage >= PASS_PERCENTAGE) return "E";
   return "F";
+};
+
+const toneFor = (passStatus) => {
+  if (passStatus === "Pass") return "pass";
+  if (passStatus === "Fail") return "fail";
+  return "pending";
+};
+
+// Keeps populated student/course/exam objects if the API returns only IDs.
+const mergeResult = (previous, updated) => {
+  const merged = { ...previous, ...updated };
+
+  ["student_id", "course_id", "exam_id"].forEach((key) => {
+    if (typeof updated?.[key] !== "object" || updated?.[key] === null) {
+      merged[key] = previous?.[key];
+    }
+  });
+
+  return merged;
 };
 
 export default function UpdateMarks() {
@@ -62,7 +99,9 @@ export default function UpdateMarks() {
 
   const [results, setResults] = useState([]);
   const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
   const [status, setStatus] = useState("All");
+  const [counts, setCounts] = useState({});
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -72,64 +111,194 @@ export default function UpdateMarks() {
   });
 
   const [selected, setSelected] = useState(null);
-  const [obtainedMarks, setObtainedMarks] = useState("");
+  const [marks, setMarks] = useState("");
 
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [opening, setOpening] = useState(false);
+  const [busy, setBusy] = useState(""); // "", "save" or "publish"
+  const [openingId, setOpeningId] = useState("");
   const [publishingId, setPublishingId] = useState("");
 
+  const requestRef = useRef(0);
+  const confirmingRef = useRef(false);
+
+  // Wait until the user stops typing before searching.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQuery(search.trim());
+      setPage(1);
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const loadResults = useCallback(async () => {
+    const requestId = ++requestRef.current;
     setLoading(true);
 
     try {
       const response = await getAdminUpdateMarksList({
-        search: search.trim(),
+        search: query,
         status,
         page,
         limit,
       });
 
+      // Ignore an older response that arrives late.
+      if (requestId !== requestRef.current) return;
+
       const data = unwrap(response);
+      const list = Array.isArray(data?.results) ? data.results : [];
+      const total = Number(data?.pagination?.total || 0);
+      const totalPages = Number(data?.pagination?.totalPages || 0);
 
-      const fetchedResults = Array.isArray(data?.results)
-        ? data.results
-        : [];
+      // e.g. the last draft on page 3 was just published
+      if (list.length === 0 && page > 1) {
+        setPage(Math.max(1, Math.min(page - 1, totalPages)));
+        return;
+      }
 
-      const fetchedPagination = data?.pagination || {};
-
-      setResults(fetchedResults);
-      setPagination({
-        total: Number(fetchedPagination.total || 0),
-        totalPages: Number(fetchedPagination.totalPages || 0),
-      });
+      setResults(list);
+      setPagination({ total, totalPages });
     } catch (error) {
-      setResults([]);
-      setPagination({
-        total: 0,
-        totalPages: 0,
-      });
+      if (requestId !== requestRef.current) return;
 
+      setResults([]);
+      setPagination({ total: 0, totalPages: 0 });
       notification.error(errorText(error));
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) setLoading(false);
     }
-  }, [search, status, page, limit]);
+  }, [query, status, page, limit]);
 
   useEffect(() => {
     loadResults();
   }, [loadResults]);
 
-  // Lock background scrolling while the marks modal is open.
+  // Total count for each tab. Updates whenever the list reloads.
   useEffect(() => {
-    if (!selected) return undefined;
+    let cancelled = false;
+
+    const loadCounts = async () => {
+      try {
+        const entries = await Promise.all(
+          STATUS_TABS.map(async ({ value }) => {
+            const response = await getAdminUpdateMarksList({
+              search: query,
+              status: value,
+              page: 1,
+              limit: 1,
+            });
+
+            const total = unwrap(response)?.pagination?.total;
+
+            return [value, Number(total || 0)];
+          })
+        );
+
+        if (!cancelled) setCounts(Object.fromEntries(entries));
+      } catch {
+        if (!cancelled) setCounts({});
+      }
+    };
+
+    loadCounts();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [query, results]);
+
+  const askConfirm = async (options) => {
+    confirmingRef.current = true;
+
+    try {
+      return await notification.confirm({
+        icon: "warning",
+        cancelText: "Cancel",
+        ...options,
+      });
+    } finally {
+      confirmingRef.current = false;
+    }
+  };
+
+  /* ---------- Editor values ---------- */
+
+  const totalMarks = totalOf(selected);
+  const enteredMarks = marks === "" ? 0 : Number(marks);
+
+  const isValid =
+    marks !== "" &&
+    Number.isFinite(enteredMarks) &&
+    enteredMarks >= 0 &&
+    enteredMarks <= totalMarks;
+
+  const isDirty =
+    Boolean(selected) &&
+    (marks === "" ||
+      enteredMarks !== Number(selected.obtainedMarks ?? 0));
+
+  const percentage =
+    isValid && totalMarks > 0
+      ? Number(((enteredMarks / totalMarks) * 100).toFixed(2))
+      : 0;
+
+  const passed = percentage >= PASS_PERCENTAGE;
+  const isLocked = selected?.resultStatus === "Published";
+
+  const openResult = async (item) => {
+    setOpeningId(item._id);
+
+    try {
+      const response = await getAdminFinalResult(item._id);
+      const result = unwrap(response);
+
+      setSelected(result);
+      setMarks(String(result.obtainedMarks ?? 0));
+    } catch (error) {
+      notification.error(errorText(error));
+    } finally {
+      setOpeningId("");
+    }
+  };
+
+  const resetEditor = () => {
+    setSelected(null);
+    setMarks("");
+  };
+
+  const closeEditor = async () => {
+    if (busy || confirmingRef.current) return;
+
+    if (isDirty && !isLocked) {
+      const discard = await askConfirm({
+        title: "Discard changes?",
+        text: "Your new marks have not been saved.",
+        confirmText: "Discard",
+        confirmButtonColor: "#dc2626",
+      });
+
+      if (!discard) return;
+    }
+
+    resetEditor();
+  };
+
+  // Always points to the latest closeEditor for the Escape key.
+  const closeRef = useRef(closeEditor);
+  closeRef.current = closeEditor;
+
+  const isOpen = Boolean(selected);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
     const handleEscape = (event) => {
-      if (event.key === "Escape" && !saving) {
-        closeEditor();
+      if (event.key === "Escape" && !confirmingRef.current) {
+        closeRef.current();
       }
     };
 
@@ -139,133 +308,95 @@ export default function UpdateMarks() {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleEscape);
     };
-  }, [selected, saving]);
+  }, [isOpen]);
 
-  const handleSearchChange = (event) => {
-    setSearch(event.target.value);
-    setPage(1);
+  const changeMarks = (step) => {
+    const current = Number.isFinite(enteredMarks) ? enteredMarks : 0;
+    const next = Math.min(totalMarks, Math.max(0, current + step));
+    setMarks(String(Number(next.toFixed(2))));
   };
 
-  const handleStatusChange = (event) => {
-    setStatus(event.target.value);
-    setPage(1);
+  const validate = () => {
+    if (isValid) return true;
+
+    notification.warning(
+      `Obtained marks must be between 0 and ${fmt(totalMarks)}.`
+    );
+    return false;
   };
 
-  const handlePageChange = (nextPage) => {
-    setPage(nextPage);
+  const saveMarks = async () => {
+    const response = await updateAdminFinalResult(selected._id, {
+      obtainedMarks: enteredMarks,
+    });
+
+    const updated = mergeResult(selected, unwrap(response));
+
+    setSelected(updated);
+    setMarks(String(updated.obtainedMarks ?? 0));
   };
-
-  const handleLimitChange = (nextLimit) => {
-    setLimit(nextLimit);
-    setPage(1);
-  };
-
-  const openResult = async (item) => {
-    setOpening(true);
-
-    try {
-      const response = await getAdminFinalResult(item._id);
-      const result = unwrap(response);
-
-      setSelected(result);
-      setObtainedMarks(String(result.obtainedMarks ?? 0));
-    } catch (error) {
-      notification.error(errorText(error));
-    } finally {
-      setOpening(false);
-    }
-  };
-
-  const closeEditor = () => {
-    if (saving) return;
-
-    setSelected(null);
-    setObtainedMarks("");
-  };
-
-  const totalMarks = Number(
-    selected?.exam_id?.totalMarks ??
-      selected?.totalMarks ??
-      0
-  );
-
-  const enteredMarks =
-    obtainedMarks === "" ? 0 : Number(obtainedMarks);
-
-  const previewPercentage =
-    totalMarks > 0 && Number.isFinite(enteredMarks)
-      ? Number(((enteredMarks / totalMarks) * 100).toFixed(2))
-      : 0;
-
-  const previewGrade = gradeFor(previewPercentage);
-
-  const previewStatus =
-    previewPercentage >= 40 ? "Pass" : "Fail";
 
   const handleSave = async (event) => {
     event.preventDefault();
 
-    if (!selected) return;
+    if (!selected || isLocked || busy || !isDirty || !validate()) return;
 
-    if (selected.resultStatus === "Published") {
-      notification.warning(
-        "Published results cannot be edited."
-      );
-      return;
-    }
-
-    if (
-      obtainedMarks === "" ||
-      !Number.isFinite(enteredMarks) ||
-      enteredMarks < 0 ||
-      enteredMarks > totalMarks
-    ) {
-      notification.warning(
-        `Obtained marks must be between 0 and ${fmt(totalMarks)}.`
-      );
-      return;
-    }
-
-    setSaving(true);
+    setBusy("save");
 
     try {
-      const response = await updateAdminFinalResult(
-        selected._id,
-        {
-          obtainedMarks: enteredMarks,
-        }
-      );
-
-      const updated = unwrap(response);
-
-      setSelected(updated);
-      setObtainedMarks(String(updated.obtainedMarks ?? 0));
-
-      notification.success(
-        "Obtained marks updated successfully."
-      );
-
+      await saveMarks();
+      notification.success("Obtained marks updated successfully.");
       await loadResults();
     } catch (error) {
       notification.error(errorText(error));
     } finally {
-      setSaving(false);
+      setBusy("");
+    }
+  };
+
+  const confirmPublish = (student, score) =>
+    askConfirm({
+      title: "Publish final result?",
+      text: `Publish the result for ${fullName(student)}${score}? Once published, obtained marks cannot be changed.`,
+      confirmText: "Yes, publish",
+      confirmButtonColor: "#047857",
+    });
+
+  const handleSaveAndPublish = async () => {
+    if (!selected || isLocked || busy || !validate()) return;
+
+    const confirmed = await confirmPublish(
+      selected.student_id,
+      ` with ${fmt(enteredMarks)}/${fmt(totalMarks)} marks`
+    );
+
+    if (!confirmed) return;
+
+    setBusy("publish");
+
+    try {
+      if (isDirty) await saveMarks();
+
+      const response = await publishAdminFinalResult(selected._id);
+
+      notification.success(
+        unwrap(response)?.message || "Result published successfully."
+      );
+
+      resetEditor();
+    } catch (error) {
+      notification.error(errorText(error));
+    } finally {
+      setBusy("");
+      await loadResults();
     }
   };
 
   const handlePublish = async (item) => {
-    if (item.resultStatus === "Published") return;
-
-    const confirmed = await notification.confirm({
-      title: "Publish final result?",
-      text: `Publish the final result for ${fullName(
-        item.student_id
-      )}? Once published, obtained marks cannot be changed.`,
-      icon: "warning",
-      confirmText: "Yes",
-      cancelText: "Cancel",
-      confirmButtonColor: "#087b52",
-    });
+    const confirmed = await confirmPublish(
+      item.student_id,
+      ` with ${fmt(item.obtainedMarks)}/${fmt(totalOf(item))} marks`
+    );
 
     if (!confirmed) return;
 
@@ -273,10 +404,9 @@ export default function UpdateMarks() {
 
     try {
       const response = await publishAdminFinalResult(item._id);
-      const data = unwrap(response);
 
       notification.success(
-        data?.message || "Result published successfully."
+        unwrap(response)?.message || "Result published successfully."
       );
 
       await loadResults();
@@ -287,205 +417,211 @@ export default function UpdateMarks() {
     }
   };
 
-  const firstRecordNumber =
-    pagination.total > 0
-      ? (page - 1) * limit + 1
-      : 0;
-
-  const lastRecordNumber = Math.min(
-    page * limit,
-    pagination.total
-  );
+  const firstRecord = pagination.total ? (page - 1) * limit + 1 : 0;
+  const lastRecord = Math.min(page * limit, pagination.total);
 
   return (
     <main className="um-page">
-      <header className="um-header">
+      <div className="page-header">
         <div>
-          <span className="um-eyebrow">
-            ACADEMIC MANAGEMENT
-          </span>
-
-          <h1>Update Marks</h1>
-
-          <p>
-            Review answer sheets, update obtained marks and publish
-            final student results.
-          </p>
+          <h1>Marks &amp; Results</h1>
+          <p>Check the answer sheet, update marks, then publish.</p>
         </div>
 
         <button
-          className="um-button um-light"
           type="button"
+          className="themebtn themebtnline"
           onClick={loadResults}
           disabled={loading}
         >
-          <FiRefreshCw />
-          {loading ? "Refreshing..." : "Refresh"}
+          <FiRefreshCw className={loading ? "um-spin" : ""} />
+          Refresh
         </button>
-      </header>
+      </div>
 
-      <section className="um-card">
-        <div className="um-toolbar">
-          <label className="um-search">
+      <div
+        className="student-profile__tabs"
+        role="group"
+        aria-label="Filter by status"
+      >
+        {STATUS_TABS.map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            className={status === tab.value ? "active" : ""}
+            aria-pressed={status === tab.value}
+            onClick={() => {
+              setStatus(tab.value);
+              setPage(1);
+            }}
+          >
+            {tab.label} <span>{counts[tab.value] ?? "…"}</span>
+          </button>
+        ))}
+      </div>
+
+      <section className="common-card">
+        <div className="panel-header">
+          <div>
+            <h3>All Results</h3>
+          </div>
+          <div>
+            <div className="input-search">
             <FiSearch />
-
             <input
               value={search}
-              onChange={handleSearchChange}
-              placeholder="Search by student, roll number or course..."
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search name, roll no. or course"
+              aria-label="Search results"
             />
-          </label>
-
-          <select
-            value={status}
-            onChange={handleStatusChange}
-            aria-label="Filter results by status"
-          >
-            <option value="All">All Results</option>
-            <option value="Draft">Draft</option>
-            <option value="Published">Published</option>
-          </select>
+            
+          </div>
+          </div>
         </div>
 
         {loading ? (
-          <div className="um-empty">
-            Loading submitted exam results...
+          <div className="um-skeletons" aria-label="Loading results">
+            {[1, 2, 3, 4, 5].map((row) => (
+              <div key={row} className="um-skeleton" />
+            ))}
           </div>
         ) : results.length === 0 ? (
           <div className="um-empty">
-            No submitted exam results found.
+            <FiInbox />
+            <h3>No results found</h3>
+            <p>Try a different search or status filter.</p>
           </div>
         ) : (
           <>
-            <div className="um-table-wrap">
-              <table className="um-table">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>Roll No.</th>
-                    <th>Student Name</th>
-                    <th>Course</th>
-                    <th>Total Marks</th>
-                    <th>Obtained</th>
-                    <th>Performance</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
+           <div className="common-table-wrapper">
+             <table className="common-table">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Course</th>
+                  <th>Marks</th>
+                  <th>Performance</th>
+                  <th>Status</th>
+                  <th className="um-right">Actions</th>
+                </tr>
+              </thead>
 
-                <tbody>
-                  {results.map((item, index) => {
-                    const total = Number(
-                      item.exam_id?.totalMarks ??
-                        item.totalMarks ??
-                        0
-                    );
+              <tbody>
+                {results.map((item) => {
+                  const locked = item.resultStatus === "Published";
+                  const tone = toneFor(item.passStatus);
+                  const percent = Number(item.percentage || 0);
 
-                    const obtained = Number(
-                      item.obtainedMarks || 0
-                    );
+                  return (
+                    <tr key={item._id}>
+                      <td data-label="Student">
+                        <div className="admission-student-profile">
+                            <div className="admission-student-fallback">
+                                
+                                    {initials(item.student_id)}
+                                
+                            </div>
 
-                    const locked =
-                      item.resultStatus === "Published";
+                          <div className="admission-student-info">
+                            <strong>{fullName(item.student_id)}</strong>
+                            <span>
+                              Roll No. {item.student_id?.rollNo || "—"}
+                            </span>
+                          </div>
+                        </div>
+                      </td>
 
-                    return (
-                      <tr key={item._id}>
-                        <td>
-                          {(page - 1) * limit + index + 1}
-                        </td>
+                      <td data-label="Course">
+                        {item.course_id?.courseTitle || "—"}
+                      </td>
 
-                        <td>
-                          {item.student_id?.rollNo || "—"}
-                        </td>
+                      <td data-label="Marks">
+                        <span className="um-score">
+                          <strong>{fmt(item.obtainedMarks)}</strong> /{" "}
+                          {fmt(totalOf(item))}
+                        </span>
+                      </td>
 
-                        <td>
-                          <strong>
-                            {fullName(item.student_id)}
-                          </strong>
-                        </td>
+                      <td data-label="Performance">
+                        <div className={`um-perf um-${tone}`}>
+                          <div className="um-perf-text">
+                            <strong>{fmt(percent)}%</strong>
+                            <span>
+                              Grade {item.grade || "—"} ·{" "}
+                              {item.passStatus || "Pending"}
+                            </span>
+                          </div>
+                          <div className="um-bar">
+                            <i
+                              style={{
+                                width: `${Math.min(100, Math.max(0, percent))}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </td>
 
-                        <td>
-                          {item.course_id?.courseTitle || "—"}
-                        </td>
+                      <td data-label="Status">
+                        <span
+                          className={`um-badge ${locked ? "um-green" : "um-amber"}`}
+                        >
+                          {locked ? <FiLock /> : <FiClock />}
+                          {item.resultStatus || "Draft"}
+                        </span>
+                      </td>
 
-                        <td>{fmt(total)}</td>
-                        <td>{fmt(obtained)}</td>
-
-                        <td>
-                          <div>{fmt(item.percentage)}%</div>
-                          <div>Grade: {item.grade || "—"}</div>
-                          <div>{item.passStatus || "Pending"}</div>
-                        </td>
-
-                        <td>
-                          <span
-                            className={`um-status ${
-                              locked ? "published" : "draft"
-                            }`}
+                      <td className="um-actions-cell">
+                        <div className="um-actions">
+                          <button
+                            type="button"
+                            className="um-btn um-btn-ghost um-btn-sm"
+                            onClick={() =>
+                              navigate(`/admin/exams/answer-sheet/${item._id}`)
+                            }
                           >
-                            {item.resultStatus || "Draft"}
-                          </span>
-                        </td>
+                            <FiFileText />
+                            Answer Sheet
+                          </button>
 
-                        <td>
-                          <div className="um-row-actions">
-                            <button
-                              type="button"
-                              className="um-button um-light um-small"
-                              onClick={() =>
-                                navigate(
-                                  `/admin/exams/answer-sheet/${item._id}`
-                                )
-                              }
-                            >
-                              <FiFileText />
-                              Answer Sheet
-                            </button>
-
-                            <button
-                              type="button"
-                              className="um-button um-primary um-small"
-                              onClick={() => openResult(item)}
-                              disabled={locked || opening}
-                            >
-                              <FiEdit />
-                              {opening
-                                ? "Loading..."
-                                : "Update Marks"}
-                            </button>
-
-                            {!locked ? (
+                          {!locked && (
+                            <>
                               <button
                                 type="button"
-                                className="um-button um-publish um-small"
-                                onClick={() => handlePublish(item)}
-                                disabled={publishingId === item._id}
+                                className="um-btn um-btn-soft um-btn-sm"
+                                onClick={() => openResult(item)}
+                                disabled={
+                                  Boolean(openingId) || Boolean(publishingId)
+                                }
                               >
-                                <FiUpload />
+                                <FiEdit3 />
+                                {openingId === item._id
+                                  ? "Opening..."
+                                  : "Edit Marks"}
+                              </button>
+
+                              <button
+                                type="button"
+                                className="um-btn um-btn-success um-btn-sm"
+                                onClick={() => handlePublish(item)}
+                                disabled={
+                                  Boolean(openingId) || Boolean(publishingId)
+                                }
+                              >
+                                <FiSend />
                                 {publishingId === item._id
                                   ? "Publishing..."
-                                  : "Publish Exam"}
+                                  : "Publish"}
                               </button>
-                            ) : (
-                              <span className="um-locked-note">
-                                <FiCheckCircle />
-                                Published
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="um-pagination-summary">
-              Showing <strong>{firstRecordNumber}</strong>–
-              <strong>{lastRecordNumber}</strong> of{" "}
-              <strong>{pagination.total}</strong> results
-            </div>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+           </div>
           </>
         )}
 
@@ -497,236 +633,174 @@ export default function UpdateMarks() {
           itemLabel="results"
           limit={limit}
           loading={loading}
-          onPageChange={handlePageChange}
-          onLimitChange={handleLimitChange}
+          onPageChange={setPage}
+          onLimitChange={(nextLimit) => {
+            setLimit(nextLimit);
+            setPage(1);
+          }}
         />
       </section>
 
-      {/* Update Marks Modal */}
       {selected && (
         <div
-          className="um-modal-overlay"
+          className="um-overlay"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closeEditor();
-            }
+            if (event.target === event.currentTarget) closeEditor();
           }}
         >
           <section
-            className="um-modal"
+            className="um-drawer"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="um-modal-title"
+            aria-labelledby="um-drawer-title"
           >
-            <header className="um-modal-header">
-              <div className="um-modal-heading">
-                <div className="um-modal-icon">
-                  <FiEdit />
-                </div>
-
+            <header className="um-drawer-header">
+              <div className="um-student">
+                <span className="um-avatar">
+                  {initials(selected.student_id)}
+                </span>
                 <div>
-                  <h2 id="um-modal-title">
-                    Mark Update
-                  </h2>
-
-                  <p>
-                    Update the obtained marks for this exam.
-                  </p>
+                  <h2 id="um-drawer-title">{fullName(selected.student_id)}</h2>
+                  <small>
+                    {selected.course_id?.courseTitle || "Course"} · Roll No.{" "}
+                    {selected.student_id?.rollNo || "—"}
+                  </small>
                 </div>
               </div>
 
               <button
                 type="button"
-                className="um-modal-close"
+                className="um-close"
                 onClick={closeEditor}
-                disabled={saving}
-                aria-label="Close modal"
+                disabled={Boolean(busy)}
+                aria-label="Close"
               >
                 <FiX />
               </button>
             </header>
 
-            <form onSubmit={handleSave}>
-              <div className="um-modal-body">
-                <section className="um-modal-student">
-                  <div className="um-modal-avatar">
-                    {fullName(selected.student_id)
-                      .charAt(0)
-                      .toUpperCase()}
-                  </div>
+            <form onSubmit={handleSave} noValidate>
+              <div className="um-drawer-body">
+                <label htmlFor="um-marks" className="um-label">
+                  Obtained marks
+                </label>
 
-                  <div className="um-modal-student-info">
-                    <h3>
-                      {fullName(
-                        selected.student_id
-                      ).toUpperCase()}
-                    </h3>
-
-                    <p>
-                      {selected.course_id?.courseTitle || "Course"}
-                      <span>•</span>
-                      Roll No:{" "}
-                      {selected.student_id?.rollNo || "—"}
-                    </p>
-                  </div>
-                </section>
-
-                <div className="um-modal-section-title">
-                  <h3>Exam Result Details</h3>
-
-                  <p>
-                    Update the obtained marks. Percentage, grade
-                    and result will be calculated automatically.
-                  </p>
-                </div>
-
-                <div className="um-modal-fields">
-                  <label>
-                    <span>Total Marks</span>
-
-                    <input
-                      type="text"
-                      value={fmt(totalMarks)}
-                      readOnly
-                      disabled
-                    />
-
-                    <small>
-                      Cannot be changed from this page.
-                    </small>
-                  </label>
-
-                  <label>
-                    <span>
-                      Obtained Marks <b>*</b>
-                    </span>
-
-                    <input
-                      type="number"
-                      min="0"
-                      max={totalMarks}
-                      step="0.01"
-                      value={obtainedMarks}
-                      onChange={(event) =>
-                        setObtainedMarks(event.target.value)
-                      }
-                      disabled={
-                        selected.resultStatus === "Published" ||
-                        saving
-                      }
-                      required
-                    />
-
-                    <small>
-                      Maximum allowed: {fmt(totalMarks)}
-                    </small>
-                  </label>
-                </div>
-
-                <div className="um-modal-summary">
-                  <article className="um-metric-total">
-                    <div className="um-metric-icon">
-                      <FiStar />
-                    </div>
-
-                    <div>
-                      <span>Total Marks</span>
-                      <strong>{fmt(totalMarks)}</strong>
-                    </div>
-                  </article>
-
-                  <article className="um-metric-obtained">
-                    <div className="um-metric-icon">
-                      <FiCheckCircle />
-                    </div>
-
-                    <div>
-                      <span>Obtained Marks</span>
-                      <strong>{fmt(enteredMarks)}</strong>
-                    </div>
-                  </article>
-
-                  <article className="um-metric-percentage">
-                    <div className="um-metric-icon">
-                      <FiPercent />
-                    </div>
-
-                    <div>
-                      <span>Percentage</span>
-                      <strong>
-                        {fmt(previewPercentage)}%
-                      </strong>
-                    </div>
-                  </article>
-
-                  <article className="um-metric-grade">
-                    <div className="um-metric-icon">
-                      <FiAward />
-                    </div>
-
-                    <div>
-                      <span>Grade</span>
-                      <strong>{previewGrade}</strong>
-                    </div>
-                  </article>
-                </div>
-
-                <div className="um-modal-result-field">
-                  <label>Result</label>
-
-                  <div
-                    className={
-                      previewStatus === "Pass"
-                        ? "um-result-pass"
-                        : "um-result-fail"
-                    }
+                <div className={`um-stepper ${isValid ? "" : "invalid"}`}>
+                  <button
+                    type="button"
+                    onClick={() => changeMarks(-1)}
+                    disabled={isLocked || Boolean(busy)}
+                    aria-label="Decrease by 1"
                   >
-                    {previewStatus}
+                    <FiMinus />
+                  </button>
+
+                  <input
+                    id="um-marks"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    max={totalMarks}
+                    step="0.01"
+                    value={marks}
+                    onChange={(event) => setMarks(event.target.value)}
+                    onFocus={(event) => event.target.select()}
+                    disabled={isLocked || Boolean(busy)}
+                    aria-invalid={!isValid}
+                    autoFocus
+                  />
+
+                  <span>/ {fmt(totalMarks)}</span>
+
+                  <button
+                    type="button"
+                    onClick={() => changeMarks(1)}
+                    disabled={isLocked || Boolean(busy)}
+                    aria-label="Increase by 1"
+                  >
+                    <FiPlus />
+                  </button>
+                </div>
+
+                {!isValid && (
+                  <p className="um-error" role="alert">
+                    Enter marks between 0 and {fmt(totalMarks)}.
+                  </p>
+                )}
+
+                <input
+                  type="range"
+                  className="um-range"
+                  min="0"
+                  max={totalMarks}
+                  step="0.5"
+                  value={isValid ? enteredMarks : 0}
+                  onChange={(event) => setMarks(event.target.value)}
+                  disabled={isLocked || Boolean(busy)}
+                  aria-label="Adjust obtained marks"
+                />
+
+                <div
+                  className={`um-preview um-${
+                    !isValid ? "pending" : passed ? "pass" : "fail"
+                  }`}
+                >
+                  <div>
+                    <span>Percentage</span>
+                    <strong>{isValid ? `${fmt(percentage)}%` : "—"}</strong>
+                  </div>
+                  <div>
+                    <span>Grade</span>
+                    <strong>{isValid ? gradeFor(percentage) : "—"}</strong>
+                  </div>
+                  <div>
+                    <span>Result</span>
+                    <strong>
+                      {!isValid ? "—" : passed ? "Pass" : "Fail"}
+                    </strong>
                   </div>
                 </div>
 
-                <div className="um-modal-helper">
-                  <FiInfo />
+                <p className="um-note">
+                  <FiAward />
+                  Pass mark is {PASS_PERCENTAGE}%. Previously saved:{" "}
+                  {fmt(selected.obtainedMarks)} / {fmt(totalMarks)}.
+                </p>
 
-                  <span>
-                    Percentage, grade and pass/fail are calculated
-                    automatically from the obtained marks and the
-                    exam's fixed total marks.
-                  </span>
-                </div>
-
-                {selected.resultStatus === "Published" && (
-                  <div className="um-modal-locked">
-                    <FiCheckCircle />
-
-                    This result has been published and can no
-                    longer be edited.
-                  </div>
+                {isLocked && (
+                  <p className="um-note">
+                    <FiLock />
+                    This result is published and can no longer be edited.
+                  </p>
                 )}
               </div>
 
-              <footer className="um-modal-footer">
-                <button
-                  type="button"
-                  className="um-button um-light um-modal-cancel"
-                  onClick={closeEditor}
-                  disabled={saving}
-                >
-                  Cancel
-                </button>
-
-                {selected.resultStatus !== "Published" && (
+              {!isLocked && (
+                <footer className="um-drawer-footer">
                   <button
                     type="submit"
-                    className="um-button um-primary um-modal-submit"
-                    disabled={saving}
+                    className="themebtn themebtnline"
+                    disabled={!isValid || !isDirty || Boolean(busy)}
                   >
                     <FiSave />
-
-                    {saving ? "Updating..." : "Update Marks"}
+                    {busy === "save" ? "Saving..." : "Save as Draft"}
                   </button>
-                )}
-              </footer>
+
+                  <button
+                    type="button"
+                    className="themebtn"
+                    onClick={handleSaveAndPublish}
+                    disabled={!isValid || Boolean(busy)}
+                  >
+                    <FiSend />
+                    {busy === "publish"
+                      ? "Publishing..."
+                      : isDirty
+                        ? "Save & Publish"
+                        : "Publish Result"}
+                  </button>
+                </footer>
+              )}
             </form>
           </section>
         </div>
