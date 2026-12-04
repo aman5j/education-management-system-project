@@ -3,6 +3,10 @@ import mongoose from "mongoose";
 import Course from "../models/Course.js";
 import CourseEnquiry from "../models/CourseEnquiry.js";
 
+// ==========================================
+// RESPONSE HELPERS
+// ==========================================
+
 const fail = (res, status, message) =>
   res.status(status).json({
     success: false,
@@ -10,11 +14,38 @@ const fail = (res, status, message) =>
   });
 
 const escapeRegex = (value) =>
-  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// ==========================================
+// TRUSTED INSTITUTE CONTEXT
+// ==========================================
+
+const getInstituteId = (req, res) => {
+  const instituteId = req.institute?.instituteId;
+
+  if (
+    !instituteId ||
+    !mongoose.Types.ObjectId.isValid(instituteId)
+  ) {
+    fail(res, 400, "Institute context is required.");
+    return null;
+  }
+
+  return instituteId;
+};
+
+// ==========================================
 // PUBLIC: SUBMIT ENQUIRY
+// POST /api/course-enquiries
+// ==========================================
+
 export const createCourseEnquiry = async (req, res, next) => {
   try {
+    // Institute is resolved from the registered request domain.
+    // Never accept instituteId from the public request body.
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     const {
       fullName,
       email,
@@ -68,13 +99,19 @@ export const createCourseEnquiry = async (req, res, next) => {
     let enquiryType = "General";
     let courseTitle = "";
 
-    if (cleanPreparingFor && cleanPreparingFor !== "General Enquiry") {
+    if (
+      cleanPreparingFor &&
+      cleanPreparingFor !== "General Enquiry"
+    ) {
       if (!mongoose.Types.ObjectId.isValid(cleanPreparingFor)) {
         return fail(res, 400, "Invalid course selection.");
       }
 
+      // A public enquiry can select only a published course
+      // belonging to the institute resolved from the domain.
       course = await Course.findOne({
         _id: cleanPreparingFor,
+        instituteId,
         status: "Published",
       }).select("_id courseTitle");
 
@@ -91,6 +128,7 @@ export const createCourseEnquiry = async (req, res, next) => {
     }
 
     const enquiry = await CourseEnquiry.create({
+      instituteId,
       fullName: cleanName,
       email: cleanEmail,
       phone: cleanPhone,
@@ -116,9 +154,16 @@ export const createCourseEnquiry = async (req, res, next) => {
   }
 };
 
+// ==========================================
 // ADMIN: LIST ENQUIRIES
+// GET /api/course-enquiries
+// ==========================================
+
 export const getCourseEnquiries = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(
       100,
@@ -128,9 +173,14 @@ export const getCourseEnquiries = async (req, res, next) => {
     const search = String(req.query.search || "").trim();
     const status = String(req.query.status || "").trim();
 
-    const filter = {};
+    // All list queries must begin with institute ownership.
+    const filter = { instituteId };
 
-    if (["New", "Contacted", "Closed"].includes(status)) {
+    if (status) {
+      if (!["New", "Contacted", "Closed"].includes(status)) {
+        return fail(res, 400, "Invalid enquiry status.");
+      }
+
       filter.status = status;
     }
 
@@ -146,7 +196,7 @@ export const getCourseEnquiries = async (req, res, next) => {
       ];
     }
 
-    const [enquiries, total] = await Promise.all([
+    const [enquiries, total, statusCounts] = await Promise.all([
       CourseEnquiry.find(filter)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
@@ -154,15 +204,23 @@ export const getCourseEnquiries = async (req, res, next) => {
         .lean(),
 
       CourseEnquiry.countDocuments(filter),
-    ]);
 
-    const statusCounts = await CourseEnquiry.aggregate([
-      {
-        $group: {
-          _id: "$status",
-          count: { $sum: 1 },
+      // Statistics are also restricted to this institute.
+      CourseEnquiry.aggregate([
+        {
+          $match: {
+            instituteId: new mongoose.Types.ObjectId(
+              String(instituteId)
+            ),
+          },
         },
-      },
+        {
+          $group: {
+            _id: "$status",
+            count: { $sum: 1 },
+          },
+        },
+      ]),
     ]);
 
     const counts = {
@@ -172,7 +230,9 @@ export const getCourseEnquiries = async (req, res, next) => {
     };
 
     statusCounts.forEach((item) => {
-      counts[item._id] = item.count;
+      if (Object.prototype.hasOwnProperty.call(counts, item._id)) {
+        counts[item._id] = item.count;
+      }
     });
 
     return res.status(200).json({
@@ -193,16 +253,25 @@ export const getCourseEnquiries = async (req, res, next) => {
   }
 };
 
+// ==========================================
 // ADMIN: GET SINGLE ENQUIRY
+// GET /api/course-enquiries/:id
+// ==========================================
+
 export const getCourseEnquiryById = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return fail(res, 400, "Invalid enquiry ID.");
     }
 
-    const enquiry = await CourseEnquiry.findById(
-      req.params.id
-    ).lean();
+    // ID alone is not sufficient. Ownership must also match.
+    const enquiry = await CourseEnquiry.findOne({
+      _id: req.params.id,
+      instituteId,
+    }).lean();
 
     if (!enquiry) {
       return fail(res, 404, "Enquiry not found.");
@@ -217,13 +286,20 @@ export const getCourseEnquiryById = async (req, res, next) => {
   }
 };
 
-// ADMIN: UPDATE STATUS
+// ==========================================
+// ADMIN: UPDATE ENQUIRY STATUS
+// PATCH /api/course-enquiries/:id/status
+// ==========================================
+
 export const updateCourseEnquiryStatus = async (
   req,
   res,
   next
 ) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     const { status } = req.body || {};
 
     if (!["New", "Contacted", "Closed"].includes(status)) {
@@ -234,9 +310,14 @@ export const updateCourseEnquiryStatus = async (
       return fail(res, 400, "Invalid enquiry ID.");
     }
 
-    const enquiry = await CourseEnquiry.findByIdAndUpdate(
-      req.params.id,
-      { $set: { status } },
+    const enquiry = await CourseEnquiry.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        instituteId,
+      },
+      {
+        $set: { status },
+      },
       {
         new: true,
         runValidators: true,
@@ -257,16 +338,24 @@ export const updateCourseEnquiryStatus = async (
   }
 };
 
-// ADMIN: PERMANENT DELETE
+// ==========================================
+// ADMIN: DELETE ENQUIRY
+// DELETE /api/course-enquiries/:id
+// ==========================================
+
 export const deleteCourseEnquiry = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return fail(res, 400, "Invalid enquiry ID.");
     }
 
-    const enquiry = await CourseEnquiry.findByIdAndDelete(
-      req.params.id
-    );
+    const enquiry = await CourseEnquiry.findOneAndDelete({
+      _id: req.params.id,
+      instituteId,
+    });
 
     if (!enquiry) {
       return fail(res, 404, "Enquiry not found.");
