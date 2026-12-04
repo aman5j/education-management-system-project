@@ -1,4 +1,4 @@
-
+import mongoose from "mongoose";
 import Expense, {
   expenseCategories,
 } from "../models/Expense.js";
@@ -33,10 +33,30 @@ const sendError = (res, status, message) =>
     message,
   });
 
+// Use only the server-resolved institute context.
+// Never use an instituteId supplied by the client.
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+
+  if (!instituteId || !mongoose.isValidObjectId(instituteId)) {
+    return null;
+  }
+
+  return new mongoose.Types.ObjectId(instituteId);
+};
+
 export const getExpenseReport = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return sendError(res, 403, "Institute context is missing or invalid.");
+    }
+
     const { from, to, category, status } = req.query;
-    const filter = {};
+
+    // instituteId is mandatory for every aggregation and record query.
+    const filter = { instituteId };
 
     if (from || to) {
       const start = from ? parseDate(from) : null;

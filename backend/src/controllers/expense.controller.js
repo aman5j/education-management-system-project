@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 import Expense, {
   expenseCategories,
@@ -20,6 +19,18 @@ const sendError = (res, status, message) =>
     success: false,
     message,
   });
+
+// Always use the institute context added by resolveInstitute.
+// Never accept instituteId from req.body, req.query, params, or headers.
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+
+  if (!instituteId || !mongoose.isValidObjectId(instituteId)) {
+    return null;
+  }
+
+  return new mongoose.Types.ObjectId(instituteId);
+};
 
 const parseDate = (value) => {
   if (!value) return null;
@@ -175,11 +186,23 @@ const getFilters = (query) => {
 
 export const getExpenses = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return sendError(res, 403, "Institute context is missing or invalid.");
+    }
+
     const result = getFilters(req.query);
 
     if (result.error) {
       return sendError(res, 400, result.error);
     }
+
+    // Institute scope is applied independently of all user-supplied filters.
+    const filter = {
+      ...result.filter,
+      instituteId,
+    };
 
     const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(
@@ -188,14 +211,14 @@ export const getExpenses = async (req, res, next) => {
     );
 
     const [expenses, total] = await Promise.all([
-      Expense.find(result.filter)
+      Expense.find(filter)
         .sort({ expenseDate: -1, createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .populate("createdBy", "name email")
         .lean(),
 
-      Expense.countDocuments(result.filter),
+      Expense.countDocuments(filter),
     ]);
 
     return res.status(200).json({
@@ -217,11 +240,22 @@ export const getExpenses = async (req, res, next) => {
 
 export const getExpenseSummary = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return sendError(res, 403, "Institute context is missing or invalid.");
+    }
+
     const result = getFilters(req.query);
 
     if (result.error) {
       return sendError(res, 400, result.error);
     }
+
+    const filter = {
+      ...result.filter,
+      instituteId,
+    };
 
     const now = new Date();
     const monthStart = new Date(
@@ -235,7 +269,7 @@ export const getExpenseSummary = async (req, res, next) => {
 
     const [overall, monthly, yearly, categories] = await Promise.all([
       Expense.aggregate([
-        { $match: result.filter },
+        { $match: filter },
         {
           $group: {
             _id: null,
@@ -247,7 +281,7 @@ export const getExpenseSummary = async (req, res, next) => {
       Expense.aggregate([
         {
           $match: {
-            ...result.filter,
+            ...filter,
             expenseDate: {
               $gte: monthStart,
               $lt: nextMonthStart,
@@ -265,7 +299,7 @@ export const getExpenseSummary = async (req, res, next) => {
       Expense.aggregate([
         {
           $match: {
-            ...result.filter,
+            ...filter,
             expenseDate: {
               $gte: yearStart,
               $lt: nextYearStart,
@@ -281,7 +315,7 @@ export const getExpenseSummary = async (req, res, next) => {
         },
       ]),
       Expense.aggregate([
-        { $match: result.filter },
+        { $match: filter },
         {
           $group: {
             _id: "$category",
@@ -309,11 +343,20 @@ export const getExpenseSummary = async (req, res, next) => {
 
 export const getExpense = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return sendError(res, 403, "Institute context is missing or invalid.");
+    }
+
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(res, 400, "Invalid expense ID.");
     }
 
-    const expense = await Expense.findById(req.params.id)
+    const expense = await Expense.findOne({
+      _id: req.params.id,
+      instituteId,
+    })
       .populate("createdBy", "name email")
       .populate("updatedBy", "name email")
       .lean();
@@ -333,6 +376,12 @@ export const getExpense = async (req, res, next) => {
 
 export const createExpense = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return sendError(res, 403, "Institute context is missing or invalid.");
+    }
+
     const validation = validateExpense(req.body);
 
     if (validation.error) {
@@ -341,6 +390,7 @@ export const createExpense = async (req, res, next) => {
 
     const expense = await Expense.create({
       ...validation.data,
+      instituteId,
       createdBy: req.user._id,
     });
 
@@ -356,6 +406,12 @@ export const createExpense = async (req, res, next) => {
 
 export const updateExpense = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return sendError(res, 403, "Institute context is missing or invalid.");
+    }
+
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(res, 400, "Invalid expense ID.");
     }
@@ -366,8 +422,11 @@ export const updateExpense = async (req, res, next) => {
       return sendError(res, 400, validation.error);
     }
 
-    const expense = await Expense.findByIdAndUpdate(
-      req.params.id,
+    const expense = await Expense.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        instituteId,
+      },
       {
         ...validation.data,
         updatedBy: req.user._id,
@@ -394,11 +453,20 @@ export const updateExpense = async (req, res, next) => {
 
 export const deleteExpense = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return sendError(res, 403, "Institute context is missing or invalid.");
+    }
+
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(res, 400, "Invalid expense ID.");
     }
 
-    const expense = await Expense.findByIdAndDelete(req.params.id);
+    const expense = await Expense.findOneAndDelete({
+      _id: req.params.id,
+      instituteId,
+    });
 
     if (!expense) {
       return sendError(res, 404, "Expense not found.");
@@ -413,14 +481,15 @@ export const deleteExpense = async (req, res, next) => {
   }
 };
 
-
-
 export const uploadExpenseReceiptFile = async (req, res) => {
+  const instituteId = getInstituteId(req);
+
+  if (!instituteId) {
+    return sendError(res, 403, "Institute context is missing or invalid.");
+  }
+
   if (!req.file) {
-    return res.status(400).json({
-      success: false,
-      message: "Please select a receipt file.",
-    });
+    return sendError(res, 400, "Please select a receipt file.");
   }
 
   return res.status(201).json({
