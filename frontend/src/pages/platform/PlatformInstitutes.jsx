@@ -14,6 +14,9 @@ import {
   FiSave,
   FiShield,
   FiDatabase,
+  FiCheckCircle,
+  FiAlertCircle,
+  FiPlay,
 } from "react-icons/fi";
 
 import platformInstituteService from "../../services/platformInstituteService";
@@ -54,16 +57,17 @@ const PlatformInstitutes = () => {
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
-  const [provisioningStatus, setProvisioningStatus] =
-    useState("");
+  const [provisioningStatus, setProvisioningStatus] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [provisioningId, setProvisioningId] = useState(null);
 
   const [modal, setModal] = useState("");
   const [selected, setSelected] = useState(null);
   const [form, setForm] = useState(initialForm);
   const [editingId, setEditingId] = useState(null);
+  const [provisioningReport, setProvisioningReport] = useState(null);
 
   const loadInstitutes = useCallback(
     async (page = 1) => {
@@ -111,6 +115,7 @@ const PlatformInstitutes = () => {
     setSelected(null);
     setEditingId(null);
     setForm(initialForm);
+    setProvisioningReport(null);
   };
 
   const openCreate = () => {
@@ -173,7 +178,7 @@ const PlatformInstitutes = () => {
         await platformInstituteService.createInstitute(form);
 
         notification.success(
-          "Institute registered. Database provisioning is pending."
+          "Institute registered. Provisioning is pending."
         );
       } else {
         await platformInstituteService.updateInstitute(
@@ -209,12 +214,7 @@ const PlatformInstitutes = () => {
         nextStatus === "active"
           ? `${name} will be allowed to access its institute services.`
           : `${name} will no longer be allowed to access its institute services.`,
-      confirmText:
-        nextStatus === "active"
-          ? "Yes"
-          : nextStatus === "suspended"
-            ? "Yes"
-            : "Yes",
+      confirmText: "Yes",
       icon: "warning",
       confirmButtonColor:
         nextStatus === "active" ? "#16a34a" : "#dc2626",
@@ -240,6 +240,70 @@ const PlatformInstitutes = () => {
     }
   };
 
+  // Run provisioning only after explicit confirmation.
+  const handleProvision = async (institute) => {
+    const id = institute._id || institute.id;
+    const name = institute.name || "this institute";
+
+    const confirmed = await notification.confirm({
+      title: "Start institute provisioning?",
+      text:
+        `The system will validate ${name}, including its domain, ` +
+        "active Admin account, and institute ownership across all 50 models. " +
+        "If every check passes, provisioningStatus will be changed to ready " +
+        "and provisionedAt will be updated. This will NOT activate the institute " +
+        "or create a separate database.",
+      confirmText: "Start validation",
+      icon: "warning",
+      confirmButtonColor: "#2563eb",
+    });
+
+    if (!confirmed) return;
+
+    try {
+      setProvisioningId(id);
+      setProvisioningReport(null);
+
+      const result =
+        await platformInstituteService.provisionInstitute(id);
+
+      notification.success(
+        result.message ||
+          "Institute provisioning completed successfully."
+      );
+
+      await loadInstitutes(pagination.page);
+    } catch (error) {
+      const responseData = error?.response?.data;
+      const reportData = responseData?.data;
+
+      if (
+        error?.response?.status === 409 &&
+        responseData?.code ===
+          "INSTITUTE_PROVISIONING_VALIDATION_FAILED"
+      ) {
+        setProvisioningReport({
+          instituteName: name,
+          message: responseData.message,
+          currentStatus: reportData?.currentStatus,
+          currentProvisioningStatus:
+            reportData?.currentProvisioningStatus,
+          checks: reportData?.checks || [],
+          modelResults: reportData?.modelResults || [],
+          failures: reportData?.failures || [],
+        });
+
+        setModal("provision-result");
+      } else {
+        notification.error(getApiErrorMessage(error));
+      }
+
+      await loadInstitutes(pagination.page);
+    } finally {
+      setProvisioningId(null);
+    }
+  };
+
   const goToPage = (page) => {
     if (
       page < 1 ||
@@ -254,10 +318,17 @@ const PlatformInstitutes = () => {
 
   const getStatusClass = (value) => {
     if (["active", "ready"].includes(value)) return "success";
-    if (["suspended", "pending", "provisioning"].includes(value)) {
+
+    if (
+      ["suspended", "pending", "provisioning"].includes(value)
+    ) {
       return "warning";
     }
-    if (["deactivated", "failed"].includes(value)) return "danger";
+
+    if (["deactivated", "failed"].includes(value)) {
+      return "danger";
+    }
+
     return "neutral";
   };
 
@@ -299,21 +370,24 @@ const PlatformInstitutes = () => {
         <div>
           <span>Provisioning ready</span>
           <strong>
-            {institutes.filter(
-              (item) => item.provisioningStatus === "ready"
-            ).length}
+            {
+              institutes.filter(
+                (item) => item.provisioningStatus === "ready"
+              ).length
+            }
           </strong>
         </div>
 
         <div>
           <span>Pending provisioning</span>
           <strong>
-            {institutes.filter(
-              (item) =>
+            {
+              institutes.filter((item) =>
                 ["pending", "provisioning"].includes(
                   item.provisioningStatus
                 )
-            ).length}
+              ).length
+            }
           </strong>
         </div>
       </section>
@@ -383,23 +457,36 @@ const PlatformInstitutes = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="6" className="platform-institute-empty">
+                  <td
+                    colSpan="6"
+                    className="platform-institute-empty"
+                  >
                     Loading institutes...
                   </td>
                 </tr>
               ) : institutes.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="platform-institute-empty">
+                  <td
+                    colSpan="6"
+                    className="platform-institute-empty"
+                  >
                     <FiHome />
                     <strong>No institutes found</strong>
                     <span>
-                      Register your first institute or change the filters.
+                      Register your first institute or change the
+                      filters.
                     </span>
                   </td>
                 </tr>
               ) : (
                 institutes.map((institute) => {
                   const id = institute._id || institute.id;
+                  const canProvision = [
+                    "pending",
+                    "failed",
+                  ].includes(institute.provisioningStatus);
+
+                  const isProvisioning = provisioningId === id;
 
                   return (
                     <tr key={id}>
@@ -420,7 +507,7 @@ const PlatformInstitutes = () => {
                       <td>
                         <span className="platform-database-name">
                           <FiDatabase />
-                          {institute.databaseName}
+                          {institute.databaseName || "—"}
                         </span>
                       </td>
 
@@ -440,7 +527,9 @@ const PlatformInstitutes = () => {
                             institute.provisioningStatus
                           )}`}
                         >
-                          {statusLabel(institute.provisioningStatus)}
+                          {statusLabel(
+                            institute.provisioningStatus
+                          )}
                         </span>
                       </td>
 
@@ -462,64 +551,100 @@ const PlatformInstitutes = () => {
                             <FiEdit2 />
                           </button>
 
-                          
-                        {institute.status === "active" ? (
-                        <>
+                          {canProvision && (
                             <button
-                            type="button"
-                            className="danger"
-                            title="Suspend institute"
-                            onClick={() =>
-                                handleStatusChange(institute, "suspended")
-                            }
+                              type="button"
+                              className="success"
+                              title="Provision institute"
+                              onClick={() =>
+                                handleProvision(institute)
+                              }
+                              disabled={
+                                Boolean(provisioningId) ||
+                                loading
+                              }
                             >
-                            <FiShield />
+                              {isProvisioning ? (
+                                <FiRefreshCw className="spin" />
+                              ) : (
+                                <FiPlay />
+                              )}
                             </button>
+                          )}
 
-                            <button
-                            type="button"
-                            className="danger"
-                            title="Deactivate institute"
-                            onClick={() =>
-                                handleStatusChange(institute, "deactivated")
-                            }
-                            >
-                            <FiX />
-                            </button>
-                        </>
-                        ) : (
-                        <>
-                            <button
-                            type="button"
-                            className="success"
-                            title={
-                                institute.provisioningStatus === "ready"
-                                ? "Activate institute"
-                                : "Database provisioning must be completed before activation"
-                            }
-                            disabled={institute.provisioningStatus !== "ready"}
-                            onClick={() =>
-                                handleStatusChange(institute, "active")
-                            }
-                            >
-                            <FiShield />
-                            </button>
+                          {institute.status === "active" ? (
+                            <>
+                              <button
+                                type="button"
+                                className="danger"
+                                title="Suspend institute"
+                                onClick={() =>
+                                  handleStatusChange(
+                                    institute,
+                                    "suspended"
+                                  )
+                                }
+                              >
+                                <FiShield />
+                              </button>
 
-                            {institute.status !== "deactivated" && (
-                            <button
+                              <button
                                 type="button"
                                 className="danger"
                                 title="Deactivate institute"
                                 onClick={() =>
-                                handleStatusChange(institute, "deactivated")
+                                  handleStatusChange(
+                                    institute,
+                                    "deactivated"
+                                  )
                                 }
-                            >
+                              >
                                 <FiX />
-                            </button>
-                            )}
-                        </>
-                        )}
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="success"
+                                title={
+                                  institute.provisioningStatus ===
+                                  "ready"
+                                    ? "Activate institute"
+                                    : "Provisioning must be ready before activation"
+                                }
+                                disabled={
+                                  institute.provisioningStatus !==
+                                  "ready"
+                                }
+                                onClick={() =>
+                                  handleStatusChange(
+                                    institute,
+                                    "active"
+                                  )
+                                }
+                              >
+                                <FiShield />
+                              </button>
 
+                              {institute.status !==
+                                "deactivated" && (
+                                <button
+                                  type="button"
+                                  className="danger"
+                                  title="Deactivate institute"
+                                  onClick={() =>
+                                    handleStatusChange(
+                                      institute,
+                                      "deactivated"
+                                    )
+                                  }
+                                >
+                                  <FiX />
+                                </button>
+                              )}
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -546,7 +671,8 @@ const PlatformInstitutes = () => {
             </button>
 
             <strong>
-              {pagination.page} / {Math.max(pagination.totalPages, 1)}
+              {pagination.page} /{" "}
+              {Math.max(pagination.totalPages, 1)}
             </strong>
 
             <button
@@ -588,7 +714,9 @@ const PlatformInstitutes = () => {
                     ? "Register Institute"
                     : modal === "edit"
                       ? "Edit Institute"
-                      : "Institute Details"}
+                      : modal === "view"
+                        ? "Institute Details"
+                        : "Provisioning Validation Results"}
                 </h2>
               </div>
 
@@ -601,7 +729,108 @@ const PlatformInstitutes = () => {
               </button>
             </div>
 
-            {modal === "view" && selected ? (
+            {modal === "provision-result" &&
+            provisioningReport ? (
+              <div className="platform-institute-details">
+                <div>
+                  <span>Institute</span>
+                  <strong>
+                    {provisioningReport.instituteName}
+                  </strong>
+                </div>
+
+                <div>
+                  <span>Result</span>
+                  <strong>
+                    Validation failed — institute was not marked ready
+                  </strong>
+                </div>
+
+                <p>{provisioningReport.message}</p>
+
+                <h3>Validation checks</h3>
+
+                {provisioningReport.checks.map((check, index) => (
+                  <div key={`${check.name}-${index}`}>
+                    <span>{check.name}</span>
+                    <strong>
+                      {check.passed ? (
+                        <span>
+                          <FiCheckCircle /> PASS
+                        </span>
+                      ) : (
+                        <span>
+                          <FiAlertCircle /> FAIL
+                        </span>
+                      )}
+                      {check.details && ` — ${check.details}`}
+                    </strong>
+                  </div>
+                ))}
+
+                <h3>Model validation results</h3>
+
+                <div className="platform-institute-table-wrap">
+                  <table className="platform-institute-table">
+                    <thead>
+                      <tr>
+                        <th>Model</th>
+                        <th>Total</th>
+                        <th>Assigned</th>
+                        <th>Missing</th>
+                        <th>Unknown</th>
+                        <th>Result</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {provisioningReport.modelResults.map(
+                        (item) => (
+                          <tr key={item.model}>
+                            <td>{item.model}</td>
+                            <td>{item.total ?? "—"}</td>
+                            <td>{item.assigned ?? "—"}</td>
+                            <td>{item.missing ?? "—"}</td>
+                            <td>{item.unknown ?? "—"}</td>
+                            <td>
+                              {item.passed ? "PASS" : "FAIL"}
+                              {item.error
+                                ? ` — ${item.error}`
+                                : ""}
+                            </td>
+                          </tr>
+                        )
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {provisioningReport.failures.length > 0 && (
+                  <>
+                    <h3>Failed checks requiring attention</h3>
+
+                    {provisioningReport.failures.map(
+                      (failure, index) => (
+                        <div key={`${failure.name}-${index}`}>
+                          <span>{failure.name}</span>
+                          <strong>{failure.details}</strong>
+                        </div>
+                      )
+                    )}
+                  </>
+                )}
+
+                <div className="platform-institute-modal-actions">
+                  <button
+                    type="button"
+                    className="platform-institute-primary-button"
+                    onClick={closeModal}
+                  >
+                    Close results
+                  </button>
+                </div>
+              </div>
+            ) : modal === "view" && selected ? (
               <div className="platform-institute-details">
                 {[
                   ["Institute name", selected.name],
@@ -609,7 +838,10 @@ const PlatformInstitutes = () => {
                   ["Contact email", selected.contactEmail],
                   ["Phone", selected.phone || "—"],
                   ["Domain", selected.domain || "Not configured"],
-                  ["Database name", selected.databaseName],
+                  [
+                    "Legacy database identifier",
+                    selected.databaseName || "—",
+                  ],
                   ["Institute status", statusLabel(selected.status)],
                   [
                     "Provisioning status",
@@ -618,13 +850,17 @@ const PlatformInstitutes = () => {
                   [
                     "Provisioned at",
                     selected.provisionedAt
-                      ? new Date(selected.provisionedAt).toLocaleString()
+                      ? new Date(
+                          selected.provisionedAt
+                        ).toLocaleString()
                       : "Not provisioned",
                   ],
                   [
                     "Created at",
                     selected.createdAt
-                      ? new Date(selected.createdAt).toLocaleString()
+                      ? new Date(
+                          selected.createdAt
+                        ).toLocaleString()
                       : "—",
                   ],
                 ].map(([label, value]) => (
@@ -703,9 +939,10 @@ const PlatformInstitutes = () => {
                   <div className="platform-institute-provisioning-note">
                     <FiDatabase />
                     <span>
-                      A unique database name will be generated.
-                      Database creation will happen in Phase 3.
-                      This institute will remain suspended until provisioning
+                      Institutes use the shared EMS database.
+                      The database identifier is retained for legacy
+                      compatibility; no separate database is created.
+                      This institute remains suspended until provisioning
                       is complete.
                     </span>
                   </div>
