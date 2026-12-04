@@ -1,3 +1,4 @@
+// backend/src/controllers/practice.controller.js
 
 import mongoose from "mongoose";
 
@@ -8,6 +9,10 @@ import Subject from "../models/Subject.js";
 import Student from "../models/Student.js";
 import StudentAdmission from "../models/StudentAdmission.js";
 
+// =========================================================
+// COMMON HELPERS
+// =========================================================
+
 const fail = (res, status, message) =>
   res.status(status).json({
     success: false,
@@ -16,7 +21,24 @@ const fail = (res, status, message) =>
 
 const validId = (id) => mongoose.isValidObjectId(id);
 
+/**
+ * Institute context must be resolved by backend middleware.
+ * Never accept instituteId from req.body, req.query or frontend.
+ */
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+
+  if (!instituteId || !validId(String(instituteId))) {
+    return null;
+  }
+
+  return new mongoose.Types.ObjectId(String(instituteId));
+};
+
 const getStudentId = (req) => req.user?.studentRecord;
+
+const escapeRegex = (value) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const shuffle = (items) => {
   const result = [...items];
@@ -49,15 +71,21 @@ const getTestInput = (body = {}) => {
   const marksPerQuestion = Number(body.marksPerQuestion ?? 1);
 
   if (!title || title.length > 150) {
-    return { error: "Test title is required (maximum 150 characters)." };
+    return {
+      error: "Test title is required (maximum 150 characters).",
+    };
   }
 
   if (description.length > 1000) {
-    return { error: "Description cannot exceed 1000 characters." };
+    return {
+      error: "Description cannot exceed 1000 characters.",
+    };
   }
 
   if (!validId(course_id) || !validId(subject_id)) {
-    return { error: "Please select a valid course and subject." };
+    return {
+      error: "Please select a valid course and subject.",
+    };
   }
 
   if (
@@ -65,7 +93,9 @@ const getTestInput = (body = {}) => {
     totalQuestions < 1 ||
     totalQuestions > 500
   ) {
-    return { error: "Questions must be between 1 and 500." };
+    return {
+      error: "Questions must be between 1 and 500.",
+    };
   }
 
   if (
@@ -73,7 +103,9 @@ const getTestInput = (body = {}) => {
     durationMinutes < 1 ||
     durationMinutes > 300
   ) {
-    return { error: "Duration must be between 1 and 300 minutes." };
+    return {
+      error: "Duration must be between 1 and 300 minutes.",
+    };
   }
 
   if (
@@ -81,7 +113,9 @@ const getTestInput = (body = {}) => {
     marksPerQuestion <= 0 ||
     marksPerQuestion > 1000
   ) {
-    return { error: "Marks per question must be greater than zero." };
+    return {
+      error: "Marks per question must be greater than zero.",
+    };
   }
 
   return {
@@ -100,18 +134,44 @@ const getTestInput = (body = {}) => {
   };
 };
 
-const validateCourseSubject = async (courseId, subjectId) => {
+// =========================================================
+// INSTITUTE-SCOPED HELPERS
+// =========================================================
+
+const validateCourseSubject = async (
+  courseId,
+  subjectId,
+  instituteId
+) => {
   const [course, subject] = await Promise.all([
-    Course.findById(courseId)
+    Course.findOne({
+      _id: courseId,
+      instituteId,
+    })
       .select("courseTitle subjects status")
       .lean(),
-    Subject.findById(subjectId)
+
+    Subject.findOne({
+      _id: subjectId,
+      instituteId,
+    })
       .select("subjectName status questionBank")
       .lean(),
   ]);
 
-  if (!course) return { error: "Course not found.", status: 404 };
-  if (!subject) return { error: "Subject not found.", status: 404 };
+  if (!course) {
+    return {
+      error: "Course not found.",
+      status: 404,
+    };
+  }
+
+  if (!subject) {
+    return {
+      error: "Subject not found.",
+      status: 404,
+    };
+  }
 
   const belongsToCourse = (course.subjects || []).some(
     (id) => String(id) === String(subject._id)
@@ -125,89 +185,92 @@ const validateCourseSubject = async (courseId, subjectId) => {
   }
 
   if (subject.status !== "Active") {
-    return { error: "Selected subject is inactive.", status: 400 };
+    return {
+      error: "Selected subject is inactive.",
+      status: 400,
+    };
   }
 
-  return { course, subject };
+  return {
+    course,
+    subject,
+  };
 };
 
-const populateTest = (query) =>
+/**
+ * Every populated institute-owned reference is matched against
+ * the same institute. A reference belonging to another institute
+ * will not be populated.
+ */
+const populateTest = (query, instituteId) =>
   query
-    .populate("course_id", "courseTitle")
-    .populate("subject_id", "subjectName");
+    .populate({
+      path: "course_id",
+      select: "courseTitle",
+      match: { instituteId },
+    })
+    .populate({
+      path: "subject_id",
+      select: "subjectName",
+      match: { instituteId },
+    });
 
-const populateAttempt = (query) =>
+const populateAttempt = (query, instituteId) =>
   query
-    .populate("student_id", "firstName surname rollNo")
-    .populate("practiceTest_id", "title")
-    .populate("course_id", "courseTitle")
-    .populate("subject_id", "subjectName");
+    .populate({
+      path: "student_id",
+      select: "firstName surname rollNo",
+      match: { instituteId },
+    })
+    .populate({
+      path: "practiceTest_id",
+      select: "title",
+      match: { instituteId },
+    })
+    .populate({
+      path: "course_id",
+      select: "courseTitle",
+      match: { instituteId },
+    })
+    .populate({
+      path: "subject_id",
+      select: "subjectName",
+      match: { instituteId },
+    });
+
+const validStudentForInstitute = async (studentId, instituteId) => {
+  if (!studentId || !validId(String(studentId))) {
+    return false;
+  }
+
+  return Boolean(
+    await Student.exists({
+      _id: studentId,
+      instituteId,
+    })
+  );
+};
 
 // =========================================================
 // ADMIN: LIST PRACTICE TESTS
 // GET /api/practice/admin/tests
 // =========================================================
-// export const adminGetPracticeTests = async (req, res, next) => {
-//   try {
-//     const page = Math.max(Number(req.query.page) || 1, 1);
-//     const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 100);
-//     const filter = {};
 
-//     if (req.query.status) {
-//       if (!["Draft", "Published", "Archived"].includes(req.query.status)) {
-//         return fail(res, 400, "Invalid test status.");
-//       }
-//       filter.status = req.query.status;
-//     }
-
-//     if (req.query.course_id) {
-//       if (!validId(req.query.course_id)) {
-//         return fail(res, 400, "Invalid course ID.");
-//       }
-//       filter.course_id = req.query.course_id;
-//     }
-
-//     const [tests, total] = await Promise.all([
-//       populateTest(
-//         PracticeTest.find(filter)
-//           .sort({ createdAt: -1 })
-//           .skip((page - 1) * limit)
-//           .limit(limit)
-//       ).lean(),
-//       PracticeTest.countDocuments(filter),
-//     ]);
-
-//     return res.json({
-//       success: true,
-//       data: {
-//         tests,
-//         pagination: {
-//           page,
-//           limit,
-//           total,
-//           totalPages: Math.ceil(total / limit),
-//         },
-//       },
-//     });
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-// =========================================================
-// ADMIN: LIST PRACTICE TESTS
-// GET /api/practice/admin/tests
-// Supports database pagination, search, filters and global stats.
-// =========================================================
 export const adminGetPracticeTests = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     const page = Math.max(Number(req.query.page) || 1, 1);
     const limit = Math.min(
       Math.max(Number(req.query.limit) || 10, 1),
       100
     );
 
-    const filter = {};
+    const filter = { instituteId };
 
     if (req.query.status) {
       if (!["Draft", "Published", "Archived"].includes(req.query.status)) {
@@ -228,20 +291,20 @@ export const adminGetPracticeTests = async (req, res, next) => {
     const search = String(req.query.search || "").trim();
 
     if (search) {
-      // Escape regex characters so user input is treated as plain text.
-      const escapedSearch = search.replace(
-        /[.*+?^${}()|[\]\\]/g,
-        "\\$&"
-      );
-
-      const searchRegex = new RegExp(escapedSearch, "i");
+      const searchRegex = new RegExp(escapeRegex(search), "i");
 
       const [matchingCourses, matchingSubjects] = await Promise.all([
-        Course.find({ courseTitle: searchRegex })
+        Course.find({
+          instituteId,
+          courseTitle: searchRegex,
+        })
           .select("_id")
           .lean(),
 
-        Subject.find({ subjectName: searchRegex })
+        Subject.find({
+          instituteId,
+          subjectName: searchRegex,
+        })
           .select("_id")
           .lean(),
       ]);
@@ -249,9 +312,7 @@ export const adminGetPracticeTests = async (req, res, next) => {
       const matchingCourseIds = matchingCourses.map((item) => item._id);
       const matchingSubjectIds = matchingSubjects.map((item) => item._id);
 
-      const searchConditions = [
-        { title: searchRegex },
-      ];
+      const searchConditions = [{ title: searchRegex }];
 
       if (matchingCourseIds.length) {
         searchConditions.push({
@@ -282,18 +343,28 @@ export const adminGetPracticeTests = async (req, res, next) => {
         PracticeTest.find(filter)
           .sort({ createdAt: -1 })
           .skip(skip)
-          .limit(limit)
+          .limit(limit),
+        instituteId
       ).lean(),
 
       PracticeTest.countDocuments(filter),
 
-      // These counts are global and are not affected by the current
-      // search term, status filter, course filter or page.
-      PracticeTest.countDocuments({}),
+      PracticeTest.countDocuments({ instituteId }),
 
-      PracticeTest.countDocuments({ status: "Published" }),
-      PracticeTest.countDocuments({ status: "Draft" }),
-      PracticeTest.countDocuments({ status: "Archived" }),
+      PracticeTest.countDocuments({
+        instituteId,
+        status: "Published",
+      }),
+
+      PracticeTest.countDocuments({
+        instituteId,
+        status: "Draft",
+      }),
+
+      PracticeTest.countDocuments({
+        instituteId,
+        status: "Archived",
+      }),
     ]);
 
     return res.json({
@@ -323,16 +394,27 @@ export const adminGetPracticeTests = async (req, res, next) => {
 // ADMIN: CREATE PRACTICE TEST
 // POST /api/practice/admin/tests
 // =========================================================
+
 export const adminCreatePracticeTest = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     const normalized = getTestInput(req.body);
-    if (normalized.error) return fail(res, 400, normalized.error);
+
+    if (normalized.error) {
+      return fail(res, 400, normalized.error);
+    }
 
     const data = normalized.data;
 
     const relation = await validateCourseSubject(
       data.course_id,
-      data.subject_id
+      data.subject_id,
+      instituteId
     );
 
     if (relation.error) {
@@ -351,12 +433,17 @@ export const adminCreatePracticeTest = async (req, res, next) => {
 
     const test = await PracticeTest.create({
       ...data,
+      instituteId,
       status: "Draft",
       createdBy: req.user._id,
     });
 
     const result = await populateTest(
-      PracticeTest.findById(test._id)
+      PracticeTest.findOne({
+        _id: test._id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
     return res.status(201).json({
@@ -373,19 +460,35 @@ export const adminCreatePracticeTest = async (req, res, next) => {
 // ADMIN: VIEW ONE TEST
 // GET /api/practice/admin/tests/:id
 // =========================================================
+
 export const adminGetPracticeTest = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid practice test ID.");
     }
 
     const test = await populateTest(
-      PracticeTest.findById(req.params.id)
+      PracticeTest.findOne({
+        _id: req.params.id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
-    if (!test) return fail(res, 404, "Practice test not found.");
+    if (!test) {
+      return fail(res, 404, "Practice test not found.");
+    }
 
-    return res.json({ success: true, data: test });
+    return res.json({
+      success: true,
+      data: test,
+    });
   } catch (error) {
     next(error);
   }
@@ -395,17 +498,31 @@ export const adminGetPracticeTest = async (req, res, next) => {
 // ADMIN: UPDATE TEST
 // PATCH /api/practice/admin/tests/:id
 // =========================================================
+
 export const adminUpdatePracticeTest = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid practice test ID.");
     }
 
-    const test = await PracticeTest.findById(req.params.id);
-    if (!test) return fail(res, 404, "Practice test not found.");
+    const test = await PracticeTest.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
+
+    if (!test) {
+      return fail(res, 404, "Practice test not found.");
+    }
 
     const attemptsExist = await PracticeAttempt.exists({
       practiceTest_id: test._id,
+      instituteId,
     });
 
     if (attemptsExist) {
@@ -417,11 +534,15 @@ export const adminUpdatePracticeTest = async (req, res, next) => {
     }
 
     const normalized = getTestInput(req.body);
-    if (normalized.error) return fail(res, 400, normalized.error);
+
+    if (normalized.error) {
+      return fail(res, 400, normalized.error);
+    }
 
     const relation = await validateCourseSubject(
       normalized.data.course_id,
-      normalized.data.subject_id
+      normalized.data.subject_id,
+      instituteId
     );
 
     if (relation.error) {
@@ -442,7 +563,11 @@ export const adminUpdatePracticeTest = async (req, res, next) => {
     await test.save();
 
     const result = await populateTest(
-      PracticeTest.findById(test._id)
+      PracticeTest.findOne({
+        _id: test._id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
     return res.json({
@@ -459,8 +584,15 @@ export const adminUpdatePracticeTest = async (req, res, next) => {
 // ADMIN: CHANGE TEST STATUS
 // PATCH /api/practice/admin/tests/:id/status
 // =========================================================
+
 export const adminUpdatePracticeTestStatus = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid practice test ID.");
     }
@@ -468,16 +600,27 @@ export const adminUpdatePracticeTestStatus = async (req, res, next) => {
     const { status } = req.body;
 
     if (!["Draft", "Published", "Archived"].includes(status)) {
-      return fail(res, 400, "Status must be Draft, Published, or Archived.");
+      return fail(
+        res,
+        400,
+        "Status must be Draft, Published, or Archived."
+      );
     }
 
-    const test = await PracticeTest.findById(req.params.id);
-    if (!test) return fail(res, 404, "Practice test not found.");
+    const test = await PracticeTest.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
+
+    if (!test) {
+      return fail(res, 404, "Practice test not found.");
+    }
 
     if (status === "Published") {
       const relation = await validateCourseSubject(
         test.course_id,
-        test.subject_id
+        test.subject_id,
+        instituteId
       );
 
       if (relation.error) {
@@ -512,17 +655,31 @@ export const adminUpdatePracticeTestStatus = async (req, res, next) => {
 // ADMIN: DELETE TEST (ONLY IF NO ATTEMPTS)
 // DELETE /api/practice/admin/tests/:id
 // =========================================================
+
 export const adminDeletePracticeTest = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid practice test ID.");
     }
 
-    const test = await PracticeTest.findById(req.params.id);
-    if (!test) return fail(res, 404, "Practice test not found.");
+    const test = await PracticeTest.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
+
+    if (!test) {
+      return fail(res, 404, "Practice test not found.");
+    }
 
     const attemptsExist = await PracticeAttempt.exists({
       practiceTest_id: test._id,
+      instituteId,
     });
 
     if (attemptsExist) {
@@ -545,67 +702,25 @@ export const adminDeletePracticeTest = async (req, res, next) => {
 };
 
 // =========================================================
-// ADMIN: VIEW ALL ATTEMPTS
-// GET /api/practice/admin/attempts
-// =========================================================
-// export const adminGetPracticeAttempts = async (req, res, next) => {
-//   try {
-//     const filter = {};
-
-//     for (const key of ["test_id", "course_id", "subject_id", "student_id"]) {
-//       if (req.query[key]) {
-//         if (!validId(req.query[key])) {
-//           return fail(res, 400, `Invalid ${key}.`);
-//         }
-
-//         filter[
-//           key === "test_id"
-//             ? "practiceTest_id"
-//             : key
-//         ] = req.query[key];
-//       }
-//     }
-
-//     if (req.query.status) {
-//       if (!["In Progress", "Submitted", "Timed Out"].includes(req.query.status)) {
-//         return fail(res, 400, "Invalid attempt status.");
-//       }
-//       filter.status = req.query.status;
-//     }
-
-//     const attempts = await populateAttempt(
-//       PracticeAttempt.find(filter)
-//         .select("-questions.correctAnswer")
-//         .sort({ createdAt: -1 })
-//         .limit(500)
-//     ).lean();
-
-//     return res.json({
-//       success: true,
-//       data: attempts,
-//       total: attempts.length,
-//     });
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-
-
-// =========================================================
 // ADMIN: VIEW ALL PRACTICE ATTEMPTS
 // GET /api/practice/admin/attempts
-// Database pagination, search, filters and global statistics.
 // =========================================================
+
 export const adminGetPracticeAttempts = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     const page = Math.max(Number(req.query.page) || 1, 1);
     const limit = Math.min(
       Math.max(Number(req.query.limit) || 10, 1),
       100
     );
 
-    const filter = {};
+    const filter = { instituteId };
 
     const filterFields = {
       test_id: "practiceTest_id",
@@ -647,12 +762,7 @@ export const adminGetPracticeAttempts = async (req, res, next) => {
     }
 
     if (search) {
-      const escapedSearch = search.replace(
-        /[.*+?^${}()|[\]\\]/g,
-        "\\$&"
-      );
-
-      const searchRegex = new RegExp(escapedSearch, "i");
+      const searchRegex = new RegExp(escapeRegex(search), "i");
 
       const [
         matchingTests,
@@ -660,19 +770,29 @@ export const adminGetPracticeAttempts = async (req, res, next) => {
         matchingSubjects,
         matchingStudents,
       ] = await Promise.all([
-        PracticeTest.find({ title: searchRegex })
+        PracticeTest.find({
+          instituteId,
+          title: searchRegex,
+        })
           .select("_id")
           .lean(),
 
-        Course.find({ courseTitle: searchRegex })
+        Course.find({
+          instituteId,
+          courseTitle: searchRegex,
+        })
           .select("_id")
           .lean(),
 
-        Subject.find({ subjectName: searchRegex })
+        Subject.find({
+          instituteId,
+          subjectName: searchRegex,
+        })
           .select("_id")
           .lean(),
 
         Student.find({
+          instituteId,
           $or: [
             { firstName: searchRegex },
             { surname: searchRegex },
@@ -714,8 +834,6 @@ export const adminGetPracticeAttempts = async (req, res, next) => {
         });
       }
 
-      // If nothing matches, force an empty result instead of
-      // accidentally returning every attempt.
       filter.$or = searchConditions.length
         ? searchConditions
         : [{ _id: null }];
@@ -736,38 +854,41 @@ export const adminGetPracticeAttempts = async (req, res, next) => {
           .select("-questions.correctAnswer")
           .sort({ createdAt: -1, _id: -1 })
           .skip(skip)
-          .limit(limit)
+          .limit(limit),
+        instituteId
       ).lean(),
 
       PracticeAttempt.countDocuments(filter),
 
-      PracticeAttempt.countDocuments({}),
+      PracticeAttempt.countDocuments({ instituteId }),
 
       PracticeAttempt.countDocuments({
+        instituteId,
         status: "In Progress",
       }),
 
       PracticeAttempt.countDocuments({
+        instituteId,
         status: "Submitted",
       }),
 
       PracticeAttempt.countDocuments({
+        instituteId,
         status: "Timed Out",
       }),
     ]);
 
-    // Build filter dropdown options from all attempts, not just
-    // the current page or current search results.
+    // Filter dropdown options are restricted to this institute.
     const [
       testIds,
       courseIds,
       subjectIds,
       studentIds,
     ] = await Promise.all([
-      PracticeAttempt.distinct("practiceTest_id"),
-      PracticeAttempt.distinct("course_id"),
-      PracticeAttempt.distinct("subject_id"),
-      PracticeAttempt.distinct("student_id"),
+      PracticeAttempt.distinct("practiceTest_id", { instituteId }),
+      PracticeAttempt.distinct("course_id", { instituteId }),
+      PracticeAttempt.distinct("subject_id", { instituteId }),
+      PracticeAttempt.distinct("student_id", { instituteId }),
     ]);
 
     const [
@@ -777,6 +898,7 @@ export const adminGetPracticeAttempts = async (req, res, next) => {
       students,
     ] = await Promise.all([
       PracticeTest.find({
+        instituteId,
         _id: { $in: testIds },
       })
         .select("_id title")
@@ -784,6 +906,7 @@ export const adminGetPracticeAttempts = async (req, res, next) => {
         .lean(),
 
       Course.find({
+        instituteId,
         _id: { $in: courseIds },
       })
         .select("_id courseTitle")
@@ -791,6 +914,7 @@ export const adminGetPracticeAttempts = async (req, res, next) => {
         .lean(),
 
       Subject.find({
+        instituteId,
         _id: { $in: subjectIds },
       })
         .select("_id subjectName")
@@ -798,6 +922,7 @@ export const adminGetPracticeAttempts = async (req, res, next) => {
         .lean(),
 
       Student.find({
+        instituteId,
         _id: { $in: studentIds },
       })
         .select("_id firstName surname rollNo")
@@ -834,30 +959,43 @@ export const adminGetPracticeAttempts = async (req, res, next) => {
   }
 };
 
-
-
 // =========================================================
 // ADMIN: VIEW ATTEMPT RESULT
 // GET /api/practice/admin/attempts/:id
 // =========================================================
+
 export const adminGetPracticeAttempt = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid attempt ID.");
     }
 
     const attempt = await populateAttempt(
-      PracticeAttempt.findById(req.params.id)
-        .select("+questions.correctAnswer")
+      PracticeAttempt.findOne({
+        _id: req.params.id,
+        instituteId,
+      }).select("+questions.correctAnswer"),
+      instituteId
     ).lean();
 
-    if (!attempt) return fail(res, 404, "Attempt not found.");
+    if (!attempt) {
+      return fail(res, 404, "Attempt not found.");
+    }
 
     if (attempt.status === "In Progress") {
       return fail(res, 409, "This attempt has not been submitted.");
     }
 
-    return res.json({ success: true, data: attempt });
+    return res.json({
+      success: true,
+      data: attempt,
+    });
   } catch (error) {
     next(error);
   }
@@ -867,21 +1005,36 @@ export const adminGetPracticeAttempt = async (req, res, next) => {
 // STUDENT: AVAILABLE TESTS
 // GET /api/practice/student/tests
 // =========================================================
+
 export const studentGetPracticeTests = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     const studentId = getStudentId(req);
 
     if (!studentId || !validId(String(studentId))) {
-      return fail(res, 409, "Your login is not linked to a student record.");
+      return fail(
+        res,
+        409,
+        "Your login is not linked to a student record."
+      );
     }
 
-    const studentExists = await Student.exists({ _id: studentId });
+    const studentExists = await validStudentForInstitute(
+      studentId,
+      instituteId
+    );
 
     if (!studentExists) {
       return fail(res, 404, "Linked student record not found.");
     }
 
     const admissions = await StudentAdmission.find({
+      instituteId,
       student_id: studentId,
       status: "Active",
     }).select("course_id");
@@ -891,14 +1044,20 @@ export const studentGetPracticeTests = async (req, res, next) => {
     ];
 
     if (!courseIds.length) {
-      return res.json({ success: true, data: [], total: 0 });
+      return res.json({
+        success: true,
+        data: [],
+        total: 0,
+      });
     }
 
     const tests = await populateTest(
       PracticeTest.find({
+        instituteId,
         course_id: { $in: courseIds },
         status: "Published",
-      }).sort({ createdAt: -1 })
+      }).sort({ createdAt: -1 }),
+      instituteId
     ).lean();
 
     return res.json({
@@ -915,12 +1074,32 @@ export const studentGetPracticeTests = async (req, res, next) => {
 // STUDENT: TEST INSTRUCTIONS
 // GET /api/practice/student/tests/:id
 // =========================================================
-export const studentGetPracticeInstructions = async (req, res, next) => {
+
+export const studentGetPracticeInstructions = async (
+  req,
+  res,
+  next
+) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     const studentId = getStudentId(req);
 
     if (!studentId || !validId(String(studentId))) {
       return fail(res, 409, "Student account is not linked.");
+    }
+
+    const studentExists = await validStudentForInstitute(
+      studentId,
+      instituteId
+    );
+
+    if (!studentExists) {
+      return fail(res, 404, "Linked student record not found.");
     }
 
     if (!validId(req.params.id)) {
@@ -930,13 +1109,22 @@ export const studentGetPracticeInstructions = async (req, res, next) => {
     const test = await populateTest(
       PracticeTest.findOne({
         _id: req.params.id,
+        instituteId,
         status: "Published",
-      })
+      }),
+      instituteId
     ).lean();
 
-    if (!test) return fail(res, 404, "Published test not found.");
+    if (!test) {
+      return fail(res, 404, "Published test not found.");
+    }
+
+    if (!test.course_id || !test.subject_id) {
+      return fail(res, 404, "Test course or subject is not available.");
+    }
 
     const admission = await StudentAdmission.exists({
+      instituteId,
       student_id: studentId,
       course_id: test.course_id._id,
       status: "Active",
@@ -947,6 +1135,7 @@ export const studentGetPracticeInstructions = async (req, res, next) => {
     }
 
     const attemptsCompleted = await PracticeAttempt.countDocuments({
+      instituteId,
       practiceTest_id: test._id,
       student_id: studentId,
       status: { $in: ["Submitted", "Timed Out"] },
@@ -977,12 +1166,28 @@ export const studentGetPracticeInstructions = async (req, res, next) => {
 // STUDENT: START TEST
 // POST /api/practice/student/tests/:id/start
 // =========================================================
+
 export const studentStartPracticeTest = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     const studentId = getStudentId(req);
 
     if (!studentId || !validId(String(studentId))) {
       return fail(res, 409, "Student account is not linked.");
+    }
+
+    const studentExists = await validStudentForInstitute(
+      studentId,
+      instituteId
+    );
+
+    if (!studentExists) {
+      return fail(res, 404, "Linked student record not found.");
     }
 
     if (!validId(req.params.id)) {
@@ -991,12 +1196,16 @@ export const studentStartPracticeTest = async (req, res, next) => {
 
     const test = await PracticeTest.findOne({
       _id: req.params.id,
+      instituteId,
       status: "Published",
     });
 
-    if (!test) return fail(res, 404, "Published test not found.");
+    if (!test) {
+      return fail(res, 404, "Published test not found.");
+    }
 
     const admission = await StudentAdmission.exists({
+      instituteId,
       student_id: studentId,
       course_id: test.course_id,
       status: "Active",
@@ -1008,10 +1217,13 @@ export const studentStartPracticeTest = async (req, res, next) => {
 
     const subject = await Subject.findOne({
       _id: test.subject_id,
+      instituteId,
       status: "Active",
     }).select("questionBank");
 
-    if (!subject) return fail(res, 404, "Subject not found or inactive.");
+    if (!subject) {
+      return fail(res, 404, "Subject not found or inactive.");
+    }
 
     const bank = subject.questionBank || [];
 
@@ -1028,6 +1240,7 @@ export const studentStartPracticeTest = async (req, res, next) => {
     );
 
     const attempt = await PracticeAttempt.create({
+      instituteId,
       practiceTest_id: test._id,
       student_id: studentId,
       course_id: test.course_id,
@@ -1073,55 +1286,28 @@ export const studentStartPracticeTest = async (req, res, next) => {
 // STUDENT: RESUME OWN ATTEMPT
 // GET /api/practice/student/attempts/:id
 // =========================================================
-// export const studentGetPracticeAttempt = async (req, res, next) => {
-//   try {
-//     const studentId = getStudentId(req);
-
-//     if (!studentId || !validId(String(studentId))) {
-//       return fail(res, 409, "Student account is not linked.");
-//     }
-
-//     if (!validId(req.params.id)) {
-//       return fail(res, 400, "Invalid attempt ID.");
-//     }
-
-//     const attempt = await PracticeAttempt.findOne({
-//       _id: req.params.id,
-//       student_id: studentId,
-//     })
-//       .select("-questions.correctAnswer")
-//       .lean();
-
-//     if (!attempt) return fail(res, 404, "Attempt not found.");
-
-//     if (attempt.status === "In Progress" && new Date() >= attempt.expiresAt) {
-//       return fail(
-//         res,
-//         410,
-//         "This attempt has expired. Submit it to view your result."
-//       );
-//     }
-
-//     return res.json({
-//       success: true,
-//       data: {
-//         ...attempt,
-//         questions: attempt.questions.map(safeQuestion),
-//       },
-//     });
-//   } catch (error) {
-//     next(error);
-//   }
-// };
-
-
 
 export const studentGetPracticeAttempt = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     const studentId = getStudentId(req);
 
     if (!studentId || !validId(String(studentId))) {
       return fail(res, 409, "Student account is not linked.");
+    }
+
+    const studentExists = await validStudentForInstitute(
+      studentId,
+      instituteId
+    );
+
+    if (!studentExists) {
+      return fail(res, 404, "Linked student record not found.");
     }
 
     if (!validId(req.params.id)) {
@@ -1130,12 +1316,25 @@ export const studentGetPracticeAttempt = async (req, res, next) => {
 
     const attempt = await PracticeAttempt.findOne({
       _id: req.params.id,
+      instituteId,
       student_id: studentId,
     })
       .select("+questions.correctAnswer")
-      .populate("practiceTest_id", "title")
-      .populate("course_id", "courseTitle")
-      .populate("subject_id", "subjectName")
+      .populate({
+        path: "practiceTest_id",
+        select: "title",
+        match: { instituteId },
+      })
+      .populate({
+        path: "course_id",
+        select: "courseTitle",
+        match: { instituteId },
+      })
+      .populate({
+        path: "subject_id",
+        select: "subjectName",
+        match: { instituteId },
+      })
       .lean();
 
     if (!attempt) {
@@ -1182,18 +1381,32 @@ export const studentGetPracticeAttempt = async (req, res, next) => {
   }
 };
 
-
-
 // =========================================================
 // STUDENT: SAVE ANSWERS
 // PATCH /api/practice/student/attempts/:id/answers
 // =========================================================
+
 export const studentSavePracticeAnswers = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     const studentId = getStudentId(req);
 
     if (!studentId || !validId(String(studentId))) {
       return fail(res, 409, "Student account is not linked.");
+    }
+
+    const studentExists = await validStudentForInstitute(
+      studentId,
+      instituteId
+    );
+
+    if (!studentExists) {
+      return fail(res, 404, "Linked student record not found.");
     }
 
     if (!validId(req.params.id)) {
@@ -1206,6 +1419,7 @@ export const studentSavePracticeAnswers = async (req, res, next) => {
 
     const attempt = await PracticeAttempt.findOne({
       _id: req.params.id,
+      instituteId,
       student_id: studentId,
     }).select("questions.question_id status expiresAt");
 
@@ -1233,18 +1447,28 @@ export const studentSavePracticeAnswers = async (req, res, next) => {
       );
 
       if (questionIndex === -1) {
-        return fail(res, 400, "An answer contains an invalid question ID.");
+        return fail(
+          res,
+          400,
+          "An answer contains an invalid question ID."
+        );
       }
 
       const questionId = String(answer.question_id);
 
       if (updatedAnswers.has(questionId)) {
-        return fail(res, 400, "Duplicate question answers are not allowed.");
+        return fail(
+          res,
+          400,
+          "Duplicate question answers are not allowed."
+        );
       }
 
       updatedAnswers.add(questionId);
 
-      const selected = String(answer.selectedAnswer || "").toUpperCase();
+      const selected = String(
+        answer.selectedAnswer || ""
+      ).toUpperCase();
 
       if (!["", "A", "B", "C", "D"].includes(selected)) {
         return fail(res, 400, "Answer must be A, B, C, or D.");
@@ -1257,16 +1481,20 @@ export const studentSavePracticeAnswers = async (req, res, next) => {
     const result = await PracticeAttempt.updateOne(
       {
         _id: req.params.id,
+        instituteId,
         student_id: studentId,
         status: "In Progress",
         expiresAt: { $gt: now },
       },
-      { $set: updates }
+      {
+        $set: updates,
+      }
     );
 
     if (!result.matchedCount) {
       const latest = await PracticeAttempt.findOne({
         _id: req.params.id,
+        instituteId,
         student_id: studentId,
       }).select("status expiresAt");
 
@@ -1285,9 +1513,7 @@ export const studentSavePracticeAnswers = async (req, res, next) => {
       const key = `questions.${index}.selectedAnswer`;
       const selected = updates[key];
 
-      return selected !== undefined
-        ? Boolean(selected)
-        : false;
+      return selected !== undefined ? Boolean(selected) : false;
     }).length;
 
     return res.json({
@@ -1307,12 +1533,28 @@ export const studentSavePracticeAnswers = async (req, res, next) => {
 // STUDENT: SUBMIT TEST
 // POST /api/practice/student/attempts/:id/submit
 // =========================================================
+
 export const studentSubmitPracticeTest = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     const studentId = getStudentId(req);
 
     if (!studentId || !validId(String(studentId))) {
       return fail(res, 409, "Student account is not linked.");
+    }
+
+    const studentExists = await validStudentForInstitute(
+      studentId,
+      instituteId
+    );
+
+    if (!studentExists) {
+      return fail(res, 404, "Linked student record not found.");
     }
 
     if (!validId(req.params.id)) {
@@ -1321,6 +1563,7 @@ export const studentSubmitPracticeTest = async (req, res, next) => {
 
     const attempt = await PracticeAttempt.findOne({
       _id: req.params.id,
+      instituteId,
       student_id: studentId,
     }).select("+questions.correctAnswer");
 
@@ -1351,18 +1594,28 @@ export const studentSubmitPracticeTest = async (req, res, next) => {
         );
 
         if (!question) {
-          return fail(res, 400, "An answer contains an invalid question ID.");
+          return fail(
+            res,
+            400,
+            "An answer contains an invalid question ID."
+          );
         }
 
         const questionId = String(answer.question_id);
 
         if (updatedAnswers.has(questionId)) {
-          return fail(res, 400, "Duplicate question answers are not allowed.");
+          return fail(
+            res,
+            400,
+            "Duplicate question answers are not allowed."
+          );
         }
 
         updatedAnswers.add(questionId);
 
-        const selected = String(answer.selectedAnswer || "").toUpperCase();
+        const selected = String(
+          answer.selectedAnswer || ""
+        ).toUpperCase();
 
         if (!["", "A", "B", "C", "D"].includes(selected)) {
           return fail(res, 400, "Answer must be A, B, C, or D.");
@@ -1391,7 +1644,9 @@ export const studentSubmitPracticeTest = async (req, res, next) => {
     );
 
     const percentage = attempt.totalMarks
-      ? Number(((marksObtained / attempt.totalMarks) * 100).toFixed(2))
+      ? Number(
+          ((marksObtained / attempt.totalMarks) * 100).toFixed(2)
+        )
       : 0;
 
     const maxDurationSeconds = Math.floor(
@@ -1414,6 +1669,7 @@ export const studentSubmitPracticeTest = async (req, res, next) => {
     const submittedAttempt = await PracticeAttempt.findOneAndUpdate(
       {
         _id: req.params.id,
+        instituteId,
         student_id: studentId,
         status: "In Progress",
       },
@@ -1472,19 +1728,39 @@ export const studentSubmitPracticeTest = async (req, res, next) => {
 // STUDENT: ATTEMPT HISTORY
 // GET /api/practice/student/attempts
 // =========================================================
+
 export const studentGetPracticeAttempts = async (req, res, next) => {
   try {
+    const instituteId = getInstituteId(req);
+
+    if (!instituteId) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     const studentId = getStudentId(req);
 
     if (!studentId || !validId(String(studentId))) {
       return fail(res, 409, "Student account is not linked.");
     }
 
+    const studentExists = await validStudentForInstitute(
+      studentId,
+      instituteId
+    );
+
+    if (!studentExists) {
+      return fail(res, 404, "Linked student record not found.");
+    }
+
     const attempts = await populateAttempt(
-      PracticeAttempt.find({ student_id: studentId })
+      PracticeAttempt.find({
+        instituteId,
+        student_id: studentId,
+      })
         .select("-questions.correctAnswer")
         .sort({ createdAt: -1 })
-        .limit(100)
+        .limit(100),
+      instituteId
     ).lean();
 
     return res.json({
