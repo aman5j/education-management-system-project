@@ -9,6 +9,9 @@ import { fileURLToPath } from "url"; // Needed for ES modules path resolution
 import platformRoutes from "./routes/platform.routes.js";
 import { resolveInstitute } from "./middleware/resolveInstitute.middleware.js";
 
+import { getPlatformConnection } from "./config/platformDb.js";
+import getInstituteModel from "./models/Institute.js";
+
 import authRoutes from "./routes/auth.routes.js";
 
 import roleRoutes from "./routes/role.routes.js";
@@ -161,6 +164,30 @@ const normalizeOrigin = (value) => {
   }
 };
 
+// const allowedOrigins = new Set(
+//   [
+//     "http://localhost:5173",
+//     "https://education-management-frontend.netlify.app",
+//     normalizeOrigin(process.env.FRONTEND_URL),
+//     normalizeOrigin(process.env.FRONTEND_PUBLIC_URL),
+//   ].filter(Boolean)
+// );
+
+// app.use(
+//   cors({
+//     origin: (origin, callback) => {
+//       if (!origin || allowedOrigins.has(origin)) {
+//         return callback(null, true);
+//       }
+
+//       return callback(
+//         new Error(`CORS blocked this origin: ${origin}`)
+//       );
+//     },
+//     credentials: true,
+//   })
+// );
+
 const allowedOrigins = new Set(
   [
     "http://localhost:5173",
@@ -170,6 +197,28 @@ const allowedOrigins = new Set(
   ].filter(Boolean)
 );
 
+const isRegisteredInstituteOrigin = async (origin) => {
+  try {
+    const hostname = new URL(origin).hostname.toLowerCase();
+
+    const connection = getPlatformConnection();
+    const Institute = getInstituteModel(connection);
+
+    const institute = await Institute.findOne({
+      domain: hostname,
+      status: "active",
+      provisioningStatus: "ready",
+    })
+      .select("_id")
+      .lean();
+
+    return Boolean(institute);
+  } catch (error) {
+    console.error("Institute CORS origin lookup failed:", error.message);
+    return false;
+  }
+};
+
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -177,13 +226,14 @@ app.use(
         return callback(null, true);
       }
 
-      return callback(
-        new Error(`CORS blocked this origin: ${origin}`)
-      );
+      isRegisteredInstituteOrigin(origin)
+        .then((allowed) => callback(null, allowed))
+        .catch(() => callback(null, false));
     },
     credentials: true,
   })
 );
+
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
