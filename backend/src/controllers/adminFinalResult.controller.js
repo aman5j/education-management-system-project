@@ -11,6 +11,24 @@ const fail = (res, status, message) =>
 const actorId = (req) => req.user?._id || req.user?.id || null;
 const round2 = (value) => Number(Number(value).toFixed(2));
 
+const validId = (value) => mongoose.isValidObjectId(value);
+
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+  return validId(instituteId) ? instituteId : null;
+};
+
+const requireInstitute = (req, res) => {
+  const instituteId = getInstituteId(req);
+
+  if (!instituteId) {
+    fail(res, 403, "Institute context is missing or invalid.");
+    return null;
+  }
+
+  return instituteId;
+};
+
 const getGrade = (percentage) => {
   if (percentage >= 90) return "A+";
   if (percentage >= 80) return "A";
@@ -21,43 +39,77 @@ const getGrade = (percentage) => {
   return "F";
 };
 
-const populateResult = (query) =>
+const populateResult = (query, instituteId) =>
   query
-    .populate("student_id", "firstName surname rollNo email")
-    .populate("course_id", "courseTitle")
-    .populate("exam_id", "totalQuestions totalMarks marksPerQuestion");
+    .populate({
+      path: "student_id",
+      select: "firstName surname rollNo email",
+      match: { instituteId },
+    })
+    .populate({
+      path: "course_id",
+      select: "courseTitle",
+      match: { instituteId },
+    })
+    .populate({
+      path: "exam_id",
+      select: "totalQuestions totalMarks marksPerQuestion",
+      match: { instituteId },
+    });
 
 export const getAdminUpdateMarksList = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+    const limit = Math.min(
+      Math.max(parseInt(req.query.limit, 10) || 20, 1),
+      100
+    );
+
     const search = String(req.query.search || "").trim();
     const status = String(req.query.status || "All");
 
-    const filter = { attemptStatus: "Submitted" };
+    const filter = {
+      instituteId,
+      attemptStatus: "Submitted",
+    };
 
     if (["Draft", "Published"].includes(status)) {
       filter.resultStatus = status;
     }
 
     if (search) {
-      const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      const regex = new RegExp(
+        search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+        "i"
+      );
 
       const [students, courses] = await Promise.all([
         Student.find({
+          instituteId,
           $or: [
             { firstName: regex },
             { surname: regex },
             { rollNo: regex },
             { email: regex },
           ],
-        }).select("_id").lean(),
-        Course.find({ courseTitle: regex }).select("_id").lean(),
+        })
+          .select("_id")
+          .lean(),
+
+        Course.find({
+          instituteId,
+          courseTitle: regex,
+        })
+          .select("_id")
+          .lean(),
       ]);
 
       filter.$or = [
-        { student_id: { $in: students.map((s) => s._id) } },
-        { course_id: { $in: courses.map((c) => c._id) } },
+        { student_id: { $in: students.map((student) => student._id) } },
+        { course_id: { $in: courses.map((course) => course._id) } },
       ];
     }
 
@@ -66,8 +118,10 @@ export const getAdminUpdateMarksList = async (req, res, next) => {
         ExamResult.find(filter)
           .sort({ updatedAt: -1 })
           .skip((page - 1) * limit)
-          .limit(limit)
+          .limit(limit),
+        instituteId
       ).lean(),
+
       ExamResult.countDocuments(filter),
     ]);
 
@@ -90,15 +144,24 @@ export const getAdminUpdateMarksList = async (req, res, next) => {
 
 export const getAdminFinalResult = async (req, res, next) => {
   try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
+    if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid result ID.");
     }
 
     const result = await populateResult(
-      ExamResult.findById(req.params.id)
+      ExamResult.findOne({
+        _id: req.params.id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
-    if (!result) return fail(res, 404, "Result not found.");
+    if (!result) {
+      return fail(res, 404, "Result not found.");
+    }
 
     return res.json({ success: true, data: result });
   } catch (error) {
@@ -112,15 +175,23 @@ export const getAdminFinalResult = async (req, res, next) => {
  */
 export const updateAdminFinalResult = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id } = req.params;
 
-    if (!mongoose.isValidObjectId(id)) {
+    if (!validId(id)) {
       return fail(res, 400, "Invalid result ID.");
     }
 
-    const result = await ExamResult.findById(id);
+    const result = await ExamResult.findOne({
+      _id: id,
+      instituteId,
+    });
 
-    if (!result) return fail(res, 404, "Result not found.");
+    if (!result) {
+      return fail(res, 404, "Result not found.");
+    }
 
     if (result.resultStatus === "Published") {
       return fail(
@@ -150,14 +221,24 @@ export const updateAdminFinalResult = async (req, res, next) => {
     }
 
     const obtainedMarks = round2(rawMarks);
-    const exam = await Exam.findById(result.exam_id).select("totalMarks");
 
-    if (!exam) return fail(res, 404, "The linked exam was not found.");
+    const exam = await Exam.findOne({
+      _id: result.exam_id,
+      instituteId,
+    }).select("totalMarks");
+
+    if (!exam) {
+      return fail(res, 404, "The linked exam was not found.");
+    }
 
     const totalMarks = Number(exam.totalMarks);
 
     if (!Number.isFinite(totalMarks) || totalMarks <= 0) {
-      return fail(res, 409, "The exam has an invalid total marks configuration.");
+      return fail(
+        res,
+        409,
+        "The exam has an invalid total marks configuration."
+      );
     }
 
     if (obtainedMarks < 0 || obtainedMarks > totalMarks) {
@@ -204,7 +285,11 @@ export const updateAdminFinalResult = async (req, res, next) => {
     await result.save();
 
     const updated = await populateResult(
-      ExamResult.findById(result._id)
+      ExamResult.findOne({
+        _id: result._id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
     return res.json({
@@ -216,6 +301,7 @@ export const updateAdminFinalResult = async (req, res, next) => {
     if (error instanceof mongoose.Error.ValidationError) {
       return fail(res, 400, error.message);
     }
+
     next(error);
   }
 };
@@ -225,15 +311,23 @@ export const updateAdminFinalResult = async (req, res, next) => {
  */
 export const publishAdminFinalResult = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id } = req.params;
 
-    if (!mongoose.isValidObjectId(id)) {
+    if (!validId(id)) {
       return fail(res, 400, "Invalid result ID.");
     }
 
-    const result = await ExamResult.findById(id);
+    const result = await ExamResult.findOne({
+      _id: id,
+      instituteId,
+    });
 
-    if (!result) return fail(res, 404, "Result not found.");
+    if (!result) {
+      return fail(res, 404, "Result not found.");
+    }
 
     if (result.resultStatus === "Published") {
       return fail(res, 409, "This result is already published.");
@@ -247,10 +341,17 @@ export const publishAdminFinalResult = async (req, res, next) => {
       );
     }
 
-    const exam = await Exam.findById(result.exam_id).select("totalMarks");
+    const exam = await Exam.findOne({
+      _id: result.exam_id,
+      instituteId,
+    }).select("totalMarks");
 
     if (!exam || Number(exam.totalMarks) <= 0) {
-      return fail(res, 409, "The linked exam has an invalid total marks configuration.");
+      return fail(
+        res,
+        409,
+        "The linked exam has an invalid total marks configuration."
+      );
     }
 
     const totalMarks = Number(exam.totalMarks);
@@ -261,7 +362,11 @@ export const publishAdminFinalResult = async (req, res, next) => {
       obtainedMarks < 0 ||
       obtainedMarks > totalMarks
     ) {
-      return fail(res, 409, "Correct the obtained marks before publishing.");
+      return fail(
+        res,
+        409,
+        "Correct the obtained marks before publishing."
+      );
     }
 
     const percentage = round2((obtainedMarks / totalMarks) * 100);
@@ -277,7 +382,11 @@ export const publishAdminFinalResult = async (req, res, next) => {
     await result.save();
 
     const updated = await populateResult(
-      ExamResult.findById(result._id)
+      ExamResult.findOne({
+        _id: result._id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
     return res.json({
