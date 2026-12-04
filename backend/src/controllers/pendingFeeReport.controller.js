@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 import StudentAdmission from "../models/StudentAdmission.js";
@@ -20,7 +21,7 @@ const INITIAL_SUMMARY = {
 
 const isValidObjectId = (value) =>
   typeof value === "string" &&
-  /^[a-fA-F0-9]{24}$/.test(value);
+  mongoose.isValidObjectId(value);
 
 const escapeRegex = (value) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -41,6 +42,29 @@ const isValidDateInput = (value) => {
     date.getUTCMonth() === month - 1 &&
     date.getUTCDate() === day
   );
+};
+
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+
+  return mongoose.isValidObjectId(instituteId)
+    ? instituteId
+    : null;
+};
+
+const requireInstitute = (req, res) => {
+  const instituteId = getInstituteId(req);
+
+  if (!instituteId) {
+    res.status(403).json({
+      success: false,
+      message: "Institute context is missing or invalid.",
+    });
+
+    return null;
+  }
+
+  return instituteId;
 };
 
 const getPagination = (query) => {
@@ -68,21 +92,43 @@ const getPagination = (query) => {
   };
 };
 
+const emptyReportResponse = (res, limit) =>
+  res.status(200).json({
+    success: true,
+    data: {
+      summary: { ...INITIAL_SUMMARY },
+      rows: [],
+      pagination: {
+        page: 1,
+        limit,
+        total: 0,
+        totalPages: 0,
+      },
+    },
+  });
+
 const getPendingFeeReportFilters = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const [courses, batches, students] = await Promise.all([
-      Course.find({})
+      Course.find({ instituteId })
         .select("_id courseTitle")
         .sort({ courseTitle: 1 })
         .lean(),
 
-      Batch.find({})
-        .populate("course_id", "_id courseTitle")
+      Batch.find({ instituteId })
+        .populate({
+          path: "course_id",
+          select: "_id courseTitle",
+          match: { instituteId },
+        })
         .select("_id batch_name course_id status")
         .sort({ batch_name: 1 })
         .lean(),
 
-      Student.find({})
+      Student.find({ instituteId })
         .select(
           "_id rollNo firstName surname fatherName mobile alternateMobile email"
         )
@@ -90,11 +136,14 @@ const getPendingFeeReportFilters = async (req, res, next) => {
         .lean(),
     ]);
 
+    // Do not return batches linked to a course outside this institute.
+    const safeBatches = batches.filter((batch) => batch.course_id);
+
     return res.status(200).json({
       success: true,
       data: {
         courses,
-        batches,
+        batches: safeBatches,
         students,
       },
     });
@@ -105,6 +154,9 @@ const getPendingFeeReportFilters = async (req, res, next) => {
 
 const getPendingFeeReport = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const {
       date_from,
       date_to,
@@ -190,7 +242,10 @@ const getPendingFeeReport = async (req, res, next) => {
       });
     }
 
-    const filter = {};
+    // Every admission query is restricted to the authenticated institute.
+    const filter = {
+      instituteId,
+    };
 
     if (course_id) {
       filter.course_id = new mongoose.Types.ObjectId(course_id);
@@ -225,12 +280,8 @@ const getPendingFeeReport = async (req, res, next) => {
     }
 
     /*
-     * Student search:
-     * Search the Student collection first, then use the matching
-     * student IDs to filter StudentAdmission records.
-     *
-     * This supports name, roll number, father name, mobile,
-     * alternate mobile, email, address and pincode.
+     * Search only students belonging to this institute.
+     * Matching student IDs are then used to filter admissions.
      */
     if (searchText) {
       const searchRegex = new RegExp(
@@ -239,6 +290,7 @@ const getPendingFeeReport = async (req, res, next) => {
       );
 
       const matchingStudents = await Student.find({
+        instituteId,
         $or: [
           { firstName: searchRegex },
           { surname: searchRegex },
@@ -258,74 +310,63 @@ const getPendingFeeReport = async (req, res, next) => {
         (student) => student._id
       );
 
-      // No matching student means no matching admissions.
       if (!matchingStudentIds.length) {
-        return res.status(200).json({
-          success: true,
-          data: {
-            summary: { ...INITIAL_SUMMARY },
-            rows: [],
-            pagination: {
-              page: 1,
-              limit,
-              total: 0,
-              totalPages: 0,
-            },
-          },
-        });
+        return emptyReportResponse(res, limit);
       }
-
-      const searchStudentFilter = {
-        $in: matchingStudentIds,
-      };
 
       if (filter.student_id) {
         // Keep exact student selection and text search combined.
-        if (
-          !matchingStudentIds.some(
-            (id) => id.toString() === filter.student_id.toString()
-          )
-        ) {
-          return res.status(200).json({
-            success: true,
-            data: {
-              summary: { ...INITIAL_SUMMARY },
-              rows: [],
-              pagination: {
-                page: 1,
-                limit,
-                total: 0,
-                totalPages: 0,
-              },
-            },
-          });
+        const exactStudentMatches = matchingStudentIds.some(
+          (id) => id.toString() === filter.student_id.toString()
+        );
+
+        if (!exactStudentMatches) {
+          return emptyReportResponse(res, limit);
         }
       } else {
-        filter.student_id = searchStudentFilter;
+        filter.student_id = {
+          $in: matchingStudentIds,
+        };
       }
     }
 
     const admissions = await StudentAdmission.find(filter)
-      .populate(
-        "student_id",
-        "_id rollNo firstName surname fatherName mobile alternateMobile email address pincode"
-      )
-      .populate(
-        "course_id",
-        "_id courseTitle"
-      )
-      .populate(
-        "batch_id",
-        "_id batch_name"
-      )
+      .populate({
+        path: "student_id",
+        select:
+          "_id rollNo firstName surname fatherName mobile alternateMobile email address pincode",
+        match: { instituteId },
+      })
+      .populate({
+        path: "course_id",
+        select: "_id courseTitle",
+        match: { instituteId },
+      })
+      .populate({
+        path: "batch_id",
+        select: "_id batch_name",
+        match: { instituteId },
+      })
       .sort({
         admission_date: -1,
         _id: -1,
       })
       .lean();
 
+    /*
+     * Ignore admissions whose linked records do not belong to
+     * this institute. This prevents cross-institute references
+     * from appearing in the report.
+     */
+    const safeAdmissions = admissions.filter(
+      (admission) =>
+        admission.student_id &&
+        admission.course_id &&
+        admission.batch_id
+    );
+
     // Existing fee calculations — unchanged.
-    const rows = admissions
+    const rows = safeAdmissions
       .map((admission) => {
         const finalAmount = Math.max(
           Number(admission.final_amount) || 0,
@@ -345,40 +386,34 @@ const getPendingFeeReport = async (req, res, next) => {
         return {
           admission_id: admission._id,
 
-          student: admission.student_id
-            ? {
-                _id: admission.student_id._id,
-                rollNo: admission.student_id.rollNo,
-                firstName: admission.student_id.firstName,
-                surname: admission.student_id.surname,
-                fatherName: admission.student_id.fatherName,
-                mobile: admission.student_id.mobile,
-                alternateMobile: admission.student_id.alternateMobile,
-                email: admission.student_id.email,
-                address: admission.student_id.address,
-                pincode: admission.student_id.pincode,
-                name: [
-                  admission.student_id.firstName,
-                  admission.student_id.surname,
-                ]
-                  .filter(Boolean)
-                  .join(" "),
-              }
-            : null,
+          student: {
+            _id: admission.student_id._id,
+            rollNo: admission.student_id.rollNo,
+            firstName: admission.student_id.firstName,
+            surname: admission.student_id.surname,
+            fatherName: admission.student_id.fatherName,
+            mobile: admission.student_id.mobile,
+            alternateMobile: admission.student_id.alternateMobile,
+            email: admission.student_id.email,
+            address: admission.student_id.address,
+            pincode: admission.student_id.pincode,
+            name: [
+              admission.student_id.firstName,
+              admission.student_id.surname,
+            ]
+              .filter(Boolean)
+              .join(" "),
+          },
 
-          course: admission.course_id
-            ? {
-                _id: admission.course_id._id,
-                courseTitle: admission.course_id.courseTitle,
-              }
-            : null,
+          course: {
+            _id: admission.course_id._id,
+            courseTitle: admission.course_id.courseTitle,
+          },
 
-          batch: admission.batch_id
-            ? {
-                _id: admission.batch_id._id,
-                batch_name: admission.batch_id.batch_name,
-              }
-            : null,
+          batch: {
+            _id: admission.batch_id._id,
+            batch_name: admission.batch_id.batch_name,
+          },
 
           admission_date: admission.admission_date,
 
