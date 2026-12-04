@@ -1,0 +1,26 @@
+{
+  "generatedAt": "2026-12-04T03:44:13.847Z",
+  "verdict": "PHASE 4F INCOMPLETE — PHASE 5 NOT AUTHORIZED",
+  "selectedStages": [
+    "REGRESSION"
+  ],
+  "mandatoryStageEvidenceComplete": false,
+  "results": [
+    {
+      "stage": "REGRESSION",
+      "startedAt": "2026-12-04T03:44:13.846Z",
+      "completedAt": "2026-12-04T03:44:13.846Z",
+      "command": null,
+      "exitCode": null,
+      "status": "BLOCKED",
+      "evidence": "",
+      "failureReason": "No isolated two-institute regression runner/environment was verified. Readiness inspection is not a regression pass."
+    }
+  ],
+  "notes": [
+    "Unselected stages are NOT RUN, not passed.",
+    "This orchestrator never creates backups, performs restores, writes test records, or mutates indexes.",
+    "BACKUP and REGRESSION criteria require the separate isolated/manual procedures documented for Phase 4F.",
+    "Atlas plan/capacity requires manual Atlas Console verification."
+  ]
+}
