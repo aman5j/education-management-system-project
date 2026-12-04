@@ -1,0 +1,359 @@
+
+.platform-domains-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.platform-domain-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid #dbeafe;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #1e40af;
+}
+
+.platform-domain-info > svg {
+  flex-shrink: 0;
+  font-size: 21px;
+  margin-top: 2px;
+}
+
+.platform-domain-info strong {
+  display: block;
+  font-size: 14px;
+}
+
+.platform-domain-info p {
+  margin: 5px 0 0;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.platform-domain-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.platform-domain-summary article {
+  padding: 20px;
+  border: 1px solid #e5eaf1;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.platform-domain-summary span {
+  display: block;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.platform-domain-summary strong {
+  display: block;
+  margin-top: 9px;
+  color: #172033;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.platform-domain-list {
+  display: grid;
+  gap: 18px;
+}
+
+.platform-domain-card {
+  min-width: 0;
+  padding: 22px;
+  border: 1px solid #e5eaf1;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
+}
+
+.platform-domain-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #edf0f5;
+}
+
+.platform-domain-institute {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.platform-domain-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 11px;
+  background: #eff6ff;
+  color: #3156c9;
+  font-size: 19px;
+}
+
+.platform-domain-institute h2 {
+  margin: 0;
+  color: #172033;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.platform-domain-institute span {
+  display: block;
+  margin-top: 5px;
+  color: #718096;
+  font-size: 12px;
+}
+
+.platform-domain-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 7px 10px;
+  border-radius: 30px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.platform-domain-status.verified {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.platform-domain-status.pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.platform-domain-status.not-verified {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.platform-domain-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 28px;
+  padding: 20px 0;
+}
+
+.platform-domain-details > div {
+  min-width: 0;
+}
+
+.platform-domain-details span,
+.platform-domain-dns-record span {
+  display: block;
+  margin-bottom: 6px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.platform-domain-details strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.platform-domain-actions {
+  padding-top: 16px;
+  border-top: 1px solid #edf0f5;
+}
+
+.platform-domain-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #3156c9;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.platform-domain-primary:hover:not(:disabled) {
+  background: #2445ad;
+}
+
+.platform-domain-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.platform-domain-dns-record {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.platform-domain-dns-record > div {
+  position: relative;
+  min-width: 0;
+  padding-right: 42px;
+}
+
+.platform-domain-dns-record strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #172033;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.platform-domain-dns-record button {
+  position: absolute;
+  top: 17px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #dbe2ea;
+  border-radius: 7px;
+  background: #fff;
+  color: #334155;
+  cursor: pointer;
+}
+
+.platform-domain-dns-record button:hover {
+  background: #eff6ff;
+  color: #3156c9;
+}
+
+.platform-domain-token {
+  word-break: break-all;
+}
+
+.platform-domain-help {
+  margin: 0 0 14px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.platform-domain-success,
+.platform-domain-warning,
+.platform-domain-error {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.platform-domain-success {
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.platform-domain-warning {
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.platform-domain-error {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.platform-domain-state {
+  display: flex;
+  min-height: 220px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+  background: #fff;
+  color: #64748b;
+  text-align: center;
+}
+
+.platform-domain-state > svg {
+  font-size: 25px;
+}
+
+.platform-domain-state strong {
+  color: #172033;
+  font-size: 15px;
+}
+
+.platform-domain-state span {
+  font-size: 13px;
+}
+
+.platform-domain-spin {
+  animation: platform-domain-rotation 1s linear infinite;
+}
+
+@keyframes platform-domain-rotation {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .platform-domain-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .platform-domain-card {
+    padding: 16px;
+  }
+
+  .platform-domain-card-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .platform-domain-details {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .platform-domain-summary {
+    gap: 10px;
+  }
+
+  .platform-domain-summary article {
+    padding: 15px;
+  }
+
+  .platform-domain-summary strong {
+    font-size: 22px;
+  }
+
+  .platform-domain-primary {
+    width: 100%;
+  }
+}

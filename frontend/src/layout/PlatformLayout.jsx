@@ -48,7 +48,6 @@ const navigation = [
         title: "Domains",
         path: "/platform/domains",
         icon: <FiActivity />,
-        upcoming: true,
       },
       {
         title: "Subscriptions",

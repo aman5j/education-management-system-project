@@ -15,6 +15,10 @@ import Dashboard from "./pages/admin/Dashboard";
 // Remove:
 // import RoleHome from "./pages/dashboard/RoleHome";
 
+//superadmin routes 
+import PlatformDomains from "./pages/platform/PlatformDomains";
+
+
 // Add:
 //  student routes  
 import StudentLayout from "./layout/StudentLayout";
@@ -326,6 +330,11 @@ const App = () => {
           <Route
             path="institutes"
             element={<PlatformInstitutes />}
+          />
+
+          <Route
+            path="domains"
+            element={<PlatformDomains />}
           />
 
           <Route

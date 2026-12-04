@@ -59,6 +59,32 @@ const platformInstituteService = {
 
     return response.data;
   },
+
+  // PHASE 5.4 — DOMAIN MANAGEMENT
+
+  async getDomainStatus(id) {
+    const response = await platformApi.get(
+      `/institutes/${id}/domain`
+    );
+
+    return response.data.data;
+  },
+
+  async requestDomainVerification(id) {
+    const response = await platformApi.post(
+      `/institutes/${id}/domain/request-verification`
+    );
+
+    return response.data;
+  },
+
+  async verifyDomain(id) {
+    const response = await platformApi.post(
+      `/institutes/${id}/domain/verify`
+    );
+
+    return response.data;
+  },
 };
 
 export default platformInstituteService;
