@@ -6,7 +6,6 @@ import dns from "node:dns";
 dns.setServers(["1.1.1.1", "8.8.8.8"]);
 dotenv.config();
 
-// Prevent automatic index creation during this read-only audit.
 mongoose.set("autoIndex", false);
 
 const EXPECTED_COLLECTION = "superadmins";
@@ -36,6 +35,7 @@ const runAudit = async () => {
   console.log("PHASE 5.1.5 — PLATFORM MODEL BINDING AUDIT");
   console.log("MODE: READ ONLY");
   console.log("==========================================");
+
   console.log(`Database: ${connection.name}`);
   console.log(`Expected collection: ${EXPECTED_COLLECTION}`);
   console.log(`Actual model collection: ${actualCollection}`);
@@ -53,7 +53,6 @@ const runAudit = async () => {
     );
   }
 
-  // Use the native collection for read-only verification.
   const collection = connection.db.collection(actualCollection);
 
   const count = await collection.countDocuments({});
@@ -62,6 +61,8 @@ const runAudit = async () => {
     ? { email: EXPECTED_EMAIL }
     : { role: "super_admin" };
 
+  // Inclusion-only projection avoids MongoDB projection conflicts.
+  // Sensitive fields are never selected.
   const user = await collection.findOne(filter, {
     projection: {
       _id: 1,
@@ -69,16 +70,14 @@ const runAudit = async () => {
       email: 1,
       role: 1,
       status: 1,
-      password: 0,
-      passwordHash: 0,
-      refreshToken: 0,
-      refreshTokenHash: 0,
     },
   });
 
   console.log(`Superadmins document count: ${count}`);
   console.log(
-    `Configured email matched: ${EXPECTED_EMAIL ? "YES" : "NO EMAIL CONFIGURED"}`
+    `Configured email matched: ${
+      EXPECTED_EMAIL ? "YES" : "NO EMAIL CONFIGURED"
+    }`
   );
   console.log(`Super Admin record found: ${Boolean(user)}`);
 
@@ -105,10 +104,10 @@ const runAudit = async () => {
     user.status === "active";
 
   console.log(
-    `Active Super Admin verification: ${accountValid ? "PASS" : "FAIL"}`
+    `Active Super Admin verification: ${
+      accountValid ? "PASS" : "FAIL"
+    }`
   );
-
-  console.log("\n==========================================");
 
   if (!accountValid) {
     throw new Error(
@@ -116,6 +115,7 @@ const runAudit = async () => {
     );
   }
 
+  console.log("\n==========================================");
   console.log("PHASE 5.1.5 AUDIT: PASS");
   console.log("NO DATABASE CHANGES");
   console.log("==========================================\n");
