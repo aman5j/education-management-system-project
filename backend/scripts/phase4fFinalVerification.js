@@ -23,7 +23,7 @@ for (const [label, pattern] of [["Exam Result", /ExamResult|ExamResults/i], ["Su
   const matched = (result.stdout || "").split(/\r?\n/).filter((line) => pattern.test(line));
   console.log(`${label} working-tree status: ${result.status === 0 ? matched.length ? matched.join(" | ") : "NO MATCHING CHANGES" : "UNVERIFIED"}`);
 }
-for (const path of ["PHASE_4F_FINAL_COMPLETION_REPORT.md", "PHASE_4F_INDEX_DECISION_AUDIT.md"]) {
+for (const path of ["PHASE_4F_FINAL_COMPLETION_REPORT.md", "PHASE_4F_INDEX_DECISION_AUDIT.md", "PHASE_4F_BACKUP_VERIFICATION.md", "PHASE_4F_TWO_INSTITUTE_REGRESSION_PLAN.md"]) {
   try { await readFile(resolve(repo, path)); console.log(`${path}: PRESENT`); } catch { console.log(`${path}: MISSING`); }
 }
 console.log("DATABASE CHECKS, BACKUP RESTORE VERIFICATION, INDEX CLEANUP AND TWO-INSTITUTE REGRESSION are not performed by this local verification script.");
