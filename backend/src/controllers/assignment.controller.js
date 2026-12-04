@@ -28,6 +28,19 @@ const fail = (res, status, message) =>
 
 const validId = (id) => mongoose.isValidObjectId(id);
 
+// !!!! start insertion
+const getInstituteId = (req, res) => {
+  const instituteId = req.institute?.instituteId;
+
+  if (!instituteId) {
+    fail(res, 400, "Institute context is missing.");
+    return null;
+  }
+
+  return instituteId;
+};
+// !!!! end insertion
+
 const removeFiles = async (files = []) => {
   await Promise.all(
     files.map((file) => {
@@ -256,18 +269,26 @@ const normalizeAssignmentInput = (body = {}) => {
 // COURSE / SUBJECT / BATCH VALIDATION
 // =====================================================
 
+// !!!! start insertion
 const validateCourseSubjectBatches = async ({
   courseId,
   subjectId,
   batchIds,
+  instituteId,
 }) => {
+// !!!! end insertion
   if (!validId(courseId)) {
     return {
       error: "A valid course_id is required.",
     };
   }
 
-  const course = await Course.findById(courseId)
+  // !!!! start insertion
+  const course = await Course.findOne({
+    _id: courseId,
+    instituteId,
+  })
+  // !!!! end insertion
     .select("_id courseTitle subjects")
     .lean();
 
@@ -288,7 +309,12 @@ const validateCourseSubjectBatches = async ({
       };
     }
 
-    subject = await Subject.findById(subjectId)
+    // !!!! start insertion
+    subject = await Subject.findOne({
+      _id: subjectId,
+      instituteId,
+    })
+    // !!!! end insertion
       .select("_id subjectName subjectCode status")
       .lean();
 
@@ -328,12 +354,15 @@ const validateCourseSubjectBatches = async ({
   }
 
   if (normalizedBatchIds.length) {
+    // !!!! start insertion
     const batches = await Batch.find({
+      instituteId,
       _id: {
         $in: normalizedBatchIds,
       },
       course_id: course._id,
     })
+    // !!!! end insertion
       .select("_id")
       .lean();
 
@@ -356,7 +385,8 @@ const validateCourseSubjectBatches = async ({
 // STUDENT ACCESS HELPERS
 // =====================================================
 
-const getStudent = async (req) => {
+// !!!! start insertion
+const getStudent = async (req, instituteId) => {
   const studentId = req.user?.studentRecord;
 
   if (!studentId || !validId(String(studentId))) {
@@ -371,6 +401,7 @@ const getStudent = async (req) => {
 
   const student = await Student.findOne({
     _id: studentId,
+    instituteId,
     status: "active",
   }).select("_id status");
 
@@ -389,8 +420,13 @@ const getStudent = async (req) => {
   };
 };
 
-const getEligibleAdmission = async (assignment, studentId) => {
+const getEligibleAdmission = async (
+  assignment,
+  studentId,
+  instituteId
+) => {
   const filter = {
+    instituteId,
     student_id: studentId,
     course_id: assignment.course_id,
     status: "Active",
@@ -407,16 +443,20 @@ const getEligibleAdmission = async (assignment, studentId) => {
     .select("_id student_id course_id batch_id status")
     .lean();
 };
+// !!!! end insertion
 
 // =====================================================
 // INITIALIZE ELIGIBLE STUDENT TRACKERS
 // =====================================================
 
 const initializeEligibleTrackers = async (assignment) => {
+  // !!!! start insertion
   const admissionFilter = {
+    instituteId: assignment.instituteId,
     course_id: assignment.course_id,
     status: "Active",
   };
+  // !!!! end insertion
 
   if (assignment.batch_ids?.length) {
     admissionFilter.batch_id = {
@@ -439,12 +479,15 @@ const initializeEligibleTrackers = async (assignment) => {
     ),
   ];
 
+  // !!!! start insertion
   const activeStudents = await Student.find({
+    instituteId: assignment.instituteId,
     _id: {
       $in: studentIds,
     },
     status: "active",
   })
+  // !!!! end insertion
     .select("_id")
     .lean();
 
@@ -476,18 +519,22 @@ const initializeEligibleTrackers = async (assignment) => {
     admissionByStudent.values()
   ).map((admission) => ({
     updateOne: {
+      // !!!! start insertion
       filter: {
+        instituteId: assignment.instituteId,
         assignment_id: assignment._id,
         student_id: admission.student_id,
       },
       update: {
         $setOnInsert: {
+          instituteId: assignment.instituteId,
           assignment_id: assignment._id,
           student_id: admission.student_id,
           admission_id: admission._id,
           status: "Pending",
         },
       },
+      // !!!! end insertion
       upsert: true,
     },
   }));
@@ -501,12 +548,15 @@ const initializeEligibleTrackers = async (assignment) => {
   return operations.length;
 };
 
+// !!!! start insertion
 const getAssignmentForStudent = async (
   assignmentId,
-  studentId
+  studentId,
+  instituteId
 ) => {
   const assignment = await Assignment.findOne({
     _id: assignmentId,
+    instituteId,
     status: "Published",
   });
 
@@ -519,8 +569,10 @@ const getAssignmentForStudent = async (
 
   const admission = await getEligibleAdmission(
     assignment,
-    studentId
+    studentId,
+    instituteId
   );
+// !!!! end insertion
 
   if (!admission) {
     return {
@@ -594,10 +646,19 @@ const sendPrivateFile = async (res, file, download = true) => {
 
 export const adminGetAssignments = async (req, res, next) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 10));
 
-    const filter = {};
+    // !!!! start insertion
+    const filter = {
+      instituteId,
+    };
+    // !!!! end insertion
 
     if (req.query.status) {
       if (!["Draft", "Published", "Archived"].includes(req.query.status)) {
@@ -653,10 +714,21 @@ export const adminGetAssignments = async (req, res, next) => {
       Assignment.countDocuments(filter),
 
       // Global statistics, independent of search and filters.
-      Assignment.countDocuments({}),
-      Assignment.countDocuments({ status: "Draft" }),
-      Assignment.countDocuments({ status: "Published" }),
-      Assignment.countDocuments({ status: "Archived" }),
+      // !!!! start insertion
+      Assignment.countDocuments({ instituteId }),
+      Assignment.countDocuments({
+        instituteId,
+        status: "Draft",
+      }),
+      Assignment.countDocuments({
+        instituteId,
+        status: "Published",
+      }),
+      Assignment.countDocuments({
+        instituteId,
+        status: "Archived",
+      }),
+      // !!!! end insertion
     ]);
 
     return res.json({
@@ -698,6 +770,15 @@ export const adminCreateAssignment = async (
   const files = req.files || [];
 
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+
+    if (!instituteId) {
+      await removeFiles(uploadedMetadata(files));
+      return;
+    }
+    // !!!! end insertion
+
     const normalized = normalizeAssignmentInput(req.body);
 
     if (normalized.error) {
@@ -708,11 +789,14 @@ export const adminCreateAssignment = async (
 
     const data = normalized.data;
 
+    // !!!! start insertion
     const relation = await validateCourseSubjectBatches({
       courseId: data.course_id,
       subjectId: data.subject_id,
       batchIds: data.batch_ids,
+      instituteId,
     });
+    // !!!! end insertion
 
     if (relation.error) {
       await removeFiles(uploadedMetadata(files));
@@ -727,6 +811,10 @@ export const adminCreateAssignment = async (
     const assignment = await Assignment.create({
       ...data,
 
+      // !!!! start insertion
+      instituteId,
+      // !!!! end insertion
+
       course_id: relation.course._id,
       subject_id: relation.subject?._id || null,
       batch_ids: relation.batchIds,
@@ -737,9 +825,14 @@ export const adminCreateAssignment = async (
       createdBy: req.user._id,
     });
 
+    // !!!! start insertion
     const result = await populateAssignment(
-      Assignment.findById(assignment._id)
+      Assignment.findOne({
+        _id: assignment._id,
+        instituteId,
+      })
     ).lean();
+    // !!!! end insertion
 
     return res.status(201).json({
       success: true,
@@ -763,13 +856,23 @@ export const adminGetAssignment = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid assignment ID.");
     }
 
+    // !!!! start insertion
     const item = await populateAssignment(
-      Assignment.findById(req.params.id)
+      Assignment.findOne({
+        _id: req.params.id,
+        instituteId,
+      })
     ).lean();
+    // !!!! end insertion
 
     if (!item) {
       return fail(res, 404, "Assignment not found.");
@@ -797,15 +900,23 @@ export const adminUpdateAssignment = async (
   const files = req.files || [];
 
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (!validId(req.params.id)) {
       await removeFiles(uploadedMetadata(files));
 
       return fail(res, 400, "Invalid assignment ID.");
     }
 
-    const assignment = await Assignment.findById(
-      req.params.id
-    );
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!assignment) {
       await removeFiles(uploadedMetadata(files));
@@ -875,11 +986,14 @@ export const adminUpdateAssignment = async (
 
     const data = normalized.data;
 
+    // !!!! start insertion
     const relation = await validateCourseSubjectBatches({
       courseId: data.course_id,
       subjectId: data.subject_id,
       batchIds: data.batch_ids,
+      instituteId,
     });
+    // !!!! end insertion
 
     if (relation.error) {
       await removeFiles(uploadedMetadata(files));
@@ -919,9 +1033,14 @@ export const adminUpdateAssignment = async (
 
     await assignment.save();
 
+    // !!!! start insertion
     const result = await populateAssignment(
-      Assignment.findById(assignment._id)
+      Assignment.findOne({
+        _id: assignment._id,
+        instituteId,
+      })
     ).lean();
+    // !!!! end insertion
 
     return res.json({
       success: true,
@@ -945,6 +1064,11 @@ export const adminUpdateAssignmentStatus = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid assignment ID.");
     }
@@ -959,9 +1083,12 @@ export const adminUpdateAssignmentStatus = async (
       );
     }
 
-    const assignment = await Assignment.findById(
-      req.params.id
-    );
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!assignment) {
       return fail(res, 404, "Assignment not found.");
@@ -1039,24 +1166,35 @@ export const adminDeleteAssignment = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid assignment ID.");
     }
 
-    const assignment = await Assignment.findById(
-      req.params.id
-    );
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!assignment) {
       return fail(res, 404, "Assignment not found.");
     }
 
+    // !!!! start insertion
     const hasSubmissions = await AssignmentSubmission.exists({
+      instituteId,
       assignment_id: assignment._id,
       submissionCount: {
         $gt: 0,
       },
     });
+    // !!!! end insertion
 
     if (assignment.status !== "Draft" || hasSubmissions) {
       return fail(
@@ -1068,9 +1206,12 @@ export const adminDeleteAssignment = async (
 
     await assignment.deleteOne();
 
+    // !!!! start insertion
     await AssignmentSubmission.deleteMany({
+      instituteId,
       assignment_id: assignment._id,
     });
+    // !!!! end insertion
 
     await removeFiles(assignment.attachments);
 
@@ -1096,15 +1237,23 @@ export const adminAddAssignmentAttachments = async (
   const files = req.files || [];
 
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (!validId(req.params.id)) {
       await removeFiles(uploadedMetadata(files));
 
       return fail(res, 400, "Invalid assignment ID.");
     }
 
-    const assignment = await Assignment.findById(
-      req.params.id
-    );
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!assignment) {
       await removeFiles(uploadedMetadata(files));
@@ -1165,6 +1314,11 @@ export const adminRemoveAssignmentAttachment = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (
       !validId(req.params.id) ||
       !validId(req.params.fileId)
@@ -1176,9 +1330,12 @@ export const adminRemoveAssignmentAttachment = async (
       );
     }
 
-    const assignment = await Assignment.findById(
-      req.params.id
-    );
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!assignment) {
       return fail(res, 404, "Assignment not found.");
@@ -1228,13 +1385,21 @@ export const adminGetAssignmentSubmissions = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid assignment ID.");
     }
 
-    const assignment = await Assignment.findById(
-      req.params.id
-    );
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!assignment) {
       return fail(res, 404, "Assignment not found.");
@@ -1257,9 +1422,12 @@ export const adminGetAssignmentSubmissions = async (
       Math.max(1, Number(req.query.limit) || 20)
     );
 
+    // !!!! start insertion
     const filter = {
+      instituteId,
       assignment_id: assignment._id,
     };
+    // !!!! end insertion
 
     if (req.query.status) {
       const allowed = [
@@ -1278,30 +1446,18 @@ export const adminGetAssignmentSubmissions = async (
     }
 
     const [items, total] = await Promise.all([
-    //   AssignmentSubmission.find(filter)
-    //     .populate(
-    //       "student_id",
-    //       "firstName surname rollNo email mobile"
-    //     )
-    //     .populate("admission_id", "batch_id")
-    //     .populate("latestVersion_id")
-    //     .sort({ updatedAt: -1 })
-    //     .skip((page - 1) * limit)
-    //     .limit(limit)
-    //     .lean(),
-
-    AssignmentSubmission.find(filter)
+      AssignmentSubmission.find(filter)
         .populate(
-            "student_id",
-            "firstName surname rollNo email mobile"
+          "student_id",
+          "firstName surname rollNo email mobile"
         )
         .populate({
-            path: "admission_id",
-            select: "batch_id",
-            populate: {
+          path: "admission_id",
+          select: "batch_id",
+          populate: {
             path: "batch_id",
             select: "batch_name status",
-            },
+          },
         })
         .populate("latestVersion_id")
         .sort({ updatedAt: -1 })
@@ -1341,6 +1497,11 @@ export const adminGetSubmissionHistory = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     const { id, submissionId } = req.params;
 
     if (!validId(id) || !validId(submissionId)) {
@@ -1351,8 +1512,11 @@ export const adminGetSubmissionHistory = async (
       );
     }
 
-    const assignment = await Assignment.findById(id)
-      .select("_id title status");
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: id,
+      instituteId,
+    }).select("_id title status");
 
     if (!assignment) {
       return fail(res, 404, "Assignment not found.");
@@ -1360,6 +1524,7 @@ export const adminGetSubmissionHistory = async (
 
     const submission = await AssignmentSubmission.findOne({
       _id: submissionId,
+      instituteId,
       assignment_id: assignment._id,
     }).select("_id student_id assignment_id");
 
@@ -1372,10 +1537,12 @@ export const adminGetSubmissionHistory = async (
     }
 
     const versions = await AssignmentSubmissionVersion.find({
+      instituteId,
       submission_id: submission._id,
       assignment_id: assignment._id,
       student_id: submission.student_id,
     })
+    // !!!! end insertion
       .sort({ versionNumber: -1 })
       .lean();
 
@@ -1414,6 +1581,11 @@ export const adminSetStudentResubmission = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     const { id, submissionId } = req.params;
 
     if (!validId(id) || !validId(submissionId)) {
@@ -1432,7 +1604,12 @@ export const adminSetStudentResubmission = async (
       );
     }
 
-    const assignment = await Assignment.findById(id);
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: id,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!assignment) {
       return fail(res, 404, "Assignment not found.");
@@ -1449,10 +1626,13 @@ export const adminSetStudentResubmission = async (
       );
     }
 
+    // !!!! start insertion
     const submission = await AssignmentSubmission.findOne({
       _id: submissionId,
+      instituteId,
       assignment_id: id,
     });
+    // !!!! end insertion
 
     if (!submission) {
       return fail(
@@ -1492,7 +1672,12 @@ export const studentGetAssignments = async (
   next
 ) => {
   try {
-    const result = await getStudent(req);
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+
+    const result = await getStudent(req, instituteId);
+    // !!!! end insertion
 
     if (result.error) {
       return fail(
@@ -1502,10 +1687,13 @@ export const studentGetAssignments = async (
       );
     }
 
+    // !!!! start insertion
     const admissions = await StudentAdmission.find({
+      instituteId,
       student_id: result.student._id,
       status: "Active",
     })
+    // !!!! end insertion
       .select("course_id batch_id")
       .lean();
 
@@ -1522,14 +1710,17 @@ export const studentGetAssignments = async (
       ),
     ];
 
+    // !!!! start insertion
     const assignments = await populateAssignment(
       Assignment.find({
+        instituteId,
         course_id: {
           $in: courseIds,
         },
         status: "Published",
       }).sort({ dueAt: 1 })
     ).lean();
+    // !!!! end insertion
 
     const eligible = assignments.filter((assignment) =>
       admissions.some((admission) => {
@@ -1551,12 +1742,15 @@ export const studentGetAssignments = async (
       })
     );
 
+    // !!!! start insertion
     const trackers = await AssignmentSubmission.find({
+      instituteId,
       assignment_id: {
         $in: eligible.map((item) => item._id),
       },
       student_id: result.student._id,
     }).lean();
+    // !!!! end insertion
 
     const trackerMap = new Map(
       trackers.map((item) => [
@@ -1590,11 +1784,18 @@ export const studentGetAssignment = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid assignment ID.");
     }
 
-    const studentResult = await getStudent(req);
+    // !!!! start insertion
+    const studentResult = await getStudent(req, instituteId);
+    // !!!! end insertion
 
     if (studentResult.error) {
       return fail(
@@ -1604,20 +1805,28 @@ export const studentGetAssignment = async (
       );
     }
 
+    // !!!! start insertion
     const access = await getAssignmentForStudent(
       req.params.id,
-      studentResult.student._id
+      studentResult.student._id,
+      instituteId
     );
+    // !!!! end insertion
 
     if (access.error) {
       return fail(res, access.status, access.error);
     }
 
+    // !!!! start insertion
     const assignment = await populateAssignment(
-      Assignment.findById(access.assignment._id)
+      Assignment.findOne({
+        _id: access.assignment._id,
+        instituteId,
+      })
     ).lean();
 
     const submission = await AssignmentSubmission.findOne({
+      instituteId,
       assignment_id: assignment._id,
       student_id: studentResult.student._id,
     })
@@ -1625,14 +1834,16 @@ export const studentGetAssignment = async (
       .lean();
 
     const evaluation = submission?.latestVersion_id
-    ? await AssignmentEvaluation.findOne({
-        submission_id: submission._id,
-        submissionVersion_id: submission.latestVersion_id._id,
-        status: "Published",
+      ? await AssignmentEvaluation.findOne({
+          instituteId,
+          submission_id: submission._id,
+          submissionVersion_id: submission.latestVersion_id._id,
+          status: "Published",
         })
-        .select("marksObtained feedback status publishedAt")
-        .lean()
-    : null;
+          .select("marksObtained feedback status publishedAt")
+          .lean()
+      : null;
+    // !!!! end insertion
 
     return res.json({
       success: true,
@@ -1661,6 +1872,11 @@ export const studentSubmitAssignment = async (
   const files = req.files || [];
 
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (!validId(req.params.id)) {
       await removeFiles(uploadedMetadata(files));
 
@@ -1675,7 +1891,9 @@ export const studentSubmitAssignment = async (
       );
     }
 
-    const studentResult = await getStudent(req);
+    // !!!! start insertion
+    const studentResult = await getStudent(req, instituteId);
+    // !!!! end insertion
 
     if (studentResult.error) {
       await removeFiles(uploadedMetadata(files));
@@ -1687,10 +1905,13 @@ export const studentSubmitAssignment = async (
       );
     }
 
+    // !!!! start insertion
     const access = await getAssignmentForStudent(
       req.params.id,
-      studentResult.student._id
+      studentResult.student._id,
+      instituteId
     );
+    // !!!! end insertion
 
     if (access.error) {
       await removeFiles(uploadedMetadata(files));
@@ -1713,19 +1934,23 @@ export const studentSubmitAssignment = async (
       );
     }
 
+    // !!!! start insertion
     let tracker = await AssignmentSubmission.findOne({
+      instituteId,
       assignment_id: assignment._id,
       student_id: studentResult.student._id,
     });
 
     if (!tracker) {
       tracker = await AssignmentSubmission.create({
+        instituteId,
         assignment_id: assignment._id,
         student_id: studentResult.student._id,
         admission_id: access.admission._id,
         status: "Pending",
       });
     }
+    // !!!! end insertion
 
     if (tracker.submissionCount > 0) {
       if (
@@ -1744,7 +1969,9 @@ export const studentSubmitAssignment = async (
 
     const nextVersion = tracker.submissionCount + 1;
 
+    // !!!! start insertion
     const version = await AssignmentSubmissionVersion.create({
+      instituteId,
       assignment_id: assignment._id,
       submission_id: tracker._id,
       student_id: studentResult.student._id,
@@ -1756,6 +1983,7 @@ export const studentSubmitAssignment = async (
       submittedAt: now,
       isLate,
     });
+    // !!!! end insertion
 
     tracker.latestVersion_id = version._id;
     tracker.submissionCount = nextVersion;
@@ -1771,8 +1999,10 @@ export const studentSubmitAssignment = async (
     await tracker.save();
 
     // A new version invalidates the previous published evaluation.
+    // !!!! start insertion
     await AssignmentEvaluation.updateOne(
       {
+        instituteId,
         submission_id: tracker._id,
       },
       {
@@ -1784,6 +2014,7 @@ export const studentSubmitAssignment = async (
         },
       }
     );
+    // !!!! end insertion
 
     return res.status(201).json({
       success: true,
@@ -1814,11 +2045,18 @@ export const studentGetAssignmentHistory = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid assignment ID.");
     }
 
-    const studentResult = await getStudent(req);
+    // !!!! start insertion
+    const studentResult = await getStudent(req, instituteId);
+    // !!!! end insertion
 
     if (studentResult.error) {
       return fail(
@@ -1828,19 +2066,25 @@ export const studentGetAssignmentHistory = async (
       );
     }
 
+    // !!!! start insertion
     const access = await getAssignmentForStudent(
       req.params.id,
-      studentResult.student._id
+      studentResult.student._id,
+      instituteId
     );
+    // !!!! end insertion
 
     if (access.error) {
       return fail(res, access.status, access.error);
     }
 
+    // !!!! start insertion
     const tracker = await AssignmentSubmission.findOne({
+      instituteId,
       assignment_id: req.params.id,
       student_id: studentResult.student._id,
     }).lean();
+    // !!!! end insertion
 
     if (!tracker) {
       return res.json({
@@ -1849,9 +2093,12 @@ export const studentGetAssignmentHistory = async (
       });
     }
 
+    // !!!! start insertion
     const versions = await AssignmentSubmissionVersion.find({
+      instituteId,
       submission_id: tracker._id,
     })
+    // !!!! end insertion
       .sort({ versionNumber: -1 })
       .lean();
 
@@ -1888,6 +2135,11 @@ export const studentDownloadSubmissionFile = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     const { id, versionId, fileId } = req.params;
 
     if (
@@ -1898,7 +2150,9 @@ export const studentDownloadSubmissionFile = async (
       return fail(res, 400, "Invalid assignment, version or file ID.");
     }
 
-    const studentResult = await getStudent(req);
+    // !!!! start insertion
+    const studentResult = await getStudent(req, instituteId);
+    // !!!! end insertion
 
     if (studentResult.error) {
       return fail(
@@ -1909,21 +2163,27 @@ export const studentDownloadSubmissionFile = async (
     }
 
     // Verify that this student is still eligible for this assignment.
+    // !!!! start insertion
     const access = await getAssignmentForStudent(
       id,
-      studentResult.student._id
+      studentResult.student._id,
+      instituteId
     );
+    // !!!! end insertion
 
     if (access.error) {
       return fail(res, access.status, access.error);
     }
 
     // Verify assignment + student ownership + version ID together.
+    // !!!! start insertion
     const version = await AssignmentSubmissionVersion.findOne({
       _id: versionId,
+      instituteId,
       assignment_id: id,
       student_id: studentResult.student._id,
     });
+    // !!!! end insertion
 
     if (!version) {
       return fail(res, 404, "Submission version not found.");
@@ -1954,6 +2214,11 @@ export const adminDownloadAssignmentFile = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (
       !validId(req.params.id) ||
       !validId(req.params.fileId)
@@ -1965,9 +2230,12 @@ export const adminDownloadAssignmentFile = async (
       );
     }
 
-    const assignment = await Assignment.findById(
-      req.params.id
-    );
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!assignment) {
       return fail(res, 404, "Assignment not found.");
@@ -1999,6 +2267,11 @@ export const studentDownloadAssignmentFile = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     if (
       !validId(req.params.id) ||
       !validId(req.params.fileId)
@@ -2010,7 +2283,9 @@ export const studentDownloadAssignmentFile = async (
       );
     }
 
-    const studentResult = await getStudent(req);
+    // !!!! start insertion
+    const studentResult = await getStudent(req, instituteId);
+    // !!!! end insertion
 
     if (studentResult.error) {
       return fail(
@@ -2020,10 +2295,13 @@ export const studentDownloadAssignmentFile = async (
       );
     }
 
+    // !!!! start insertion
     const access = await getAssignmentForStudent(
       req.params.id,
-      studentResult.student._id
+      studentResult.student._id,
+      instituteId
     );
+    // !!!! end insertion
 
     if (access.error) {
       return fail(res, access.status, access.error);
@@ -2056,6 +2334,11 @@ export const adminDownloadSubmissionFile = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     const { submissionId, fileId } = req.params;
 
     if (!validId(submissionId) || !validId(fileId)) {
@@ -2067,30 +2350,39 @@ export const adminDownloadSubmissionFile = async (
     }
 
     // Verify the submission tracker exists.
-    const submission = await AssignmentSubmission.findById(
-      submissionId
-    ).select("_id assignment_id student_id");
+    // !!!! start insertion
+    const submission = await AssignmentSubmission.findOne({
+      _id: submissionId,
+      instituteId,
+    }).select("_id assignment_id student_id");
+    // !!!! end insertion
 
     if (!submission) {
       return fail(res, 404, "Submission not found.");
     }
 
     // Verify that the assignment exists.
-    const assignment = await Assignment.findById(
-      submission.assignment_id
-    ).select("_id status");
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: submission.assignment_id,
+      instituteId,
+    }).select("_id status");
+    // !!!! end insertion
 
     if (!assignment) {
       return fail(res, 404, "Assignment not found.");
     }
 
     // Find a version belonging to this exact submission and assignment.
+    // !!!! start insertion
     const version = await AssignmentSubmissionVersion.findOne({
+      instituteId,
       submission_id: submission._id,
       assignment_id: assignment._id,
       student_id: submission.student_id,
       "files._id": fileId,
     });
+    // !!!! end insertion
 
     if (!version) {
       return fail(
@@ -2125,15 +2417,23 @@ export const adminGetSubmissionEvaluation = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     const { submissionId } = req.params;
 
     if (!validId(submissionId)) {
       return fail(res, 400, "Invalid submission ID.");
     }
 
-    const submission = await AssignmentSubmission.findById(
-      submissionId
-    )
+    // !!!! start insertion
+    const submission = await AssignmentSubmission.findOne({
+      _id: submissionId,
+      instituteId,
+    })
+    // !!!! end insertion
       .populate(
         "student_id",
         "firstName surname rollNo email mobile"
@@ -2145,9 +2445,12 @@ export const adminGetSubmissionEvaluation = async (
       return fail(res, 404, "Submitted assignment not found.");
     }
 
-    const assignment = await Assignment.findById(
-      submission.assignment_id
-    )
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: submission.assignment_id,
+      instituteId,
+    })
+    // !!!! end insertion
       .populate("course_id", "courseTitle")
       .populate("subject_id", "subjectName subjectCode")
       .populate("batch_ids", "batch_name")
@@ -2157,9 +2460,12 @@ export const adminGetSubmissionEvaluation = async (
       return fail(res, 404, "Assignment not found.");
     }
 
+    // !!!! start insertion
     const evaluation = await AssignmentEvaluation.findOne({
+      instituteId,
       submission_id: submission._id,
     })
+    // !!!! end insertion
       .populate("evaluatedBy", "name email")
       .populate("publishedBy", "name email")
       .lean();
@@ -2253,6 +2559,11 @@ export const adminSaveEvaluation = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     const { submissionId } = req.params;
 
     if (!validId(submissionId)) {
@@ -2286,17 +2597,23 @@ export const adminSaveEvaluation = async (
       );
     }
 
-    const submission = await AssignmentSubmission.findById(
-      submissionId
-    );
+    // !!!! start insertion
+    const submission = await AssignmentSubmission.findOne({
+      _id: submissionId,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!submission || !submission.latestVersion_id) {
       return fail(res, 404, "Submitted assignment not found.");
     }
 
-    const assignment = await Assignment.findById(
-      submission.assignment_id
-    );
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: submission.assignment_id,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!assignment) {
       return fail(res, 404, "Assignment not found.");
@@ -2310,11 +2627,14 @@ export const adminSaveEvaluation = async (
       );
     }
 
+    // !!!! start insertion
     const latestVersion = await AssignmentSubmissionVersion.findOne({
       _id: submission.latestVersion_id,
+      instituteId,
       submission_id: submission._id,
       assignment_id: assignment._id,
     });
+    // !!!! end insertion
 
     if (!latestVersion) {
       return fail(
@@ -2326,9 +2646,14 @@ export const adminSaveEvaluation = async (
 
     const evaluation =
       await AssignmentEvaluation.findOneAndUpdate(
-        { submission_id: submission._id },
+        // !!!! start insertion
+        {
+          instituteId,
+          submission_id: submission._id,
+        },
         {
           $set: {
+            instituteId,
             assignment_id: assignment._id,
             submissionVersion_id: latestVersion._id,
             student_id: submission.student_id,
@@ -2340,6 +2665,7 @@ export const adminSaveEvaluation = async (
             publishedBy: null,
           },
         },
+        // !!!! end insertion
         {
           new: true,
           upsert: true,
@@ -2373,23 +2699,34 @@ export const adminPublishEvaluation = async (
   next
 ) => {
   try {
+    // !!!! start insertion
+    const instituteId = getInstituteId(req, res);
+    if (!instituteId) return;
+    // !!!! end insertion
+
     const { submissionId } = req.params;
 
     if (!validId(submissionId)) {
       return fail(res, 400, "Invalid submission ID.");
     }
 
-    const submission = await AssignmentSubmission.findById(
-      submissionId
-    );
+    // !!!! start insertion
+    const submission = await AssignmentSubmission.findOne({
+      _id: submissionId,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!submission || !submission.latestVersion_id) {
       return fail(res, 404, "Submission not found.");
     }
 
+    // !!!! start insertion
     const evaluation = await AssignmentEvaluation.findOne({
+      instituteId,
       submission_id: submission._id,
     });
+    // !!!! end insertion
 
     if (!evaluation) {
       return fail(
@@ -2418,9 +2755,12 @@ export const adminPublishEvaluation = async (
       );
     }
 
-    const assignment = await Assignment.findById(
-      submission.assignment_id
-    );
+    // !!!! start insertion
+    const assignment = await Assignment.findOne({
+      _id: submission.assignment_id,
+      instituteId,
+    });
+    // !!!! end insertion
 
     if (!assignment) {
       return fail(res, 404, "Assignment not found.");
