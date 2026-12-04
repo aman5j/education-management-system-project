@@ -1084,6 +1084,7 @@ color: #C53030;
   background: #fdececd9;
   border: 1px solid #F5CACA;
 }
+
 .tablebtn.cancle:hover {
     background: #fef2f2;
 }
@@ -1096,7 +1097,26 @@ color: #16834A;
 .tablebtn.accept:hover {
     background: #daf5e5;
 }
-
+.tablebtn.pending{
+    background: #ebe9fe;
+    color: #4a3aba;
+    border: 1px solid rgb(193, 188, 245);
+}
+.tablebtn.pending:hover {
+    background: #ebe9fe;
+}
+.gap-blank-5{
+  display: block;
+  margin-bottom: 5px;
+}
+.gap-blank-10{
+  display: block;
+  margin-bottom: 10px;
+}
+.gap-blank-15{
+  display: block;
+  margin-bottom: 15px;
+}
 .swal2-title {
     font-size: 20px;
     text-transform: capitalize;

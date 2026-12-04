@@ -89,13 +89,15 @@ export default function CertificateShareAction({
 
   if (shared || certificate?.status === "Shared") {
     return (
-      <span
-        className="cert-share-complete"
-        title="This certificate is shared with the student"
+      <div className="cert-share-action">
+      <button
+        className="tablebtn pending shared-label tooltip"
+        data-tooltip="Certificate Shared with Student"
       >
         <FiCheckCircle />
         Shared
-      </span>
+      </button>
+      </div>
     );
   }
 
@@ -110,10 +112,12 @@ export default function CertificateShareAction({
     <div className="cert-share-action">
       <button
         type="button"
-        className="cert-share-button"
+        className="tablebtn pending tooltip"
         onClick={handleShare}
         disabled={sharing}
-        title="Share certificate with student"
+        data-tooltip="Click to share certificate with student"
+       
+
       >
         <FiShare2 />
         {sharing ? "Sharing..." : "Share"}
