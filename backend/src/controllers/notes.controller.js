@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 import fs from "fs/promises";
 import path from "path";
@@ -12,6 +13,10 @@ import {
   NOTES_UPLOAD_DIRECTORY,
 } from "../middleware/notesUpload.middleware.js";
 
+// ----------------------------------------------------
+// COMMON HELPERS
+// ----------------------------------------------------
+
 const fail = (res, status, message) =>
   res.status(status).json({
     success: false,
@@ -19,6 +24,27 @@ const fail = (res, status, message) =>
   });
 
 const isValidId = (id) => mongoose.isValidObjectId(id);
+
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+
+  return isValidId(instituteId) ? instituteId : null;
+};
+
+const requireInstitute = (req, res) => {
+  const instituteId = getInstituteId(req);
+
+  if (!instituteId) {
+    fail(
+      res,
+      400,
+      "Institute context is missing or invalid. Please access this API through your institute domain."
+    );
+    return null;
+  }
+
+  return instituteId;
+};
 
 const removeStoredFiles = async (files = []) => {
   await Promise.all(
@@ -73,12 +99,29 @@ const serializeNote = (note) => ({
   publishedAt: note.publishedAt || null,
 });
 
-const populateNote = (query) =>
+// Always restrict populated references to the current institute.
+const populateNote = (query, instituteId) =>
   query
-    .populate("course_id", "courseTitle")
-    .populate("subject_id", "subjectName subjectCode");
+    .populate({
+      path: "course_id",
+      select: "courseTitle",
+      match: { instituteId },
+    })
+    .populate({
+      path: "subject_id",
+      select: "subjectName subjectCode",
+      match: { instituteId },
+    });
 
-const validateCourseSubject = async (courseId, subjectId) => {
+// ----------------------------------------------------
+// COURSE / SUBJECT VALIDATION
+// ----------------------------------------------------
+
+const validateCourseSubject = async (
+  courseId,
+  subjectId,
+  instituteId
+) => {
   if (!isValidId(courseId)) {
     return {
       valid: false,
@@ -86,9 +129,10 @@ const validateCourseSubject = async (courseId, subjectId) => {
     };
   }
 
-  const course = await Course.findById(courseId).select(
-    "_id courseTitle subjects"
-  );
+  const course = await Course.findOne({
+    _id: courseId,
+    instituteId,
+  }).select("_id courseTitle subjects");
 
   if (!course) {
     return {
@@ -97,8 +141,7 @@ const validateCourseSubject = async (courseId, subjectId) => {
     };
   }
 
-  // Subject is optional. No subject-course validation is needed
-  // when the note is intended for the entire course.
+  // Subject is optional. A note can belong to the entire course.
   if (!subjectId) {
     return {
       valid: true,
@@ -114,9 +157,10 @@ const validateCourseSubject = async (courseId, subjectId) => {
     };
   }
 
-  const subject = await Subject.findById(subjectId).select(
-    "_id subjectName subjectCode status"
-  );
+  const subject = await Subject.findOne({
+    _id: subjectId,
+    instituteId,
+  }).select("_id subjectName subjectCode status");
 
   if (!subject) {
     return {
@@ -150,7 +194,11 @@ const validateCourseSubject = async (courseId, subjectId) => {
   };
 };
 
-const getStudentRecord = async (req) => {
+// ----------------------------------------------------
+// STUDENT / ADMISSION HELPERS
+// ----------------------------------------------------
+
+const getStudentRecord = async (req, instituteId) => {
   const studentId = req.user?.studentRecord;
 
   if (!studentId || !isValidId(studentId)) {
@@ -165,8 +213,9 @@ const getStudentRecord = async (req) => {
 
   const student = await Student.findOne({
     _id: studentId,
+    instituteId,
     status: "active",
-  }).select("_id status");
+  }).select("_id status instituteId");
 
   if (!student) {
     return {
@@ -180,9 +229,10 @@ const getStudentRecord = async (req) => {
   return { student };
 };
 
-const getActiveCourseIds = async (studentId) => {
+const getActiveCourseIds = async (studentId, instituteId) => {
   const admissions = await StudentAdmission.find({
     student_id: studentId,
+    instituteId,
     status: "Active",
   })
     .select("course_id")
@@ -199,13 +249,14 @@ const getActiveCourseIds = async (studentId) => {
   ];
 };
 
+// ----------------------------------------------------
+// ATTACHMENT HELPERS
+// ----------------------------------------------------
+
 const findAttachment = (note, fileId) => {
   if (!isValidId(fileId)) return null;
 
-  return (
-    note.attachments.id(fileId) ||
-    null
-  );
+  return note.attachments.id(fileId) || null;
 };
 
 const sendAttachment = async (req, res, note, fileId, download) => {
@@ -220,7 +271,7 @@ const sendAttachment = async (req, res, note, fileId, download) => {
 
   if (
     !storedName ||
-    path.dirname(filePath) !== NOTES_UPLOAD_DIRECTORY
+    path.dirname(filePath) !== path.resolve(NOTES_UPLOAD_DIRECTORY)
   ) {
     return fail(res, 404, "Attachment file is unavailable.");
   }
@@ -245,10 +296,7 @@ const sendAttachment = async (req, res, note, fileId, download) => {
       `attachment; filename="${safeName}"`
     );
   } else {
-    res.setHeader(
-      "Content-Disposition",
-      "inline"
-    );
+    res.setHeader("Content-Disposition", "inline");
   }
 
   return res.sendFile(filePath);
@@ -261,6 +309,9 @@ const sendAttachment = async (req, res, note, fileId, download) => {
 
 export const getNotes = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const {
       search = "",
       courseId,
@@ -273,7 +324,7 @@ export const getNotes = async (req, res, next) => {
     const currentPage = Math.max(1, Number(page) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(limit) || 10));
 
-    const filter = {};
+    const filter = { instituteId };
 
     if (courseId) {
       if (!isValidId(courseId)) {
@@ -326,31 +377,35 @@ export const getNotes = async (req, res, next) => {
         Note.find(filter)
           .sort({ createdAt: -1, _id: -1 })
           .skip(skip)
-          .limit(pageSize)
+          .limit(pageSize),
+        instituteId
       ).lean(),
 
       Note.countDocuments(filter),
 
-      // Global statistics: independent of search and filters.
-      Note.countDocuments({}),
+      Note.countDocuments({ instituteId }),
 
-      Note.countDocuments({ status: "Published" }),
+      Note.countDocuments({
+        instituteId,
+        status: "Published",
+      }),
 
-      Note.countDocuments({ status: "Draft" }),
+      Note.countDocuments({
+        instituteId,
+        status: "Draft",
+      }),
     ]);
 
     return res.status(200).json({
       success: true,
       data: {
         notes: notes.map(serializeNote),
-
         pagination: {
           total,
           page: currentPage,
           limit: pageSize,
           totalPages: Math.ceil(total / pageSize),
         },
-
         stats: {
           total: totalNotes,
           published: publishedNotes,
@@ -370,6 +425,9 @@ export const getNotes = async (req, res, next) => {
 
 export const getNoteById = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id } = req.params;
 
     if (!isValidId(id)) {
@@ -377,7 +435,11 @@ export const getNoteById = async (req, res, next) => {
     }
 
     const note = await populateNote(
-      Note.findById(id)
+      Note.findOne({
+        _id: id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
     if (!note) {
@@ -404,6 +466,13 @@ export const createNote = async (req, res, next) => {
   const uploadedFiles = req.files || [];
 
   try {
+    const instituteId = requireInstitute(req, res);
+
+    if (!instituteId) {
+      await removeStoredFiles(getUploadedAttachments(uploadedFiles));
+      return;
+    }
+
     const {
       title,
       description = "",
@@ -412,10 +481,7 @@ export const createNote = async (req, res, next) => {
     } = req.body;
 
     if (!String(title || "").trim()) {
-      await removeStoredFiles(
-        getUploadedAttachments(uploadedFiles)
-      );
-
+      await removeStoredFiles(getUploadedAttachments(uploadedFiles));
       return fail(res, 400, "Note title is required.");
     }
 
@@ -429,18 +495,17 @@ export const createNote = async (req, res, next) => {
 
     const validation = await validateCourseSubject(
       course_id,
-      subject_id
+      subject_id,
+      instituteId
     );
 
     if (!validation.valid) {
-      await removeStoredFiles(
-        getUploadedAttachments(uploadedFiles)
-      );
-
+      await removeStoredFiles(getUploadedAttachments(uploadedFiles));
       return fail(res, 400, validation.message);
     }
 
     const note = await Note.create({
+      instituteId,
       title: String(title).trim(),
       description: String(description || "").trim(),
       course_id: validation.course._id,
@@ -451,7 +516,11 @@ export const createNote = async (req, res, next) => {
     });
 
     const populated = await populateNote(
-      Note.findById(note._id)
+      Note.findOne({
+        _id: note._id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
     return res.status(201).json({
@@ -462,10 +531,7 @@ export const createNote = async (req, res, next) => {
       },
     });
   } catch (error) {
-    await removeStoredFiles(
-      getUploadedAttachments(uploadedFiles)
-    );
-
+    await removeStoredFiles(getUploadedAttachments(uploadedFiles));
     next(error);
   }
 };
@@ -477,13 +543,19 @@ export const createNote = async (req, res, next) => {
 
 export const updateNote = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id } = req.params;
 
     if (!isValidId(id)) {
       return fail(res, 400, "Invalid note ID.");
     }
 
-    const note = await Note.findById(id);
+    const note = await Note.findOne({
+      _id: id,
+      instituteId,
+    });
 
     if (!note) {
       return fail(res, 404, "Note not found.");
@@ -521,7 +593,8 @@ export const updateNote = async (req, res, next) => {
 
       const validation = await validateCourseSubject(
         nextCourseId,
-        nextSubjectId
+        nextSubjectId,
+        instituteId
       );
 
       if (!validation.valid) {
@@ -535,7 +608,11 @@ export const updateNote = async (req, res, next) => {
     await note.save();
 
     const populated = await populateNote(
-      Note.findById(note._id)
+      Note.findOne({
+        _id: note._id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
     return res.status(200).json({
@@ -559,13 +636,17 @@ export const addNoteAttachments = async (req, res, next) => {
   const uploadedFiles = req.files || [];
 
   try {
+    const instituteId = requireInstitute(req, res);
+
+    if (!instituteId) {
+      await removeStoredFiles(getUploadedAttachments(uploadedFiles));
+      return;
+    }
+
     const { id } = req.params;
 
     if (!isValidId(id)) {
-      await removeStoredFiles(
-        getUploadedAttachments(uploadedFiles)
-      );
-
+      await removeStoredFiles(getUploadedAttachments(uploadedFiles));
       return fail(res, 400, "Invalid note ID.");
     }
 
@@ -573,20 +654,18 @@ export const addNoteAttachments = async (req, res, next) => {
       return fail(res, 400, "Select at least one attachment.");
     }
 
-    const note = await Note.findById(id);
+    const note = await Note.findOne({
+      _id: id,
+      instituteId,
+    });
 
     if (!note) {
-      await removeStoredFiles(
-        getUploadedAttachments(uploadedFiles)
-      );
-
+      await removeStoredFiles(getUploadedAttachments(uploadedFiles));
       return fail(res, 404, "Note not found.");
     }
 
     if (note.attachments.length + uploadedFiles.length > 20) {
-      await removeStoredFiles(
-        getUploadedAttachments(uploadedFiles)
-      );
+      await removeStoredFiles(getUploadedAttachments(uploadedFiles));
 
       return fail(
         res,
@@ -602,7 +681,11 @@ export const addNoteAttachments = async (req, res, next) => {
     await note.save();
 
     const populated = await populateNote(
-      Note.findById(note._id)
+      Note.findOne({
+        _id: note._id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
     return res.status(200).json({
@@ -613,10 +696,7 @@ export const addNoteAttachments = async (req, res, next) => {
       },
     });
   } catch (error) {
-    await removeStoredFiles(
-      getUploadedAttachments(uploadedFiles)
-    );
-
+    await removeStoredFiles(getUploadedAttachments(uploadedFiles));
     next(error);
   }
 };
@@ -628,13 +708,19 @@ export const addNoteAttachments = async (req, res, next) => {
 
 export const removeNoteAttachment = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id, fileId } = req.params;
 
     if (!isValidId(id) || !isValidId(fileId)) {
       return fail(res, 400, "Invalid note or attachment ID.");
     }
 
-    const note = await Note.findById(id);
+    const note = await Note.findOne({
+      _id: id,
+      instituteId,
+    });
 
     if (!note) {
       return fail(res, 404, "Note not found.");
@@ -678,6 +764,9 @@ export const removeNoteAttachment = async (req, res, next) => {
 
 export const updateNoteStatus = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id } = req.params;
     const { status } = req.body;
 
@@ -686,14 +775,13 @@ export const updateNoteStatus = async (req, res, next) => {
     }
 
     if (!["Draft", "Published"].includes(status)) {
-      return fail(
-        res,
-        400,
-        "Status must be Draft or Published."
-      );
+      return fail(res, 400, "Status must be Draft or Published.");
     }
 
-    const note = await Note.findById(id);
+    const note = await Note.findOne({
+      _id: id,
+      instituteId,
+    });
 
     if (!note) {
       return fail(res, 404, "Note not found.");
@@ -737,13 +825,19 @@ export const updateNoteStatus = async (req, res, next) => {
 
 export const deleteNote = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id } = req.params;
 
     if (!isValidId(id)) {
       return fail(res, 400, "Invalid note ID.");
     }
 
-    const note = await Note.findById(id);
+    const note = await Note.findOne({
+      _id: id,
+      instituteId,
+    });
 
     if (!note) {
       return fail(res, 404, "Note not found.");
@@ -772,7 +866,10 @@ export const deleteNote = async (req, res, next) => {
 
 export const getStudentNotes = async (req, res, next) => {
   try {
-    const studentResult = await getStudentRecord(req);
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
+    const studentResult = await getStudentRecord(req, instituteId);
 
     if (studentResult.error) {
       return fail(
@@ -783,7 +880,10 @@ export const getStudentNotes = async (req, res, next) => {
     }
 
     const studentId = studentResult.student._id;
-    const courseIds = await getActiveCourseIds(studentId);
+    const courseIds = await getActiveCourseIds(
+      studentId,
+      instituteId
+    );
 
     if (!courseIds.length) {
       return res.status(200).json({
@@ -795,6 +895,7 @@ export const getStudentNotes = async (req, res, next) => {
     }
 
     const filter = {
+      instituteId,
       course_id: { $in: courseIds },
       status: "Published",
     };
@@ -816,20 +917,23 @@ export const getStudentNotes = async (req, res, next) => {
     }
 
     if (req.query.subjectId) {
-        if (!isValidId(req.query.subjectId)) {
-            return fail(res, 400, "Invalid subjectId.");
-        }
+      if (!isValidId(req.query.subjectId)) {
+        return fail(res, 400, "Invalid subjectId.");
+      }
 
-        // Show notes for the selected subject AND general course notes
-        // that do not have a subject assigned.
-        filter.$or = [
-            { subject_id: req.query.subjectId },
-            { subject_id: null },
-        ];
+      // Show notes for the selected subject and general course notes.
+      filter.$or = [
+        { subject_id: req.query.subjectId },
+        { subject_id: null },
+      ];
     }
 
     const notes = await populateNote(
-      Note.find(filter).sort({ publishedAt: -1, createdAt: -1 })
+      Note.find(filter).sort({
+        publishedAt: -1,
+        createdAt: -1,
+      }),
+      instituteId
     ).lean();
 
     return res.status(200).json({
@@ -850,13 +954,16 @@ export const getStudentNotes = async (req, res, next) => {
 
 export const getStudentNote = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id } = req.params;
 
     if (!isValidId(id)) {
       return fail(res, 400, "Invalid note ID.");
     }
 
-    const studentResult = await getStudentRecord(req);
+    const studentResult = await getStudentRecord(req, instituteId);
 
     if (studentResult.error) {
       return fail(
@@ -869,8 +976,10 @@ export const getStudentNote = async (req, res, next) => {
     const note = await populateNote(
       Note.findOne({
         _id: id,
+        instituteId,
         status: "Published",
-      })
+      }),
+      instituteId
     ).lean();
 
     if (!note) {
@@ -880,6 +989,7 @@ export const getStudentNote = async (req, res, next) => {
     const hasAdmission = await StudentAdmission.exists({
       student_id: studentResult.student._id,
       course_id: note.course_id?._id,
+      instituteId,
       status: "Active",
     });
 
@@ -908,13 +1018,19 @@ export const getStudentNote = async (req, res, next) => {
 
 export const adminViewNoteAttachment = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id, fileId } = req.params;
 
     if (!isValidId(id)) {
       return fail(res, 400, "Invalid note ID.");
     }
 
-    const note = await Note.findById(id);
+    const note = await Note.findOne({
+      _id: id,
+      instituteId,
+    });
 
     if (!note) {
       return fail(res, 404, "Note not found.");
@@ -928,13 +1044,19 @@ export const adminViewNoteAttachment = async (req, res, next) => {
 
 export const adminDownloadNoteAttachment = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id, fileId } = req.params;
 
     if (!isValidId(id)) {
       return fail(res, 400, "Invalid note ID.");
     }
 
-    const note = await Note.findById(id);
+    const note = await Note.findOne({
+      _id: id,
+      instituteId,
+    });
 
     if (!note) {
       return fail(res, 404, "Note not found.");
@@ -952,13 +1074,16 @@ export const adminDownloadNoteAttachment = async (req, res, next) => {
 
 const studentAttachmentAccess = async (req, res, next, download) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id, fileId } = req.params;
 
     if (!isValidId(id) || !isValidId(fileId)) {
       return fail(res, 400, "Invalid note or attachment ID.");
     }
 
-    const studentResult = await getStudentRecord(req);
+    const studentResult = await getStudentRecord(req, instituteId);
 
     if (studentResult.error) {
       return fail(
@@ -970,6 +1095,7 @@ const studentAttachmentAccess = async (req, res, next, download) => {
 
     const note = await Note.findOne({
       _id: id,
+      instituteId,
       status: "Published",
     });
 
@@ -980,6 +1106,7 @@ const studentAttachmentAccess = async (req, res, next, download) => {
     const hasAdmission = await StudentAdmission.exists({
       student_id: studentResult.student._id,
       course_id: note.course_id,
+      instituteId,
       status: "Active",
     });
 

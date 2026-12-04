@@ -74,6 +74,13 @@ const noteSchema = new mongoose.Schema(
       index: true,
     },
 
+    instituteId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Institute",
+      required: false,
+      index: true,
+    },
+
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -104,11 +111,20 @@ noteSchema.index({
 // Institute ownership metadata
 // Added by EMS Institute Ownership Phase
 // ==========================================
-noteSchema.add({
-  instituteId: {
-    type: mongoose.Schema.Types.ObjectId,
-    default: null,
-  },
+// noteSchema.add({
+//   instituteId: {
+//     type: mongoose.Schema.Types.ObjectId,
+//     default: null,
+//   },
+// });
+
+noteSchema.index({ instituteId: 1, createdAt: -1 });
+
+noteSchema.index({
+  instituteId: 1,
+  course_id: 1,
+  subject_id: 1,
+  status: 1,
 });
 
 const Note = mongoose.model("Note", noteSchema);
