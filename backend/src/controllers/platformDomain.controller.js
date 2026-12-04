@@ -27,11 +27,23 @@ const safeHashMatch = (storedHash, incomingToken) => {
   );
 };
 
-const findInstitute = async (id) => {
+const findInstitute = async (
+  id,
+  { includeVerificationToken = false } = {}
+) => {
   if (!mongoose.Types.ObjectId.isValid(id)) return null;
 
   const Institute = getInstituteModelInstance();
-  return Institute.findById(id);
+
+  let query = Institute.findById(id);
+
+  // The verification hash is select:false in the schema.
+  // Load it only for the DNS verification operation.
+  if (includeVerificationToken) {
+    query = query.select("+domainVerificationTokenHash");
+  }
+
+  return query;
 };
 
 // GET /api/platform/institutes/:id/domain
@@ -109,7 +121,8 @@ export const requestPlatformDomainVerification = async (
 
     return res.status(200).json({
       success: true,
-      message: "Add the following DNS TXT record to verify domain ownership.",
+      message:
+        "Add the following DNS TXT record to verify domain ownership.",
       data: {
         instituteId: institute._id,
         domain: institute.domain,
@@ -129,7 +142,10 @@ export const requestPlatformDomainVerification = async (
 // POST /api/platform/institutes/:id/domain/verify
 export const verifyPlatformDomain = async (req, res, next) => {
   try {
-    const institute = await findInstitute(req.params.id);
+    // Important: explicitly load the select:false verification hash.
+    const institute = await findInstitute(req.params.id, {
+      includeVerificationToken: true,
+    });
 
     if (!institute) {
       return res.status(404).json({
