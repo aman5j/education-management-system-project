@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 import ExamAccessRequest from "../models/ExamAccessRequest.js";
 
@@ -9,15 +10,69 @@ const fail = (res, status, message) =>
 
 const validId = (value) => mongoose.isValidObjectId(value);
 
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+
+  return validId(instituteId) ? instituteId : null;
+};
+
+const requireInstitute = (req, res) => {
+  const instituteId = getInstituteId(req);
+
+  if (!instituteId) {
+    fail(res, 403, "Institute context is missing or invalid.");
+    return null;
+  }
+
+  return instituteId;
+};
+
+const populateExamAccessRequest = (query, instituteId) =>
+  query
+    .populate({
+      path: "student_id",
+      select: "firstName surname rollNo email mobile",
+      match: { instituteId },
+    })
+    .populate({
+      path: "course_id",
+      select: "courseTitle",
+      match: { instituteId },
+    })
+    .populate({
+      path: "exam_id",
+      select: "totalQuestions totalMarks",
+      match: { instituteId },
+    })
+    .populate({
+      path: "ticket_id",
+      select: "hallTicketNo examDate startTime endTime",
+      match: { instituteId },
+    })
+    .populate("reviewedBy", "name email");
+
+/**
+ * GET /api/exam-access-requests
+ */
 export const getExamAccessRequests = async (req, res, next) => {
   try {
-    const page = Math.max(Number(req.query.page) || 1, 1);
-    const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 100);
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
 
-    const filter = {};
+    const page = Math.max(Number(req.query.page) || 1, 1);
+    const limit = Math.min(
+      Math.max(Number(req.query.limit) || 10, 1),
+      100
+    );
+
+    const filter = { instituteId };
 
     if (req.query.status) {
-      if (!["Pending", "Approved", "Rejected"].includes(req.query.status)) {
+      if (
+        !["Pending", "Approved", "Rejected"].includes(
+          req.query.status
+        )
+      ) {
         return fail(res, 400, "Invalid request status.");
       }
 
@@ -41,20 +96,20 @@ export const getExamAccessRequests = async (req, res, next) => {
     }
 
     const [requests, total, pendingCount] = await Promise.all([
-      ExamAccessRequest.find(filter)
-        .populate("student_id", "firstName surname rollNo email mobile")
-        .populate("course_id", "courseTitle")
-        .populate("exam_id", "totalQuestions totalMarks")
-        .populate("ticket_id", "hallTicketNo examDate startTime endTime")
-        .populate("reviewedBy", "name email")
-        .sort({ requestedAt: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean(),
+      populateExamAccessRequest(
+        ExamAccessRequest.find(filter)
+          .sort({ requestedAt: -1 })
+          .skip((page - 1) * limit)
+          .limit(limit),
+        instituteId
+      ).lean(),
 
       ExamAccessRequest.countDocuments(filter),
 
-      ExamAccessRequest.countDocuments({ status: "Pending" }),
+      ExamAccessRequest.countDocuments({
+        instituteId,
+        status: "Pending",
+      }),
     ]);
 
     return res.status(200).json({
@@ -77,8 +132,14 @@ export const getExamAccessRequests = async (req, res, next) => {
   }
 };
 
+/**
+ * PATCH /api/exam-access-requests/:requestId/review
+ */
 export const reviewExamAccessRequest = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { requestId } = req.params;
     const { status, rejectionReason = "" } = req.body || {};
 
@@ -101,7 +162,10 @@ export const reviewExamAccessRequest = async (req, res, next) => {
       );
     }
 
-    const request = await ExamAccessRequest.findById(requestId);
+    const request = await ExamAccessRequest.findOne({
+      _id: requestId,
+      instituteId,
+    });
 
     if (!request) {
       return fail(res, 404, "Exam access request not found.");
@@ -119,17 +183,19 @@ export const reviewExamAccessRequest = async (req, res, next) => {
     request.reviewedBy = req.user._id;
     request.reviewedAt = new Date();
     request.rejectionReason =
-      status === "Rejected" ? String(rejectionReason).trim() : "";
+      status === "Rejected"
+        ? String(rejectionReason).trim()
+        : "";
 
     await request.save();
 
-    const populated = await ExamAccessRequest.findById(request._id)
-      .populate("student_id", "firstName surname rollNo email")
-      .populate("course_id", "courseTitle")
-      .populate("exam_id", "totalQuestions totalMarks")
-      .populate("ticket_id", "hallTicketNo examDate startTime endTime")
-      .populate("reviewedBy", "name email")
-      .lean();
+    const populated = await populateExamAccessRequest(
+      ExamAccessRequest.findOne({
+        _id: request._id,
+        instituteId,
+      }),
+      instituteId
+    ).lean();
 
     return res.status(200).json({
       success: true,
