@@ -8,9 +8,10 @@ const getPagination = (query) => {
   const requestedPage = Number.parseInt(query.page, 10);
   const requestedLimit = Number.parseInt(query.limit, 10);
 
-  const page = Number.isInteger(requestedPage) && requestedPage > 0
-    ? requestedPage
-    : 1;
+  const page =
+    Number.isInteger(requestedPage) && requestedPage > 0
+      ? requestedPage
+      : 1;
 
   const limit = [10, 25, 50].includes(requestedLimit)
     ? requestedLimit
@@ -34,27 +35,65 @@ const emptySummary = () => ({
   droppedAdmissions: 0,
 });
 
+const escapeRegex = (value) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+
+  return mongoose.isValidObjectId(instituteId)
+    ? instituteId
+    : null;
+};
+
+const requireInstitute = (req, res) => {
+  const instituteId = getInstituteId(req);
+
+  if (!instituteId) {
+    res.status(403).json({
+      success: false,
+      message: "Institute context is missing or invalid.",
+    });
+
+    return null;
+  }
+
+  return instituteId;
+};
+
 export const getBatchReportFilters = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const [batches, courses] = await Promise.all([
-      Batch.find({})
+      Batch.find({ instituteId })
         .populate({
           path: "course_id",
           select: "_id courseTitle courseType courseCategory",
+          match: { instituteId },
         })
-        .select("_id batch_name course_id max_seats available_seats status")
+        .select(
+          "_id batch_name course_id max_seats available_seats status"
+        )
         .sort({ batch_name: 1 })
         .lean(),
 
-      Course.find({})
+      Course.find({ instituteId })
         .select("_id courseTitle courseType courseCategory")
         .sort({ courseTitle: 1 })
         .lean(),
     ]);
 
+    // Do not return batches whose linked course is outside this institute.
+    const safeBatches = batches.filter((batch) => batch.course_id);
+
     return res.status(200).json({
       success: true,
-      data: { courses, batches },
+      data: {
+        courses,
+        batches: safeBatches,
+      },
     });
   } catch (error) {
     console.error("Batch report filters error:", error);
@@ -64,6 +103,9 @@ export const getBatchReportFilters = async (req, res, next) => {
 
 export const getBatchReport = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const {
       search = "",
       course_id = "",
@@ -71,56 +113,85 @@ export const getBatchReport = async (req, res, next) => {
     } = req.query;
 
     const { page, limit } = getPagination(req.query);
-    const batchQuery = {};
 
-    if (search.trim()) {
+    const searchValue = String(search).trim();
+    const selectedCourseId = String(course_id).trim();
+    const selectedStatus = String(status).trim();
+
+    // Every batch query is restricted to the authenticated institute.
+    const batchQuery = {
+      instituteId,
+    };
+
+    if (searchValue) {
       batchQuery.batch_name = {
-        $regex: search.trim(),
+        $regex: escapeRegex(searchValue),
         $options: "i",
       };
     }
 
-    if (course_id) {
-      if (!mongoose.Types.ObjectId.isValid(course_id)) {
+    if (selectedCourseId) {
+      if (!mongoose.isValidObjectId(selectedCourseId)) {
         return res.status(400).json({
           success: false,
           message: "Invalid course ID.",
         });
       }
 
-      batchQuery.course_id = new mongoose.Types.ObjectId(course_id);
+      // Verify that the selected course belongs to this institute.
+      const courseExists = await Course.exists({
+        _id: selectedCourseId,
+        instituteId,
+      });
+
+      if (!courseExists) {
+        return res.status(404).json({
+          success: false,
+          message: "Course not found.",
+        });
+      }
+
+      batchQuery.course_id = new mongoose.Types.ObjectId(
+        selectedCourseId
+      );
     }
 
-    if (status) {
-      if (!["Upcoming", "Ongoing", "Closed"].includes(status)) {
+    if (selectedStatus) {
+      if (!["Upcoming", "Ongoing", "Closed"].includes(selectedStatus)) {
         return res.status(400).json({
           success: false,
           message: "Invalid batch status.",
         });
       }
 
-      batchQuery.status = status;
+      batchQuery.status = selectedStatus;
     }
 
     const batches = await Batch.find(batchQuery)
       .populate({
         path: "course_id",
         select: "_id courseTitle courseType courseCategory",
+        match: { instituteId },
       })
-      .select([
-        "_id",
-        "course_id",
-        "batch_name",
-        "max_seats",
-        "available_seats",
-        "status",
-        "createdAt",
-        "updatedAt",
-      ].join(" "))
+      .select(
+        [
+          "_id",
+          "course_id",
+          "batch_name",
+          "max_seats",
+          "available_seats",
+          "status",
+          "createdAt",
+          "updatedAt",
+        ].join(" ")
+      )
       .sort({ createdAt: -1, batch_name: 1 })
       .lean();
 
-    if (!batches.length) {
+    // Exclude batches with a missing or cross-institute course reference.
+    const safeBatches = batches.filter((batch) => batch.course_id);
+
+    if (!safeBatches.length) {
       return res.status(200).json({
         success: true,
         data: {
@@ -136,28 +207,33 @@ export const getBatchReport = async (req, res, next) => {
       });
     }
 
-    const batchIds = batches.map((batch) => batch._id);
+    const batchIds = safeBatches.map((batch) => batch._id);
 
+    // Only admissions belonging to this institute and selected batches.
     const admissions = await StudentAdmission.find({
+      instituteId,
       batch_id: { $in: batchIds },
     })
       .populate({
         path: "student_id",
         select: "_id rollNo firstName surname mobile email status",
+        match: { instituteId },
       })
       .populate({
         path: "course_id",
         select: "_id courseTitle courseType courseCategory",
+        match: { instituteId },
       })
       .populate({
         path: "batch_id",
         select: "_id batch_name status",
+        match: { instituteId },
       })
       .lean();
 
     const grouped = new Map();
 
-    batches.forEach((batch) => {
+    safeBatches.forEach((batch) => {
       grouped.set(String(batch._id), {
         batch,
         studentIds: new Set(),
@@ -173,14 +249,16 @@ export const getBatchReport = async (req, res, next) => {
 
     admissions.forEach((admission) => {
       const batchId = admission.batch_id?._id;
+
       if (!batchId) return;
+
+      // Require all linked records to belong to this institute.
+      if (!admission.student_id || !admission.course_id) return;
 
       const report = grouped.get(String(batchId));
       if (!report) return;
 
-      if (admission.student_id?._id) {
-        report.studentIds.add(String(admission.student_id._id));
-      }
+      report.studentIds.add(String(admission.student_id._id));
 
       report.totalAdmissions += 1;
 
@@ -216,11 +294,15 @@ export const getBatchReport = async (req, res, next) => {
       );
 
       // Preserve the existing database-based seat occupancy calculation.
-      const occupiedSeats = Math.max(maxSeats - availableSeats, 0);
+      const occupiedSeats = Math.max(
+        maxSeats - availableSeats,
+        0
+      );
 
-      const occupancyPercentage = maxSeats > 0
-        ? Number(((occupiedSeats / maxSeats) * 100).toFixed(2))
-        : 0;
+      const occupancyPercentage =
+        maxSeats > 0
+          ? Number(((occupiedSeats / maxSeats) * 100).toFixed(2))
+          : 0;
 
       return {
         batch,
@@ -235,14 +317,20 @@ export const getBatchReport = async (req, res, next) => {
         occupancyPercentage,
         totalCourseFees: Number(item.totalCourseFees.toFixed(2)),
         totalPaidAmount: Number(item.totalPaidAmount.toFixed(2)),
-        totalRemainingAmount: Number(item.totalRemainingAmount.toFixed(2)),
+        totalRemainingAmount: Number(
+          item.totalRemainingAmount.toFixed(2)
+        ),
       };
     });
 
     const uniqueStudents = new Set();
 
     admissions.forEach((admission) => {
-      if (admission.student_id?._id) {
+      if (
+        admission.student_id?._id &&
+        admission.course_id?._id &&
+        admission.batch_id?._id
+      ) {
         uniqueStudents.add(String(admission.student_id._id));
       }
     });
@@ -260,6 +348,7 @@ export const getBatchReport = async (req, res, next) => {
         result.totalCourseFees += item.totalCourseFees;
         result.totalPaidAmount += item.totalPaidAmount;
         result.totalRemainingAmount += item.totalRemainingAmount;
+
         return result;
       },
       {
@@ -268,13 +357,19 @@ export const getBatchReport = async (req, res, next) => {
       }
     );
 
-    summary.totalCourseFees = Number(summary.totalCourseFees.toFixed(2));
-    summary.totalPaidAmount = Number(summary.totalPaidAmount.toFixed(2));
+    summary.totalCourseFees = Number(
+      summary.totalCourseFees.toFixed(2)
+    );
+
+    summary.totalPaidAmount = Number(
+      summary.totalPaidAmount.toFixed(2)
+    );
+
     summary.totalRemainingAmount = Number(
       summary.totalRemainingAmount.toFixed(2)
     );
 
-    // Summary is calculated from every matching batch, not just this page.
+    // Summary is calculated from all matching batches, not just this page.
     const total = reportBatches.length;
     const totalPages = Math.ceil(total / limit);
     const safePage = totalPages > 0 ? Math.min(page, totalPages) : 1;
