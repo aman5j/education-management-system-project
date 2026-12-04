@@ -1,4 +1,6 @@
+
 import mongoose from "mongoose";
+
 import Exam from "../models/Exam.js";
 import Course from "../models/Course.js";
 import Subject from "../models/Subject.js";
@@ -10,6 +12,33 @@ const sendError = (res, status, message) =>
     success: false,
     message,
   });
+
+// Always obtain institute ownership from trusted backend middleware.
+// Never use instituteId supplied in req.body or req.query.
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+
+  if (!instituteId || !isValidId(String(instituteId))) {
+    return null;
+  }
+
+  return instituteId;
+};
+
+const requireInstitute = (req, res) => {
+  const instituteId = getInstituteId(req);
+
+  if (!instituteId) {
+    sendError(
+      res,
+      403,
+      "Institute context is missing or invalid. Please log in again."
+    );
+    return null;
+  }
+
+  return instituteId;
+};
 
 const normalizePayload = (body = {}) => {
   const course_id = String(body.course_id || "").trim();
@@ -26,7 +55,9 @@ const normalizePayload = (body = {}) => {
     totalQuestions < 1 ||
     totalQuestions > 500
   ) {
-    return { error: "Total questions must be between 1 and 500." };
+    return {
+      error: "Total questions must be between 1 and 500.",
+    };
   }
 
   if (
@@ -34,11 +65,15 @@ const normalizePayload = (body = {}) => {
     totalMarks <= 0 ||
     totalMarks > 100000
   ) {
-    return { error: "Total marks must be greater than zero." };
+    return {
+      error: "Total marks must be greater than zero.",
+    };
   }
 
   if (!Array.isArray(selectedQuestions)) {
-    return { error: "Please select exam questions." };
+    return {
+      error: "Please select exam questions.",
+    };
   }
 
   if (selectedQuestions.length !== totalQuestions) {
@@ -55,17 +90,25 @@ const normalizePayload = (body = {}) => {
     const question_id = String(item?.question_id || "");
 
     if (!isValidId(subject_id) || !isValidId(question_id)) {
-      return { error: "A selected question has an invalid ID." };
+      return {
+        error: "A selected question has an invalid ID.",
+      };
     }
 
     const key = `${subject_id}:${question_id}`;
 
     if (seen.has(key)) {
-      return { error: "Duplicate questions are not allowed." };
+      return {
+        error: "Duplicate questions are not allowed.",
+      };
     }
 
     seen.add(key);
-    normalizedQuestions.push({ subject_id, question_id });
+
+    normalizedQuestions.push({
+      subject_id,
+      question_id,
+    });
   }
 
   return {
@@ -81,8 +124,16 @@ const normalizePayload = (body = {}) => {
   };
 };
 
-const validateQuestionRelationships = async (data) => {
-  const course = await Course.findById(data.course_id)
+// Verify that the course, subjects and selected MCQs
+// all belong to the authenticated institute.
+const validateQuestionRelationships = async (
+  data,
+  instituteId
+) => {
+  const course = await Course.findOne({
+    _id: data.course_id,
+    instituteId,
+  })
     .select("courseTitle subjects")
     .lean();
 
@@ -98,17 +149,23 @@ const validateQuestionRelationships = async (data) => {
   );
 
   const subjectIds = [
-    ...new Set(data.selectedQuestions.map((q) => q.subject_id)),
+    ...new Set(
+      data.selectedQuestions.map((question) => question.subject_id)
+    ),
   ];
 
   const subjects = await Subject.find({
     _id: { $in: subjectIds },
+    instituteId,
   })
     .select("subjectName status questionBank")
     .lean();
 
   const subjectMap = new Map(
-    subjects.map((subject) => [String(subject._id), subject])
+    subjects.map((subject) => [
+      String(subject._id),
+      subject,
+    ])
   );
 
   for (const selected of data.selectedQuestions) {
@@ -129,11 +186,12 @@ const validateQuestionRelationships = async (data) => {
       };
     }
 
-    const exists = (subject.questionBank || []).some(
-      (question) => String(question._id) === selected.question_id
+    const questionExists = (subject.questionBank || []).some(
+      (question) =>
+        String(question._id) === selected.question_id
     );
 
-    if (!exists) {
+    if (!questionExists) {
       return {
         status: 400,
         message:
@@ -145,19 +203,44 @@ const validateQuestionRelationships = async (data) => {
   return null;
 };
 
-const populateExam = (query) =>
-  query.populate("course_id", "courseTitle courseType");
+// Populate only the course belonging to this institute.
+const populateExam = (query, instituteId) =>
+  query.populate({
+    path: "course_id",
+    select: "courseTitle courseType",
+    match: { instituteId },
+  });
 
+// ======================================================
+// GET ALL EXAMS
+// GET /api/exams
+// ======================================================
 export const getExams = async (req, res, next) => {
   try {
-    const page = Math.max(Number(req.query.page) || 1, 1);
-    const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 100);
-    const filter = {};
+    const instituteId = requireInstitute(req, res);
+
+    if (!instituteId) return;
+
+    const page = Math.max(
+      Number(req.query.page) || 1,
+      1
+    );
+
+    const limit = Math.min(
+      Math.max(Number(req.query.limit) || 10, 1),
+      100
+    );
+
+    // Every Exam query starts with institute ownership.
+    const filter = {
+      instituteId,
+    };
 
     if (req.query.course_id) {
       if (!isValidId(req.query.course_id)) {
         return sendError(res, 400, "Invalid course ID.");
       }
+
       filter.course_id = req.query.course_id;
     }
 
@@ -166,8 +249,10 @@ export const getExams = async (req, res, next) => {
         Exam.find(filter)
           .sort({ createdAt: -1 })
           .skip((page - 1) * limit)
-          .limit(limit)
+          .limit(limit),
+        instituteId
       ).lean(),
+
       Exam.countDocuments(filter),
     ]);
 
@@ -188,26 +273,51 @@ export const getExams = async (req, res, next) => {
   }
 };
 
+// ======================================================
+// GET SINGLE EXAM
+// GET /api/exams/:id
+// ======================================================
 export const getExamById = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+
+    if (!instituteId) return;
+
     if (!isValidId(req.params.id)) {
       return sendError(res, 400, "Invalid exam ID.");
     }
 
-    const exam = await populateExam(Exam.findById(req.params.id)).lean();
+    const exam = await populateExam(
+      Exam.findOne({
+        _id: req.params.id,
+        instituteId,
+      }),
+      instituteId
+    ).lean();
 
-    if (!exam) {
+    if (!exam || !exam.course_id) {
       return sendError(res, 404, "Exam not found.");
     }
 
-    return res.json({ success: true, data: exam });
+    return res.json({
+      success: true,
+      data: exam,
+    });
   } catch (error) {
     next(error);
   }
 };
 
+// ======================================================
+// CREATE EXAM
+// POST /api/exams
+// ======================================================
 export const createExam = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+
+    if (!instituteId) return;
+
     const normalized = normalizePayload(req.body);
 
     if (normalized.error) {
@@ -215,7 +325,12 @@ export const createExam = async (req, res, next) => {
     }
 
     const data = normalized.data;
-    const relationshipError = await validateQuestionRelationships(data);
+
+    const relationshipError =
+      await validateQuestionRelationships(
+        data,
+        instituteId
+      );
 
     if (relationshipError) {
       return sendError(
@@ -225,9 +340,18 @@ export const createExam = async (req, res, next) => {
       );
     }
 
-    const exam = await Exam.create(data);
+    // Ownership is assigned by the backend only.
+    const exam = await Exam.create({
+      ...data,
+      instituteId,
+    });
+
     const populated = await populateExam(
-      Exam.findById(exam._id)
+      Exam.findOne({
+        _id: exam._id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
     return res.status(201).json({
@@ -239,17 +363,29 @@ export const createExam = async (req, res, next) => {
     if (error instanceof mongoose.Error.ValidationError) {
       return sendError(res, 400, error.message);
     }
+
     next(error);
   }
 };
 
+// ======================================================
+// UPDATE EXAM
+// PATCH /api/exams/:id
+// ======================================================
 export const updateExam = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+
+    if (!instituteId) return;
+
     if (!isValidId(req.params.id)) {
       return sendError(res, 400, "Invalid exam ID.");
     }
 
-    const existing = await Exam.findById(req.params.id);
+    const existing = await Exam.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
 
     if (!existing) {
       return sendError(res, 404, "Exam not found.");
@@ -262,7 +398,12 @@ export const updateExam = async (req, res, next) => {
     }
 
     const data = normalized.data;
-    const relationshipError = await validateQuestionRelationships(data);
+
+    const relationshipError =
+      await validateQuestionRelationships(
+        data,
+        instituteId
+      );
 
     if (relationshipError) {
       return sendError(
@@ -273,10 +414,18 @@ export const updateExam = async (req, res, next) => {
     }
 
     Object.assign(existing, data);
+
+    // Preserve the original institute ownership.
+    existing.instituteId = instituteId;
+
     await existing.save();
 
     const populated = await populateExam(
-      Exam.findById(existing._id)
+      Exam.findOne({
+        _id: existing._id,
+        instituteId,
+      }),
+      instituteId
     ).lean();
 
     return res.json({
@@ -288,17 +437,29 @@ export const updateExam = async (req, res, next) => {
     if (error instanceof mongoose.Error.ValidationError) {
       return sendError(res, 400, error.message);
     }
+
     next(error);
   }
 };
 
+// ======================================================
+// DELETE EXAM
+// DELETE /api/exams/:id
+// ======================================================
 export const deleteExam = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+
+    if (!instituteId) return;
+
     if (!isValidId(req.params.id)) {
       return sendError(res, 400, "Invalid exam ID.");
     }
 
-    const exam = await Exam.findByIdAndDelete(req.params.id);
+    const exam = await Exam.findOneAndDelete({
+      _id: req.params.id,
+      instituteId,
+    });
 
     if (!exam) {
       return sendError(res, 404, "Exam not found.");
