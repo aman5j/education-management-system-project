@@ -11,9 +11,7 @@ const platformInstituteService = {
   },
 
   async getInstitute(id) {
-    const response = await platformApi.get(
-      `/institutes/${id}`
-    );
+    const response = await platformApi.get(`/institutes/${id}`);
 
     return response.data.data.institute;
   },
@@ -43,6 +41,16 @@ const platformInstituteService = {
     );
 
     return response.data.data.institute;
+  },
+
+  // Run the existing backend provisioning validation.
+  // A failed validation returns its detailed checks and failures.
+  async provisionInstitute(id) {
+    const response = await platformApi.post(
+      `/institutes/${id}/provision`
+    );
+
+    return response.data;
   },
 };
 
