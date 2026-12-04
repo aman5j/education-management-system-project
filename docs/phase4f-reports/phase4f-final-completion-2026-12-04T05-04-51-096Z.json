@@ -1,0 +1,26 @@
+{
+  "generatedAt": "2026-12-04T05:04:51.096Z",
+  "verdict": "PHASE 4F INCOMPLETE — PHASE 5 NOT AUTHORIZED",
+  "selectedStages": [
+    "BACKUP"
+  ],
+  "mandatoryStageEvidenceComplete": false,
+  "results": [
+    {
+      "stage": "BACKUP",
+      "startedAt": "2026-12-04T05:04:39.591Z",
+      "completedAt": "2026-12-04T05:04:51.090Z",
+      "command": "node scripts/phase4fBackupAudit.js",
+      "exitCode": 0,
+      "status": "BLOCKED",
+      "evidence": "PHASE 4F BACKUP AUDIT — READ ONLY\nMONGO_URI configured: true\nPLATFORM_MONGO_URI configured: true\nBACKUP_ARCHIVE: FOUND | bytes=7815822 | modified=2026-12-03T08:58:32.915Z | path=C:\\Users\\hp\\EMS-Backups\\education_management_system-20261203-142813.archive.gz\nARCHIVE_READABILITY: FAIL (tar listing exit 1)\nARCHIVE_COVERAGE: NOT ESTABLISHED by compressed-stream readability alone; compare the archive database/namespace inventory with the tenant and platform database names using MongoDB Database Tools in an isolated verification flow.\nmongodump.exe: AVAILABLE\nmongorestore.exe: AVAILABLE\nRESTORE_DRY_RUN_FEASIBILITY: NOT ESTABLISHED — tool help does not confirm --dryRun\nRESTORE_VERIFICATION: NOT PERFORMED — archive listing/testing is not a restore verification. Never restore over an existing database.\nPLATFORM_BACKUP: ems_platform is a separate database and needs its own verified backup if it exists or contains platform state.\nTENANT_DATABASE: FOUND database=education_management_system, collections=55\n  roles: documents=6\n  websitestudyresourcesettings: documents=1\n  examresults: documents=12\n  studentadmissions: documents=31\n  websitemenusettings: documents=1\n  courses: documents=8\n  websitecareersettings: documents=1\n  notes: documents=5\n  websitepartnersettings: documents=1\n  websiteheadersettings: documents=1\n  platformusers: documents=1\n  websitefootersettings: documents=1\n  websitefreevideosettings: documents=1\n  notifications: documents=19\n  supportcounters: documents=1\n  students: documents=1117\n  institutelogos: documents=5\n  supporttickets: documents=6\n  websitebannersettings: documents=1\n  supportmessages: documents=22\n  assignmentevaluations: documents=3\n  payments: documents=31\n  halltickets: documents=20\n  practicetests: documents=5\n  websitecertificatesectionsettings: documents=1\n  certificates: documents=8\n  users: documents=20\n  courseenquiries: documents=3\n  institutesettings: documents=1\n  categories: documents=14\n  institutes: documents=2\n  websitetrendingcoursesettings: documents=1\n  assignments: documents=5\n  exams: documents=8\n  websitebannerimages: documents=26\n  superadmins: documents=1\n  assignmentsubmissions: documents=9\n  leaverequests: documents=9\n  practiceattempts: documents=32\n  alertnoticedismissals: documents=0\n  questions: documents=0\n  websitetestimonialsettings: documents=1\n  admissions: documents=4\n  attendances: documents=38\n  subjects: documents=12\n  websitecoursecategorysettings: documents=1\n  batches: documents=10\n  examaccessrequests: documents=9\n  assignmentsubmissionversions: documents=4\n  websitecontactsettings: documents=1\n  websiteplacementsettings: documents=1\n  alertnotices: documents=2\n  expenses: documents=3\n  websiteteamsettings: documents=1\n  websitecategoryhighlightsettings: documents=1\nPLATFORM_DATABASE: BLOCKED — configured database name does not match ems_platform\n",
+      "failureReason": null
+    }
+  ],
+  "notes": [
+    "Unselected stages are NOT RUN, not passed.",
+    "This orchestrator never creates backups, performs restores, writes test records, or mutates indexes.",
+    "BACKUP and REGRESSION criteria require the separate isolated/manual procedures documented for Phase 4F.",
+    "Atlas plan/capacity requires manual Atlas Console verification."
+  ]
+}
