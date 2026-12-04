@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 import Exam from "../models/Exam.js";
 import Course from "../models/Course.js";
@@ -10,6 +11,23 @@ const validId = (value) => mongoose.isValidObjectId(value);
 
 const fail = (res, status, message) =>
   res.status(status).json({ success: false, message });
+
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+
+  return validId(instituteId) ? instituteId : null;
+};
+
+const requireInstitute = (req, res) => {
+  const instituteId = getInstituteId(req);
+
+  if (!instituteId) {
+    fail(res, 403, "Institute context is missing or invalid.");
+    return null;
+  }
+
+  return instituteId;
+};
 
 const isTime = (value) =>
   typeof value === "string" &&
@@ -50,17 +68,23 @@ const makeTicketNo = (studentId) =>
     .slice(-6)
     .toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
-const populateTicket = (query) =>
+const populateTicket = (query, instituteId) =>
   query
-    .populate("course_id", "courseTitle")
+    .populate({
+      path: "course_id",
+      select: "courseTitle",
+      match: { instituteId },
+    })
     .populate({
       path: "exam_id",
       select: "course_id totalQuestions totalMarks marksPerQuestion",
+      match: { instituteId },
     })
     .populate({
       path: "student_id",
       select:
         "firstName middleName surname rollNo mobile email status profileImage signature",
+      match: { instituteId },
     });
 
 /**
@@ -71,6 +95,9 @@ const populateTicket = (query) =>
  */
 export const getHallTickets = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const {
       course_id,
       exam_id,
@@ -86,7 +113,7 @@ export const getHallTickets = async (req, res, next) => {
       100
     );
 
-    const filter = {};
+    const filter = { instituteId };
 
     if (course_id) {
       if (!validId(course_id)) {
@@ -115,6 +142,7 @@ export const getHallTickets = async (req, res, next) => {
       const regex = new RegExp(escapeRegex(searchValue), "i");
 
       const matchingStudents = await Student.find({
+        instituteId,
         $or: [
           { firstName: regex },
           { middleName: regex },
@@ -140,7 +168,8 @@ export const getHallTickets = async (req, res, next) => {
         HallTicket.find(filter)
           .sort({ createdAt: -1, _id: -1 })
           .skip((pageNumber - 1) * limitNumber)
-          .limit(limitNumber)
+          .limit(limitNumber),
+        instituteId
       ).lean(),
       HallTicket.countDocuments(filter),
     ]);
@@ -169,19 +198,26 @@ export const getHallTickets = async (req, res, next) => {
  */
 export const getEligibleHallTicketStudents = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { course_id } = req.query;
 
     if (!validId(course_id)) {
       return fail(res, 400, "Please select a valid course.");
     }
 
-    const courseExists = await Course.exists({ _id: course_id });
+    const courseExists = await Course.exists({
+      _id: course_id,
+      instituteId,
+    });
 
     if (!courseExists) {
       return fail(res, 404, "Course not found.");
     }
 
     const admissions = await StudentAdmission.find({
+      instituteId,
       course_id,
       status: "Active",
     })
@@ -202,6 +238,7 @@ export const getEligibleHallTicketStudents = async (req, res, next) => {
     }
 
     const students = await Student.find({
+      instituteId,
       _id: { $in: studentIds },
       status: "active",
     })
@@ -223,6 +260,9 @@ export const getEligibleHallTicketStudents = async (req, res, next) => {
  */
 export const generateHallTickets = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const {
       course_id,
       exam_id,
@@ -286,8 +326,15 @@ export const generateHallTickets = async (req, res, next) => {
     }
 
     const [course, exam] = await Promise.all([
-      Course.findById(course_id).select("_id courseTitle"),
-      Exam.findById(exam_id).select("_id course_id totalQuestions totalMarks"),
+      Course.findOne({
+        _id: course_id,
+        instituteId,
+      }).select("_id courseTitle"),
+
+      Exam.findOne({
+        _id: exam_id,
+        instituteId,
+      }).select("_id course_id totalQuestions totalMarks"),
     ]);
 
     if (!course) return fail(res, 404, "Course not found.");
@@ -302,6 +349,7 @@ export const generateHallTickets = async (req, res, next) => {
     }
 
     const students = await Student.find({
+      instituteId,
       _id: { $in: uniqueStudentIds },
       status: "active",
     })
@@ -317,6 +365,7 @@ export const generateHallTickets = async (req, res, next) => {
     }
 
     const activeAdmissions = await StudentAdmission.find({
+      instituteId,
       course_id,
       status: "Active",
       student_id: { $in: uniqueStudentIds },
@@ -341,6 +390,7 @@ export const generateHallTickets = async (req, res, next) => {
     }
 
     const existingTickets = await HallTicket.find({
+      instituteId,
       exam_id,
       student_id: { $in: uniqueStudentIds },
       status: "Active",
@@ -365,6 +415,7 @@ export const generateHallTickets = async (req, res, next) => {
     }
 
     const documents = studentsToCreate.map((student) => ({
+      instituteId,
       exam_id,
       course_id,
       student_id: student._id,
@@ -405,11 +456,17 @@ export const generateHallTickets = async (req, res, next) => {
  */
 export const cancelHallTicket = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     if (!validId(req.params.id)) {
       return fail(res, 400, "Invalid hall ticket ID.");
     }
 
-    const ticket = await HallTicket.findById(req.params.id);
+    const ticket = await HallTicket.findOne({
+      _id: req.params.id,
+      instituteId,
+    });
 
     if (!ticket) {
       return fail(res, 404, "Hall ticket not found.");
@@ -444,6 +501,9 @@ export const cancelHallTicket = async (req, res, next) => {
  */
 export const rescheduleMissedHallTicket = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const { id } = req.params;
     const {
       examDate: examDateInput,
@@ -514,7 +574,10 @@ export const rescheduleMissedHallTicket = async (req, res, next) => {
       );
     }
 
-    const ticket = await HallTicket.findById(id);
+    const ticket = await HallTicket.findOne({
+      _id: id,
+      instituteId,
+    });
 
     if (!ticket) {
       return fail(res, 404, "Hall ticket not found.");
@@ -528,7 +591,10 @@ export const rescheduleMissedHallTicket = async (req, res, next) => {
       );
     }
 
+    // Existing exam-attempt protection remains unchanged.
+    // Only institute ownership is added to this lookup.
     const result = await ExamResult.findOne({
+      instituteId,
       exam_id: ticket.exam_id,
       student_id: ticket.student_id,
     })
@@ -564,14 +630,6 @@ export const rescheduleMissedHallTicket = async (req, res, next) => {
         "The original exam window has not ended yet. This hall ticket cannot be rescheduled."
       );
     }
-
-    // if (ticket.status !== "Active") {
-    //   return fail(
-    //     res,
-    //     409,
-    //     "Only an active missed-exam hall ticket can be reissued."
-    //   );
-    // }
 
     ticket.reissueHistory.push({
       hallTicketNo: ticket.hallTicketNo,
