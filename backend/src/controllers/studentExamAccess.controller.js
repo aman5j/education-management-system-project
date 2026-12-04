@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 import Student from "../models/Student.js";
 import HallTicket from "../models/HallTicket.js";
@@ -14,6 +15,23 @@ const validId = (value) => mongoose.isValidObjectId(value);
 
 const IST_OFFSET = "+05:30";
 
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+
+  return validId(instituteId) ? instituteId : null;
+};
+
+const requireInstitute = (req, res) => {
+  const instituteId = getInstituteId(req);
+
+  if (!instituteId) {
+    fail(res, 403, "Institute context is missing or invalid.");
+    return null;
+  }
+
+  return instituteId;
+};
+
 const getScheduledTime = (dateValue, timeValue) => {
   if (!dateValue || !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeValue || "")) {
     return null;
@@ -25,7 +43,7 @@ const getScheduledTime = (dateValue, timeValue) => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
-const getLinkedStudent = async (req) => {
+const getLinkedStudent = async (req, instituteId) => {
   const studentId = req.user?.studentRecord;
 
   if (!studentId || !validId(String(studentId))) {
@@ -38,7 +56,10 @@ const getLinkedStudent = async (req) => {
     };
   }
 
-  const student = await Student.findById(studentId)
+  const student = await Student.findOne({
+    _id: studentId,
+    instituteId,
+  })
     .select("_id firstName surname rollNo status")
     .lean();
 
@@ -54,16 +75,35 @@ const getLinkedStudent = async (req) => {
   return { student };
 };
 
-const populateRequest = (query) =>
+const populateRequest = (query, instituteId) =>
   query
-    .populate("student_id", "firstName surname rollNo")
-    .populate("course_id", "courseTitle")
-    .populate("exam_id", "totalQuestions totalMarks")
-    .populate("ticket_id", "hallTicketNo examDate startTime endTime");
+    .populate({
+      path: "student_id",
+      select: "firstName surname rollNo",
+      match: { instituteId },
+    })
+    .populate({
+      path: "course_id",
+      select: "courseTitle",
+      match: { instituteId },
+    })
+    .populate({
+      path: "exam_id",
+      select: "totalQuestions totalMarks",
+      match: { instituteId },
+    })
+    .populate({
+      path: "ticket_id",
+      select: "hallTicketNo examDate startTime endTime",
+      match: { instituteId },
+    });
 
 export const getMyExamAccessRequest = async (req, res, next) => {
   try {
-    const linked = await getLinkedStudent(req);
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
+    const linked = await getLinkedStudent(req, instituteId);
 
     if (linked.error) {
       return fail(res, linked.error.status, linked.error.message);
@@ -77,6 +117,7 @@ export const getMyExamAccessRequest = async (req, res, next) => {
 
     const ticket = await HallTicket.findOne({
       _id: ticketId,
+      instituteId,
       student_id: linked.student._id,
       status: "Active",
     }).select("_id exam_id course_id");
@@ -87,9 +128,12 @@ export const getMyExamAccessRequest = async (req, res, next) => {
 
     const request = await populateRequest(
       ExamAccessRequest.findOne({
+        instituteId,
         exam_id: ticket.exam_id,
         student_id: linked.student._id,
-      })
+        ticket_id: ticket._id,
+      }),
+      instituteId
     ).lean();
 
     return res.status(200).json({
@@ -106,7 +150,10 @@ export const getMyExamAccessRequest = async (req, res, next) => {
 
 export const requestMyExamAccess = async (req, res, next) => {
   try {
-    const linked = await getLinkedStudent(req);
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
+    const linked = await getLinkedStudent(req, instituteId);
 
     if (linked.error) {
       return fail(res, linked.error.status, linked.error.message);
@@ -120,10 +167,15 @@ export const requestMyExamAccess = async (req, res, next) => {
 
     const ticket = await HallTicket.findOne({
       _id: ticketId,
+      instituteId,
       student_id: linked.student._id,
       status: "Active",
     })
-      .populate("exam_id", "_id totalQuestions totalMarks")
+      .populate({
+        path: "exam_id",
+        select: "_id totalQuestions totalMarks",
+        match: { instituteId },
+      })
       .select("_id exam_id course_id examDate startTime endTime");
 
     if (!ticket || !ticket.exam_id?._id) {
@@ -135,12 +187,13 @@ export const requestMyExamAccess = async (req, res, next) => {
     }
 
     const feeStatus = await getStudentExamFeeStatus(
-    linked.student._id,
-    ticket.course_id
+      linked.student._id,
+      ticket.course_id,
+      instituteId
     );
 
     if (!feeStatus.eligible) {
-    return fail(res, 403, feeStatus.message);
+      return fail(res, 403, feeStatus.message);
     }
 
     const startAt = getScheduledTime(ticket.examDate, ticket.startTime);
@@ -152,11 +205,11 @@ export const requestMyExamAccess = async (req, res, next) => {
     }
 
     if (now < startAt) {
-    return fail(
+      return fail(
         res,
         409,
         "The exam has not started yet. You can request access at the scheduled start time."
-    );
+      );
     }
 
     if (now >= endAt) {
@@ -164,6 +217,7 @@ export const requestMyExamAccess = async (req, res, next) => {
     }
 
     let request = await ExamAccessRequest.findOne({
+      instituteId,
       exam_id: ticket.exam_id._id,
       student_id: linked.student._id,
     });
@@ -192,10 +246,12 @@ export const requestMyExamAccess = async (req, res, next) => {
       request.reviewedBy = null;
       request.reviewedAt = null;
       request.rejectionReason = "";
+
       await request.save();
     } else {
       try {
         request = await ExamAccessRequest.create({
+          instituteId,
           exam_id: ticket.exam_id._id,
           course_id: ticket.course_id,
           ticket_id: ticket._id,
@@ -208,6 +264,7 @@ export const requestMyExamAccess = async (req, res, next) => {
         if (error.code !== 11000) throw error;
 
         request = await ExamAccessRequest.findOne({
+          instituteId,
           exam_id: ticket.exam_id._id,
           student_id: linked.student._id,
         });

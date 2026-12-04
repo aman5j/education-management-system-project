@@ -1,12 +1,24 @@
 
 import StudentAdmission from "../models/StudentAdmission.js";
 
-export const getStudentExamFeeStatus = async (studentId, courseId) => {
-  const admissions = await StudentAdmission.find({
+export const getStudentExamFeeStatus = async (
+  studentId,
+  courseId,
+  instituteId = null
+) => {
+  const filter = {
     student_id: studentId,
     course_id: courseId,
     status: "Active",
-  })
+  };
+
+  // Apply institute scope when the caller provides it.
+  // Existing callers without instituteId retain their previous behavior.
+  if (instituteId) {
+    filter.instituteId = instituteId;
+  }
+
+  const admissions = await StudentAdmission.find(filter)
     .select("_id final_amount paid_amount")
     .lean();
 
