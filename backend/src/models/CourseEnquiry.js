@@ -66,6 +66,13 @@ const courseEnquirySchema = new mongoose.Schema(
       default: "New",
       index: true,
     },
+
+    // Institute ownership
+    instituteId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      index: true,
+    },
   },
   {
     timestamps: true,
@@ -76,15 +83,10 @@ const courseEnquirySchema = new mongoose.Schema(
 courseEnquirySchema.index({ createdAt: -1 });
 courseEnquirySchema.index({ email: 1 });
 
-// ==========================================
-// Institute ownership metadata
-// Added by EMS Institute Ownership Phase
-// ==========================================
-courseEnquirySchema.add({
-  instituteId: {
-    type: mongoose.Schema.Types.ObjectId,
-    default: null,
-  },
+// Optimizes institute-wise enquiry listing and sorting.
+courseEnquirySchema.index({
+  instituteId: 1,
+  createdAt: -1,
 });
 
 export default mongoose.model(
