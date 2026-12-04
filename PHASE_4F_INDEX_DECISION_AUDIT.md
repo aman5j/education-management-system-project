@@ -1,5 +1,27 @@
 # EMS Phase 4F.5.3 — Index Decision Audit
 
+## Post-audit review (2026-12-04)
+
+The requested fresh output files for `phase4fBackupAudit.js`, `phase4fDatabaseCapacityAudit.js`, `phase4fCompleteIndexDecisionAudit.js`, `phase4fRoleReferenceAuditFinal.js`, `phase4fTwoInstituteReadinessAudit.js`, and `phase4fFinalVerification.js` are not present in the repository. The only saved database output is `backend/phase4f-final-preflight.txt` and the earlier `backend/phase4f-preflight-output.txt`; neither includes fresh `$indexStats`, `accesses.since`, query explains, role references, full capacity, or two-institute evidence. Therefore the existing decision table below is historical/provisional. It is not sufficient to issue a removal proposal supported by all of the required evidence.
+
+### Current candidate classifications
+
+No candidate meets the required evidence standard of exact live options + access count/timestamp + source declaration + actual controller query + winning explain index + relevant data/ownership. Thus no candidate is classified `PROPOSE REMOVAL` from this post-audit review. For every candidate below the auditable classification is **BLOCKED** until a fresh complete audit output is captured. The source/live observations below guide investigation only.
+
+| Candidate(s) | Classification | Missing evidence / specific concern |
+|---|---|---|
+| `students.rollNo_1`, `students.email_1`, `students.unique_nonempty_student_email` | BLOCKED | Saved inventory reports global unique specs and scoped compound replacements, with zero scoped duplicates. Fresh usage/since and representative scoped controller-query explain are absent. Verify sparse/partial behavior and email query shape. |
+| `payments.receipt_no_1` | BLOCKED | Saved inventory reports global unique plus scoped unique and 31 payments; no fresh usage/timestamp or explain for receipt lookup/payment controller paths. |
+| `roles.name_1` | BLOCKED | Global unique conflicts conceptually with institute-local role names; scoped partial unique exists. Fresh role-reference ownership evidence, usage/since, and actual role query explain are absent. Preserve global system roles. |
+| `supportcounters.name_1` | BLOCKED | Scoped unique matches the upsert pattern, but fresh upsert/query explain and usage/since are absent. |
+| `supporttickets.ticketNumber_1` | BLOCKED | Source has `ticketNumber: { index: true }`, so Mongoose may recreate a nonunique single-field index. Fresh complete `$or` regex + sort explain and usage/since absent. The scoped unique index does not establish the search index is redundant. |
+| `key_1` on all 16 Website Editor settings collections | BLOCKED | Saved inventory says root unique `{key:1}` and scoped `{instituteId:1,key:1}` are present; controllers query root institute/key. Fresh per-collection stats and explain evidence absent. Keep exact collection list in historical table below. |
+| `institute_key_unique` over all 13 nested arrays | BLOCKED | Saved inventory flags nested unique multikey paths. Fresh element ownership/type counts, actual query usage/explains, and index stats are absent. Do not infer unused from zero accesses. |
+
+The 13 nested arrays are `slides`, `jobs`, `items` (category highlight), `listItems`, `columnOneLinks`, `videos`, `quickLinks`, `items` (menu), `logos`, `stories`, `items` (study resources), `members`, and `testimonials`. Nested `instituteId` ownership and repeated keys across different roots must be reviewed per collection. The saved 2026-12-03 inventory reports one root document in each Website settings collection; that is insufficient evidence for cross-institute behavior.
+
+**No automatic deletion is prepared or authorized.** Run `node scripts/phase4fCompleteIndexDecisionAudit.js` only after platform/tenant database selection is verified and the connection environment is safe. Preserve its complete output privately, then compare every candidate with exact model/controller source and actual query plans before revising these classifications. `accesses.ops === 0` alone never supports removal.
+
 Audit date: 2026-12-03
 
 ## Scope and evidence status

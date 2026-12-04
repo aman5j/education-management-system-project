@@ -1,0 +1,26 @@
+{
+  "generatedAt": "2026-12-04T05:07:35.356Z",
+  "verdict": "PHASE 4F INCOMPLETE — PHASE 5 NOT AUTHORIZED",
+  "selectedStages": [
+    "TWO_INSTITUTE_READINESS"
+  ],
+  "mandatoryStageEvidenceComplete": false,
+  "results": [
+    {
+      "stage": "TWO_INSTITUTE_READINESS",
+      "startedAt": "2026-12-04T05:07:31.513Z",
+      "completedAt": "2026-12-04T05:07:35.351Z",
+      "command": "node scripts/phase4fTwoInstituteReadinessAudit.js",
+      "exitCode": 0,
+      "status": "BLOCKED",
+      "evidence": "PLATFORM_DATABASE=education_management_system | institutes=2 | activeReady=1\nISOLATED_TEST_DATABASE: BLOCKED — configure a distinct PHASE4F_TEST_MONGO_URI before tenant regression\nREADINESS: BLOCKED — need two existing institutes with status=active and provisioningStatus=ready; do not create them in production.\n{\"instituteId\":\"6b043c48e57a8a80613964cf\",\"status\":\"active\",\"provisioningStatus\":\"ready\",\"tenantDatabase\":\"education_management_system\",\"legacyDatabaseNameIgnored\":\"ems_institute_6b043c48e57a8a80613964cf\",\"activeAdminUsers\":2,\"users\":20,\"roles\":6,\"safeForProductionWrites\":false}\n",
+      "failureReason": null
+    }
+  ],
+  "notes": [
+    "Unselected stages are NOT RUN, not passed.",
+    "This orchestrator never creates backups, performs restores, writes test records, or mutates indexes.",
+    "BACKUP and REGRESSION criteria require the separate isolated/manual procedures documented for Phase 4F.",
+    "Atlas plan/capacity requires manual Atlas Console verification."
+  ]
+}

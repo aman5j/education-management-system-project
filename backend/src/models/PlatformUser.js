@@ -2,6 +2,8 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 
+const PLATFORM_USER_COLLECTION = "superadmins";
+
 const platformUserSchema = new mongoose.Schema(
   {
     name: {
@@ -83,11 +85,24 @@ platformUserSchema.methods.toSafeObject = function () {
   };
 };
 
-// Always bind this model to the central platform connection.
+// Platform Super Admin accounts are stored in the superadmins collection.
 const getPlatformUserModel = (connection) => {
-  return (
-    connection.models.PlatformUser ||
-    connection.model("PlatformUser", platformUserSchema)
+  const existingModel = connection.models.PlatformUser;
+
+  if (existingModel) {
+    if (existingModel.collection.name !== PLATFORM_USER_COLLECTION) {
+      throw new Error(
+        `PlatformUser model is registered against "${existingModel.collection.name}" instead of "${PLATFORM_USER_COLLECTION}". Restart the backend after updating the model.`
+      );
+    }
+
+    return existingModel;
+  }
+
+  return connection.model(
+    "PlatformUser",
+    platformUserSchema,
+    PLATFORM_USER_COLLECTION
   );
 };
 

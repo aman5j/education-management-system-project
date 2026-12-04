@@ -1,58 +1,54 @@
 
 import mongoose from "mongoose";
 
-let platformConnection;
-let connectionPromise;
+// Platform models use the same default Mongoose connection
+// as the EMS application. Platform authentication remains
+// separate from tenant authentication.
+
+let connectionPromise = null;
 
 const connectPlatformDB = async () => {
-  const mongoUri = process.env.PLATFORM_MONGO_URI;
+  // The main application may already have connected.
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
+  }
 
-  if (!mongoUri) {
+  // Wait for an existing connection attempt.
+  if (mongoose.connection.readyState === 2) {
+    return mongoose.connection.asPromise();
+  }
+
+  // Compatibility for standalone scripts that still call
+  // connectPlatformDB(). This uses MONGO_URI, not a second URI.
+  if (!process.env.MONGO_URI) {
     throw new Error(
-      "PLATFORM_MONGO_URI is required for the central platform database."
+      "MONGO_URI is required to connect to the EMS database."
     );
   }
 
-  if (
-    platformConnection &&
-    platformConnection.readyState === 1
-  ) {
-    return platformConnection;
+  if (!connectionPromise) {
+    connectionPromise = mongoose
+      .connect(process.env.MONGO_URI, {
+        serverSelectionTimeoutMS: 10000,
+      })
+      .then(() => mongoose.connection)
+      .catch((error) => {
+        connectionPromise = null;
+        throw error;
+      });
   }
-
-  if (connectionPromise) {
-    return connectionPromise;
-  }
-
-  platformConnection = mongoose.createConnection(mongoUri, {
-    serverSelectionTimeoutMS: 10000,
-  });
-
-  connectionPromise = platformConnection.asPromise()
-    .then((connection) => {
-      console.log(
-        `Platform MongoDB connected: ${connection.name}`
-      );
-
-      return connection;
-    })
-    .catch((error) => {
-      platformConnection = null;
-      connectionPromise = null;
-      throw error;
-    });
 
   return connectionPromise;
 };
 
 export const getPlatformConnection = () => {
-  if (!platformConnection || platformConnection.readyState !== 1) {
+  if (mongoose.connection.readyState !== 1) {
     throw new Error(
-      "Platform database is not connected."
+      "EMS MongoDB connection is not ready. Connect to the database before accessing platform models."
     );
   }
 
-  return platformConnection;
+  return mongoose.connection;
 };
 
 export default connectPlatformDB;

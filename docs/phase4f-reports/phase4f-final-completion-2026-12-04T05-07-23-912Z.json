@@ -1,0 +1,26 @@
+{
+  "generatedAt": "2026-12-04T05:07:23.912Z",
+  "verdict": "PHASE 4F INCOMPLETE — PHASE 5 NOT AUTHORIZED",
+  "selectedStages": [
+    "ROLE_AUDIT"
+  ],
+  "mandatoryStageEvidenceComplete": false,
+  "results": [
+    {
+      "stage": "ROLE_AUDIT",
+      "startedAt": "2026-12-04T05:07:20.044Z",
+      "completedAt": "2026-12-04T05:07:23.904Z",
+      "command": "node scripts/phase4fRoleReferenceAuditFinal.js",
+      "exitCode": 0,
+      "status": "PASS",
+      "evidence": "DATABASE=education_management_system MODE=READ_ONLY\n{\"assignedRoleId\":\"6ad21a2a03ccda87a8da0b55\",\"userReferences\":2,\"roleExists\":true,\"roleName\":\"teacher\",\"roleType\":\"staff\",\"isSystem\":false,\"roleInstituteIdType\":\"ObjectId\",\"globalSystemReferenceAllowed\":false,\"instituteMismatchUsers\":0}\n{\"assignedRoleId\":\"6ad30b2803ccda87a8da0f21\",\"userReferences\":6,\"roleExists\":true,\"roleName\":\"peon\",\"roleType\":\"staff\",\"isSystem\":false,\"roleInstituteIdType\":\"ObjectId\",\"globalSystemReferenceAllowed\":false,\"instituteMismatchUsers\":0}\n{\"assignedRoleId\":\"6ad5c946bb0e41b4403e4d4b\",\"userReferences\":1,\"roleExists\":true,\"roleName\":\"ramesh\",\"roleType\":\"staff\",\"isSystem\":false,\"roleInstituteIdType\":\"ObjectId\",\"globalSystemReferenceAllowed\":false,\"instituteMismatchUsers\":0}\n{\"summary\":true,\"users\":20,\"roles\":6,\"usersMissingOrNullInstituteId\":0,\"usersInvalidInstituteId\":0,\"globalRoles\":0,\"instituteRoles\":6,\"assignedRoleReferenceGroups\":3,\"orphanedRoleReferenceGroups\":0,\"malformedAssignedRoleValues\":0,\"instituteOwnershipMismatchUsers\":0,\"duplicateInstituteRoleNameGroups\":0,\"duplicateGlobalRoleNameGroups\":0}\nSEED_SOURCE: backend/src/seed/seedUsers.js and backend/src/seed/seedPlatformAdmin.js must be reviewed locally; no seed is run by this audit.\n",
+      "failureReason": null
+    }
+  ],
+  "notes": [
+    "Unselected stages are NOT RUN, not passed.",
+    "This orchestrator never creates backups, performs restores, writes test records, or mutates indexes.",
+    "BACKUP and REGRESSION criteria require the separate isolated/manual procedures documented for Phase 4F.",
+    "Atlas plan/capacity requires manual Atlas Console verification."
+  ]
+}
