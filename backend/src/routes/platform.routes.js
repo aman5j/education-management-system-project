@@ -26,12 +26,19 @@ import {
 } from "../controllers/platformInstituteAdmin.controller.js";
 
 import {
+  getPlatformDomainStatus,
+  requestPlatformDomainVerification,
+  verifyPlatformDomain,
+} from "../controllers/platformDomain.controller.js";
+
+import {
   authenticatePlatform,
 } from "../middleware/platformAuth.middleware.js";
 
 const router = express.Router();
 
 // PLATFORM AUTHENTICATION
+// These routes remain separate from tenant Admin authentication.
 router.post("/auth/login", platformLogin);
 router.post("/auth/refresh", platformRefresh);
 router.post("/auth/logout", platformLogout);
@@ -69,15 +76,12 @@ router.put(
   updatePlatformInstitute
 );
 
-// Create an Admin account belonging to the selected institute.
 router.post(
   "/institutes/:id/admin",
   authenticatePlatform,
   createInstituteAdmin
 );
 
-// Provisioning validation and completion.
-// This does NOT activate the institute.
 router.post(
   "/institutes/:id/provision",
   authenticatePlatform,
@@ -88,6 +92,25 @@ router.patch(
   "/institutes/:id/status",
   authenticatePlatform,
   updatePlatformInstituteStatus
+);
+
+// DOMAIN REGISTRY AND VERIFICATION
+router.get(
+  "/institutes/:id/domain",
+  authenticatePlatform,
+  getPlatformDomainStatus
+);
+
+router.post(
+  "/institutes/:id/domain/request-verification",
+  authenticatePlatform,
+  requestPlatformDomainVerification
+);
+
+router.post(
+  "/institutes/:id/domain/verify",
+  authenticatePlatform,
+  verifyPlatformDomain
 );
 
 export default router;
