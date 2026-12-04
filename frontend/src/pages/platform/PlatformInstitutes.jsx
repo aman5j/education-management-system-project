@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useState } from "react";
+import InstituteAdminSetup from "../../components/platform/InstituteAdminSetup";
 
 import {
   FiPlus,
@@ -550,6 +551,11 @@ const PlatformInstitutes = () => {
                           >
                             <FiEdit2 />
                           </button>
+
+                          <InstituteAdminSetup
+                            institute={institute}
+                            onCreated={() => loadInstitutes(pagination.page)}
+                          />
 
                           {canProvision && (
                             <button

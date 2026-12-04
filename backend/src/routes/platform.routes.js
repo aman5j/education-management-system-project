@@ -22,34 +22,29 @@ import {
 } from "../controllers/platformInstitute.controller.js";
 
 import {
+  createInstituteAdmin,
+} from "../controllers/platformInstituteAdmin.controller.js";
+
+import {
   authenticatePlatform,
 } from "../middleware/platformAuth.middleware.js";
 
 const router = express.Router();
 
-// --------------------------------------------------
 // PLATFORM AUTHENTICATION
-// --------------------------------------------------
-
 router.post("/auth/login", platformLogin);
 router.post("/auth/refresh", platformRefresh);
 router.post("/auth/logout", platformLogout);
 router.get("/auth/me", authenticatePlatform, platformMe);
 
-// --------------------------------------------------
 // PROTECTED PLATFORM DASHBOARD
-// --------------------------------------------------
-
 router.get(
   "/dashboard",
   authenticatePlatform,
   getPlatformDashboard
 );
 
-// --------------------------------------------------
 // PROTECTED INSTITUTE MANAGEMENT
-// --------------------------------------------------
-
 router.get(
   "/institutes",
   authenticatePlatform,
@@ -72,6 +67,13 @@ router.put(
   "/institutes/:id",
   authenticatePlatform,
   updatePlatformInstitute
+);
+
+// Create an Admin account belonging to the selected institute.
+router.post(
+  "/institutes/:id/admin",
+  authenticatePlatform,
+  createInstituteAdmin
 );
 
 // Provisioning validation and completion.
