@@ -64,13 +64,13 @@ const uploadedMetadata = (files = []) =>
     uploadedAt: new Date(),
   }));
 
-const populateAssignment = (query) =>
+const populateAssignment = (query, instituteId) =>
   query
-    .populate("course_id", "courseTitle")
-    .populate("subject_id", "subjectName subjectCode")
-    .populate("batch_ids", "batch_name status")
-    .populate("createdBy", "name email")
-    .populate("updatedBy", "name email");
+    .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
+    .populate({ path: "subject_id", select: "subjectName subjectCode", match: { instituteId } })
+    .populate({ path: "batch_ids", select: "batch_name status", match: { instituteId } })
+    .populate({ path: "createdBy", select: "name email", match: { instituteId } })
+    .populate({ path: "updatedBy", select: "name email", match: { instituteId } });
 
 const serializeAssignment = (item) => ({
   id: String(item._id),
@@ -708,7 +708,8 @@ export const adminGetAssignments = async (req, res, next) => {
         Assignment.find(filter)
           .sort({ createdAt: -1, _id: -1 })
           .skip(skip)
-          .limit(limit)
+          .limit(limit),
+        instituteId
       ).lean(),
 
       Assignment.countDocuments(filter),
@@ -830,7 +831,8 @@ export const adminCreateAssignment = async (
       Assignment.findOne({
         _id: assignment._id,
         instituteId,
-      })
+      }),
+      instituteId
     ).lean();
     // !!!! end insertion
 
@@ -870,7 +872,8 @@ export const adminGetAssignment = async (
       Assignment.findOne({
         _id: req.params.id,
         instituteId,
-      })
+      }),
+      instituteId
     ).lean();
     // !!!! end insertion
 
@@ -1038,7 +1041,8 @@ export const adminUpdateAssignment = async (
       Assignment.findOne({
         _id: assignment._id,
         instituteId,
-      })
+      }),
+      instituteId
     ).lean();
     // !!!! end insertion
 
@@ -1448,18 +1452,26 @@ export const adminGetAssignmentSubmissions = async (
     const [items, total] = await Promise.all([
       AssignmentSubmission.find(filter)
         .populate(
-          "student_id",
-          "firstName surname rollNo email mobile"
+          { path: "student_id", select: "firstName surname rollNo email mobile", match: { instituteId } }
         )
         .populate({
           path: "admission_id",
           select: "batch_id",
+          match: { instituteId },
           populate: {
             path: "batch_id",
             select: "batch_name status",
+            match: { instituteId },
           },
         })
-        .populate("latestVersion_id")
+        .populate({
+          path: "latestVersion_id",
+          match: (doc) => ({
+            instituteId,
+            submission_id: doc._id,
+            assignment_id: doc.assignment_id,
+          }),
+        })
         .sort({ updatedAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -1718,7 +1730,8 @@ export const studentGetAssignments = async (
           $in: courseIds,
         },
         status: "Published",
-      }).sort({ dueAt: 1 })
+      }).sort({ dueAt: 1 }),
+      instituteId
     ).lean();
     // !!!! end insertion
 
@@ -1822,7 +1835,8 @@ export const studentGetAssignment = async (
       Assignment.findOne({
         _id: access.assignment._id,
         instituteId,
-      })
+      }),
+      instituteId
     ).lean();
 
     const submission = await AssignmentSubmission.findOne({
@@ -1830,7 +1844,14 @@ export const studentGetAssignment = async (
       assignment_id: assignment._id,
       student_id: studentResult.student._id,
     })
-      .populate("latestVersion_id")
+      .populate({
+        path: "latestVersion_id",
+        match: (doc) => ({
+          instituteId,
+          submission_id: doc._id,
+          assignment_id: doc.assignment_id,
+        }),
+      })
       .lean();
 
     const evaluation = submission?.latestVersion_id
@@ -2435,10 +2456,16 @@ export const adminGetSubmissionEvaluation = async (
     })
     // !!!! end insertion
       .populate(
-        "student_id",
-        "firstName surname rollNo email mobile"
+        { path: "student_id", select: "firstName surname rollNo email mobile", match: { instituteId } }
       )
-      .populate("latestVersion_id")
+      .populate({
+        path: "latestVersion_id",
+        match: (doc) => ({
+          instituteId,
+          submission_id: doc._id,
+          assignment_id: doc.assignment_id,
+        }),
+      })
       .lean();
 
     if (!submission || !submission.latestVersion_id) {
@@ -2451,9 +2478,9 @@ export const adminGetSubmissionEvaluation = async (
       instituteId,
     })
     // !!!! end insertion
-      .populate("course_id", "courseTitle")
-      .populate("subject_id", "subjectName subjectCode")
-      .populate("batch_ids", "batch_name")
+      .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
+      .populate({ path: "subject_id", select: "subjectName subjectCode", match: { instituteId } })
+      .populate({ path: "batch_ids", select: "batch_name", match: { instituteId } })
       .lean();
 
     if (!assignment) {
@@ -2466,8 +2493,8 @@ export const adminGetSubmissionEvaluation = async (
       submission_id: submission._id,
     })
     // !!!! end insertion
-      .populate("evaluatedBy", "name email")
-      .populate("publishedBy", "name email")
+      .populate({ path: "evaluatedBy", select: "name email", match: { instituteId } })
+      .populate({ path: "publishedBy", select: "name email", match: { instituteId } })
       .lean();
 
     return res.json({
