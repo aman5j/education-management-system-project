@@ -1,4 +1,5 @@
 
+import mongoose from "mongoose";
 import Course from "../models/Course.js";
 import StudentAdmission from "../models/StudentAdmission.js";
 import Category from "../models/Category.js";
@@ -7,9 +8,10 @@ const getPagination = (query) => {
   const requestedPage = Number.parseInt(query.page, 10);
   const requestedLimit = Number.parseInt(query.limit, 10);
 
-  const page = Number.isInteger(requestedPage) && requestedPage > 0
-    ? requestedPage
-    : 1;
+  const page =
+    Number.isInteger(requestedPage) && requestedPage > 0
+      ? requestedPage
+      : 1;
 
   const limit = [10, 25, 50].includes(requestedLimit)
     ? requestedLimit
@@ -30,8 +32,37 @@ const emptySummary = () => ({
   totalRemainingAmount: 0,
 });
 
+const escapeRegex = (value) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const getInstituteId = (req) => {
+  const instituteId = req.institute?.instituteId;
+
+  return mongoose.isValidObjectId(instituteId)
+    ? instituteId
+    : null;
+};
+
+const requireInstitute = (req, res) => {
+  const instituteId = getInstituteId(req);
+
+  if (!instituteId) {
+    res.status(403).json({
+      success: false,
+      message: "Institute context is missing or invalid.",
+    });
+
+    return null;
+  }
+
+  return instituteId;
+};
+
 export const getCourseReport = async (req, res, next) => {
   try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
     const {
       course_search = "",
       course_status = "",
@@ -41,19 +72,32 @@ export const getCourseReport = async (req, res, next) => {
 
     const { page, limit } = getPagination(req.query);
 
+    const courseSearch = String(course_search).trim();
+    const courseType = String(course_type).trim();
+    const courseCategory = String(course_category).trim();
+    const courseStatus = String(course_status).trim();
+
+    // All filter-option queries are institute-scoped.
     const [
       storedCourseTypes,
       activeCategories,
       usedCourseCategories,
     ] = await Promise.all([
       Course.distinct("courseType", {
+        instituteId,
         courseType: { $nin: ["", null] },
       }),
-      Category.find({ status: "Active" })
+
+      Category.find({
+        instituteId,
+        status: "Active",
+      })
         .select("categoryName")
         .sort({ displayOrder: 1, categoryName: 1 })
         .lean(),
+
       Course.distinct("courseCategory", {
+        instituteId,
         courseCategory: { $nin: ["", null] },
       }),
     ]);
@@ -69,80 +113,87 @@ export const getCourseReport = async (req, res, next) => {
       ].sort((a, b) => a.localeCompare(b)),
 
       categories: [
-        ...new Set([
-          ...activeCategories.map((item) =>
-            String(item.categoryName || "").trim()
-          ),
-          ...usedCourseCategories.map((item) =>
-            String(item || "").trim()
-          ),
-        ].filter(Boolean)),
+        ...new Set(
+          [
+            ...activeCategories.map((item) =>
+              String(item.categoryName || "").trim()
+            ),
+            ...usedCourseCategories.map((item) =>
+              String(item || "").trim()
+            ),
+          ].filter(Boolean)
+        ),
       ].sort((a, b) => a.localeCompare(b)),
     };
 
-    const courseQuery = {};
+    // Every course query starts with the authenticated institute.
+    const courseQuery = {
+      instituteId,
+    };
 
-    if (course_search.trim()) {
+    if (courseSearch) {
       courseQuery.courseTitle = {
-        $regex: course_search.trim(),
+        $regex: escapeRegex(courseSearch),
         $options: "i",
       };
     }
 
-    if (course_status) {
-      if (!["Published", "Draft", "Archived"].includes(course_status)) {
+    if (courseStatus) {
+      if (!["Published", "Draft", "Archived"].includes(courseStatus)) {
         return res.status(400).json({
           success: false,
           message: "Invalid course status.",
         });
       }
 
-      courseQuery.status = course_status;
+      courseQuery.status = courseStatus;
     }
 
     // Dropdown values are actual stored values, so use exact matching.
-    if (course_type.trim()) {
+    if (courseType) {
       courseQuery.courseType = {
-        $regex: `^${course_type.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+        $regex: `^${escapeRegex(courseType)}$`,
         $options: "i",
       };
     }
 
-    if (course_category.trim()) {
+    if (courseCategory) {
       courseQuery.courseCategory = {
-        $regex: `^${course_category.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+        $regex: `^${escapeRegex(courseCategory)}$`,
         $options: "i",
       };
     }
 
     const courses = await Course.find(courseQuery)
-      .select([
-        "_id",
-        "courseTitle",
-        "courseType",
-        "courseCategory",
-        "mrp",
-        "price",
-        "displayOrder",
-        "duration",
-        "durationUnit",
-        "courseImage",
-        "previewVideo",
-        "totalLectures",
-        "practicalMarks",
-        "objectiveMarks",
-        "description",
-        "syllabus",
-        "eligibility",
-        "certificateSubject",
-        "popular",
-        "recommended",
-        "mrpVisible",
-        "hideExamResult",
-        "status",
-        "createdAt",
-        "updatedAt",
-      ].join(" "))
+      .select(
+        [
+          "_id",
+          "courseTitle",
+          "courseType",
+          "courseCategory",
+          "mrp",
+          "price",
+          "displayOrder",
+          "duration",
+          "durationUnit",
+          "courseImage",
+          "previewVideo",
+          "totalLectures",
+          "practicalMarks",
+          "objectiveMarks",
+          "description",
+          "syllabus",
+          "eligibility",
+          "certificateSubject",
+          "popular",
+          "recommended",
+          "mrpVisible",
+          "hideExamResult",
+          "status",
+          "createdAt",
+          "updatedAt",
+        ].join(" ")
+      )
       .sort({ displayOrder: 1, courseTitle: 1 })
       .lean();
 
@@ -165,20 +216,25 @@ export const getCourseReport = async (req, res, next) => {
 
     const courseIds = courses.map((course) => course._id);
 
+    // Only admissions belonging to this institute and these courses.
     const admissions = await StudentAdmission.find({
+      instituteId,
       course_id: { $in: courseIds },
     })
       .populate({
         path: "student_id",
         select: "_id rollNo firstName surname mobile email status",
+        match: { instituteId },
       })
       .populate({
         path: "course_id",
         select: "_id courseTitle courseType courseCategory",
+        match: { instituteId },
       })
       .populate({
         path: "batch_id",
         select: "_id batch_name status",
+        match: { instituteId },
       })
       .sort({ admission_date: -1 })
       .lean();
@@ -201,6 +257,7 @@ export const getCourseReport = async (req, res, next) => {
 
     admissions.forEach((admission) => {
       const courseId = admission.course_id?._id;
+
       if (!courseId) return;
 
       const report = groupedCourses.get(String(courseId));
@@ -235,17 +292,21 @@ export const getCourseReport = async (req, res, next) => {
       );
     });
 
-    const reportCourses = Array.from(groupedCourses.values()).map((item) => ({
-      course: item.course,
-      totalStudents: item.studentIds.size,
-      totalAdmissions: item.totalAdmissions,
-      activeAdmissions: item.activeAdmissions,
-      completedAdmissions: item.completedAdmissions,
-      droppedAdmissions: item.droppedAdmissions,
-      totalCourseFees: Number(item.totalCourseFees.toFixed(2)),
-      totalPaidAmount: Number(item.totalPaidAmount.toFixed(2)),
-      totalRemainingAmount: Number(item.totalRemainingAmount.toFixed(2)),
-    }));
+    const reportCourses = Array.from(groupedCourses.values()).map(
+      (item) => ({
+        course: item.course,
+        totalStudents: item.studentIds.size,
+        totalAdmissions: item.totalAdmissions,
+        activeAdmissions: item.activeAdmissions,
+        completedAdmissions: item.completedAdmissions,
+        droppedAdmissions: item.droppedAdmissions,
+        totalCourseFees: Number(item.totalCourseFees.toFixed(2)),
+        totalPaidAmount: Number(item.totalPaidAmount.toFixed(2)),
+        totalRemainingAmount: Number(
+          item.totalRemainingAmount.toFixed(2)
+        ),
+      })
+    );
 
     const uniqueStudents = new Set();
 
@@ -265,6 +326,7 @@ export const getCourseReport = async (req, res, next) => {
         result.totalCourseFees += item.totalCourseFees;
         result.totalPaidAmount += item.totalPaidAmount;
         result.totalRemainingAmount += item.totalRemainingAmount;
+
         return result;
       },
       {
@@ -273,8 +335,14 @@ export const getCourseReport = async (req, res, next) => {
       }
     );
 
-    summary.totalCourseFees = Number(summary.totalCourseFees.toFixed(2));
-    summary.totalPaidAmount = Number(summary.totalPaidAmount.toFixed(2));
+    summary.totalCourseFees = Number(
+      summary.totalCourseFees.toFixed(2)
+    );
+
+    summary.totalPaidAmount = Number(
+      summary.totalPaidAmount.toFixed(2)
+    );
+
     summary.totalRemainingAmount = Number(
       summary.totalRemainingAmount.toFixed(2)
     );
