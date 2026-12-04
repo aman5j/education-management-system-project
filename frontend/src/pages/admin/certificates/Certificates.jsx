@@ -6,6 +6,8 @@ import {
   FiDownload,
   FiEye,
   FiFileText,
+  FiGrid,
+  FiList,
   FiRefreshCw,
   FiSearch,
   FiX,
@@ -73,39 +75,37 @@ const getCertificateTypeLabel = (type) => {
   return type || "—";
 };
 
-const getResultClass = (status) =>
-  String(status || "").toLowerCase() === "pass"
-    ? "cert-result-pass"
-    : "cert-result-fail";
+const toClass = (value) => String(value || "none").toLowerCase();
 
-const getGenerationClass = (state) => {
-  switch (state) {
-    case "Generated":
-      return "cert-status-generated";
-    case "Generating":
-      return "cert-status-generating";
-    case "Failed":
-      return "cert-status-failed";
-    default:
-      return "";
-  }
-};
-
-const getBusinessStatusClass = (status) => {
-  switch (status) {
-    case "Shared":
-      return "cert-status-shared";
-    case "Revoked":
-      return "cert-status-revoked";
-    case "Generated":
-      return "cert-status-generated";
-    default:
-      return "";
-  }
-};
+const getInitials = (name) =>
+  String(name || "Student")
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
 
 const Certificates = () => {
   const [activeTab, setActiveTab] = useState("eligible");
+
+  // "grid" or "row". The choice is remembered in this browser.
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      return localStorage.getItem("certificateLayout") || "row";
+    } catch {
+      return "grid";
+    }
+  });
+
+  const changeView = (mode) => {
+    setViewMode(mode);
+
+    try {
+      localStorage.setItem("certificateLayout", mode);
+    } catch {
+      // Storage is optional.
+    }
+  };
 
   const [eligibleResults, setEligibleResults] = useState([]);
   const [certificates, setCertificates] = useState([]);
@@ -400,563 +400,576 @@ const Certificates = () => {
   };
 
   const selected = selectedCertificate;
-  const currentRows =
-    activeTab === "eligible"
-      ? eligibleResults
-      : certificates;
-
+  const isEligible = activeTab === "eligible";
+  const currentRows = isEligible ? eligibleResults : certificates;
   const currentItemCount = currentRows.length;
 
+  const steps = [
+    {
+      tab: "eligible",
+      title: "Choose a student",
+      text: "See everyone with a published result.",
+    },
+    {
+      tab: "eligible",
+      title: "Generate certificate",
+      text: "One click, then confirm.",
+    },
+    {
+      tab: "issued",
+      title: "Download & share",
+      text: "Open the PDF or send it.",
+    },
+  ];
+
+  const statFilters = [ 
+    { label: "All Certificates", value: summary.total, status: "All", state: "All" },
+    { label: "Generated", value: summary.generated, status: "Generated", state: "All" },
+    { label: "Shared", value: summary.shared, status: "Shared", state: "All" },
+    { label: "Generating", value: summary.generating, status: "All", state: "Generating" },
+    { label: "Failed", value: summary.failed, status: "All", state: "Failed" },
+  ];
+
+  const showIssued = (status, state) => {
+    setActiveTab("issued");
+    setBusinessStatus(status);
+    setGenerationState(state);
+    setPage(1);
+  };
+
   return (
-    <div className="certificates-page">
-      <div className="certificates-page-header">
-        <div className="certificates-title-row">
-          <div className="certificates-title-icon">
-            <FiAward />
-          </div>
-
-          <div>
-            <h1>Certificates</h1>
-            <p>
-              Generate, manage and verify student certificates.
-            </p>
-          </div>
+    <div className="cg-page">
+  
+      <div className="page-header">
+        <div>
+          <h1>Certificates</h1>
+          <p>Generate and share student certificates in three steps.</p>
         </div>
-
-        <button
+         <button
           type="button"
-          className="cert-refresh-button"
+          className="themebtn"
           onClick={() => loadData(true)}
           disabled={loading || refreshing}
         >
-          <FiRefreshCw
-            className={refreshing ? "cert-spin" : ""}
-          />
+          <FiRefreshCw className={refreshing ? "cg-spin" : ""} />
           Refresh
         </button>
+
       </div>
 
-      {/* Summary cards */}
-      <div className="cert-summary-grid">
-        <div className="cert-summary-card">
-          <div className="cert-summary-icon cert-icon-blue">
-            <FiFileText />
-          </div>
-          <div>
-            <span>Total Certificates</span>
-            <strong>{summary.total}</strong>
-          </div>
-        </div>
+      {/* <ol className="cg-steps">
+        {steps.map((step, index) => (
+          <li key={step.title}>
+            <button
+              type="button"
+              className={activeTab === step.tab ? "active" : ""}
+              onClick={() => handleTabChange(step.tab)}
+            >
+              <b>{index + 1}</b>
+              <span>
+                <strong>{step.title}</strong>
+                <small>{step.text}</small>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol> */}
 
-        <div className="cert-summary-card">
-          <div className="cert-summary-icon cert-icon-green">
-            <FiCheckCircle />
-          </div>
-          <div>
-            <span>Generated</span>
-            <strong>{summary.generated}</strong>
-          </div>
-        </div>
+      <div className="cg-stats">
+        {statFilters.map((stat) => {
+          const active =
+            !isEligible &&
+            businessStatus === stat.status &&
+            generationState === stat.state;
 
-        <div className="cert-summary-card">
-          <div className="cert-summary-icon cert-icon-purple">
-            <FiAward />
-          </div>
-          <div>
-            <span>Shared</span>
-            <strong>{summary.shared}</strong>
-          </div>
-        </div>
+          return (
+            <div
+              key={stat.label}
+              type="button"
+              className="dashboard-stat-card card-success"
+              aria-pressed={active}
+              onClick={() => showIssued(stat.status, stat.state)}
+            >
 
-        <div className="cert-summary-card">
-          <div className="cert-summary-icon cert-icon-orange">
-            <FiClock />
-          </div>
-          <div>
-            <span>Generating</span>
-            <strong>{summary.generating}</strong>
-          </div>
-        </div>
-
-        <div className="cert-summary-card">
-          <div className="cert-summary-icon cert-icon-red">
-            <FiAlertCircle />
-          </div>
-          <div>
-            <span>Failed</span>
-            <strong>{summary.failed}</strong>
-          </div>
-        </div>
+<div className="stat-card-top">
+  <div className="stat-icon stat-icon-success">
+             <FiAward />
+  </div>
+</div>
+<div class="stat-card-body"><span class="stat-card-title">{stat.label}</span><strong class="stat-card-value">{stat.value ?? 0}</strong></div>
+              
+            </div>
+          );
+        })}
       </div>
 
-      {/* Tabs */}
-      <div className="certificates-tabs">
-        <button
-          type="button"
-          className={
-            activeTab === "eligible"
-              ? "cert-tab cert-tab-active"
-              : "cert-tab"
-          }
-          onClick={() => handleTabChange("eligible")}
-        >
-          <FiCheckCircle />
-          Eligible Results
-        </button>
+      <div className="cg-toolbar">
+        <div className="student-profile__tabs">
+          <button
+            type="button"
+            className={isEligible ? "active" : ""}
+            onClick={() => handleTabChange("eligible")}
+          >
+            <FiCheckCircle /> Ready to generate
+          </button>
+          <button
+            type="button"
+            className={!isEligible ? "active" : ""}
+            onClick={() => handleTabChange("issued")}
+          >
+            <FiAward /> Generated certificates
+          </button>
+        </div>
 
-        <button
-          type="button"
-          className={
-            activeTab === "issued"
-              ? "cert-tab cert-tab-active"
-              : "cert-tab"
-          }
-          onClick={() => handleTabChange("issued")}
-        >
-          <FiAward />
-          Generated Certificates
-        </button>
+       <div className="cg-heading-right">
+          <span>{pagination.total} Records</span>
+
+          <div className="cg-view" role="group" aria-label="Choose layout">
+            <button
+              type="button"
+              className={viewMode === "row" ? "active" : ""}
+              aria-pressed={viewMode === "row"}
+              onClick={() => changeView("row")}
+            >
+              <FiList /> Row
+            </button>
+            <button
+              type="button"
+              className={viewMode === "grid" ? "active" : ""}
+              aria-pressed={viewMode === "grid"}
+              onClick={() => changeView("grid")}
+            >
+              <FiGrid /> Grid
+            </button>
+          </div>
+        </div>
+
+       
       </div>
 
-      {/* Search and filters */}
-      <div className="certificates-toolbar">
-        <form
-          className="cert-search-form"
-          onSubmit={handleSearch}
-        >
-          <FiSearch />
+      <div className="common-card">
+        <div className="panel-header">
+          <div>
+        <h3>{isEligible ? "Students ready for a certificate" : "Certificate records"}</h3>
 
+          </div>
+
+
+
+          <form className="rightfilter" onSubmit={handleSearch}>
+          <div className="input-search">
+            <FiSearch />
           <input
             type="text"
             value={searchInput}
-            onChange={(event) =>
-              setSearchInput(event.target.value)
-            }
+            onChange={(event) => setSearchInput(event.target.value)}
             placeholder={
-              activeTab === "eligible"
-                ? "Search student, roll number or course..."
-                : "Search certificate number, student or course..."
+              isEligible
+                ? "Student, roll no. or course"
+                : "Certificate no., student or course"
             }
+            aria-label="Search"
           />
-
-          {searchInput && (
-            <button
-              type="button"
-              className="cert-search-clear"
-              onClick={handleClearSearch}
-              aria-label="Clear search"
-            >
-              <FiX />
-            </button>
-          )}
-
-          <button type="submit">Search</button>
-        </form>
-
-        {activeTab === "issued" && (
-          <div className="cert-filter-group">
+          </div>
+            {!isEligible && (
+          <div className="cg-toolbar-filters">
+          <div className="input-search">
             <select
               value={businessStatus}
               onChange={(event) =>
-                handleFilterChange(
-                  "businessStatus",
-                  event.target.value
-                )
+                handleFilterChange("businessStatus", event.target.value)
               }
-              aria-label="Certificate business status"
+              aria-label="Certificate status"
             >
               <option value="All">All statuses</option>
               <option value="Generated">Generated</option>
               <option value="Shared">Shared</option>
               <option value="Revoked">Revoked</option>
             </select>
+          </div>
 
-            <select
+          <div className="input-search">
+             <select
               value={generationState}
               onChange={(event) =>
-                handleFilterChange(
-                  "generationState",
-                  event.target.value
-                )
+                handleFilterChange("generationState", event.target.value)
               }
-              aria-label="PDF generation status"
+              aria-label="PDF status"
             >
-              <option value="All">All generation states</option>
+              <option value="All">All PDF states</option>
               <option value="Generated">PDF Generated</option>
               <option value="Generating">Generating</option>
               <option value="Failed">Failed</option>
             </select>
           </div>
+          </div>
         )}
+
+        </form>
+       
+
+
+
+        </div>
+
+      
+ 
+
+
+     
+
+      {loading ? (
+        <div className="cardbody">
+          <div className="cg-grid" aria-label="Loading">
+          {[1, 2, 3].map((item) => (
+            <div key={item} className="cg-card  cg-skeleton" />
+          ))}
+        </div>
+        </div>
+      ) : currentItemCount === 0 ? (
+        <div className="cg-empty">
+          <FiFileText />
+          <h3>{isEligible ? "No students waiting" : "No certificates found"}</h3>
+          <p>
+            {isEligible
+              ? "Students appear here after their exam result is published."
+              : "Try another search or filter, or generate a new certificate."}
+          </p>
+        </div>
+      ) : viewMode === "row" && isEligible ? (
+
+       <div className="common-card">
+         <div className="common-table-wrapper">
+          <table className="common-table">
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Course</th>
+              <th>Result</th>
+              <th>Published</th>
+              <th className="cg-right">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {eligibleResults.map((item) => {
+              const busy = generatingId === item.resultId;
+
+              return (
+                <tr key={item.resultId}>
+                  <td data-label="Student">
+                    <div className="admission-student-profile">
+                      <div className="admission-student-fallback">
+                        {getInitials(item.student?.name)}
+                      </div>
+                      <div className="admission-student-info">
+                        <strong>{item.student?.name || "Student"}</strong>
+                        Roll No. {item.student?.rollNo || "—"}
+                      </div>
+                    </div>
+                  </td>
+                  <td data-label="Course">
+                    <strong className="tabletitle">{item.course?.name || "—"}</strong>
+                    <small>{getCertificateTypeLabel(item.certificateType)}</small>
+                  </td>
+                  <td data-label="Result">
+                    <strong className="tabletitle">
+                      {formatNumber(item.result?.obtainedMarks)}/
+                      {formatNumber(item.exam?.totalMarks)} ·{" "}
+                      {formatNumber(item.result?.percentage)}%
+                    </strong>
+                    <br></br>
+                    <span className={`cg-pill cg-${toClass(item.result?.passStatus || "Fail")}`}>
+                      {item.result?.passStatus || "Fail"}
+                    </span>
+                  </td>
+                  <td data-label="Published">
+                    {formatDate(item.result?.publishedAt)}
+                  </td>
+                  <td className="cg-right">
+                    <button
+                      type="button"
+                      className="cg-btn cg-btn-primary cg-btn-generate"
+                      onClick={() => handleGenerate(item)}
+                      disabled={Boolean(generatingId)}
+                    >
+                      {busy ? <FiRefreshCw className="cg-spin" /> : <FiAward />}
+                      {busy ? "Generating..." : "Generate"}
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        </div>
+       </div>
+      ) : viewMode === "row" ? (
+        <div className="common-card">
+        <div className="common-table-wrapper">
+        <table className="common-table">
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Certificate</th>
+              <th>Course</th>
+              <th>Result</th>
+              <th>Status</th>
+              <th className="cg-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {certificates.map((item) => {
+              const name =
+                item.studentNameSnapshot || getStudentName(item.student_id);
+              const hasPdf =
+                item.generationState === "Generated" && item.certificateUrl;
+
+              return (
+                <tr key={item._id}>
+                  <td data-label="Student">
+                    <div className="admission-student-profile">
+                      <div className="admission-student-fallback">
+                        {getInitials(name)}
+                      </div>
+                      <div className="admission-student-info">
+                        <strong>{name}</strong>
+                           Roll No.{" "} {item.rollNoSnapshot || item.student_id?.rollNo || "—"}
+                      </div>
+                    </div>
+
+                  </td>
+                  <td data-label="Certificate">
+                    <strong className="tabletitle">{item.certificateNo || "—"}</strong>
+                  
+                      
+                        
+                   
+                    
+                   
+                    {formatDate(item.issueDate)}
+                  </td>
+                  <td >
+                    <span className="tabletitle">
+                    {item.courseNameSnapshot ||
+                        item.course_id?.courseTitle ||
+                        "—"}</span> </td>
+                  <td data-label="Result">
+                    <strong className="tabletitle">
+                      {formatNumber(item.obtainedMarksSnapshot)}/
+                      {formatNumber(item.totalMarksSnapshot)} ·{" "}
+                      {formatNumber(item.percentageSnapshot)}%
+                    </strong>
+                    <span className="gap-blank-10"></span>
+                    <span className={`cg-pill cg-${toClass(item.passStatusSnapshot)}`}>
+                      {item.passStatusSnapshot || "—"}
+                    </span>
+                  </td>
+                  <td data-label="Status">
+                    <span className={`cg-pill cg-${toClass(item.status)}`}>
+                      {item.status || "—"}
+                    </span>
+                   <span className="gap-blank-10"></span>
+                    <small>PDF: {item.generationState || "Unknown"}</small>
+                  <span className="gap-blank-5"></span>
+                    {item.generationState === "Failed" && item.generationError && (
+                      <small className="cg-error">{item.generationError}</small>
+                    )}
+                  </td>
+                  <td className="cg-right">
+                    <div className="cg-row-actions">
+                      <CertificateShareAction
+                          certificate={item}
+                          onShared={() => loadData(true)}
+                        />
+
+                      <button
+                        type="button"
+                        className="tablebtn accept"
+                        onClick={() => handleViewCertificate(item)}
+                      >
+                        <FiEye /> View
+                      </button>
+                      <button
+                        type="button"
+                        className="tablebtn cancle"
+                        onClick={() => handleOpenPdf(item.certificateUrl)}
+                        disabled={!hasPdf}
+                      >
+                        <FiDownload /> PDF
+                      </button>
+                     
+                        
+                     
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        </div>
+        </div>
+      ) : isEligible ? (
+       <div className="cardbody">
+         <div className="cg-grid">
+          {eligibleResults.map((item) => {
+            const busy = generatingId === item.resultId;
+
+            return (
+              <article key={item.resultId} className="cg-card common-card">
+                <div className="cg-person">
+                  <span className="cg-avatar">
+                    {getInitials(item.student?.name)}
+                  </span>
+                  <div>
+                    <h3>{item.student?.name || "Student"}</h3>
+                    <small>Roll No. {item.student?.rollNo || "—"}</small>
+                  </div>
+                  <span className={`cg-pill cg-${toClass(item.result?.passStatus || "Fail")}`}>
+                    {item.result?.passStatus || "Fail"}
+                  </span>
+                </div>
+
+                <div className="cg-course">
+                  <strong>{item.course?.name || "—"}</strong>
+                  <small>{item.course?.duration || ""}</small>
+                </div>
+
+                <dl className="cg-facts">
+                  <div>
+                    <dt>Marks</dt>
+                    <dd>
+                      {formatNumber(item.result?.obtainedMarks)}/
+                      {formatNumber(item.exam?.totalMarks)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Score</dt>
+                    <dd>{formatNumber(item.result?.percentage)}%</dd>
+                  </div>
+                  <div>
+                    <dt>Published</dt>
+                    <dd>{formatDate(item.result?.publishedAt)}</dd>
+                  </div>
+                </dl>
+
+                <p className="cg-type">
+                  <FiAward /> {getCertificateTypeLabel(item.certificateType)}
+                </p>
+
+                <button
+                  type="button"
+                  className="themebtn"
+                  onClick={() => handleGenerate(item)}
+                  disabled={Boolean(generatingId)}
+                >
+                  {busy ? <FiRefreshCw className="cg-spin" /> : <FiAward />}
+                  {busy ? "Generating..." : "Generate Certificate"}
+                </button>
+              </article>
+            );
+          })}
+        </div>
+       </div>
+      ) : (
+       <div className="cardbody">
+         <div className="cg-grid">
+          {certificates.map((item) => {
+            const name =
+              item.studentNameSnapshot || getStudentName(item.student_id);
+            const hasPdf =
+              item.generationState === "Generated" && item.certificateUrl;
+
+            return (
+              <article key={item._id} className="cg-card common-card cg-certificate">
+                <div className="cg-paper">
+                  <FiAward />
+                  <small>{getCertificateTypeLabel(item.certificateType)}</small>
+                  <h3>{name}</h3>
+                  <p>
+                    {item.courseNameSnapshot ||
+                      item.course_id?.courseTitle ||
+                      "—"}
+                  </p>
+                  <code>{item.certificateNo || "—"}</code>
+                </div>
+
+                <p className="cg-meta">
+                  Roll No. {item.rollNoSnapshot || item.student_id?.rollNo || "—"}
+                  {" · "}Issued {formatDate(item.issueDate)}
+                </p>
+                <p className="cg-meta">
+                  {formatNumber(item.obtainedMarksSnapshot)}/
+                  {formatNumber(item.totalMarksSnapshot)} marks ·{" "}
+                  {formatNumber(item.percentageSnapshot)}% ·{" "}
+                  {item.passStatusSnapshot || "—"}
+                </p>
+
+                <div className="cg-badges">
+                  <span className={`cg-pill cg-${toClass(item.generationState)}`}>
+                    PDF: {item.generationState || "Unknown"}
+                  </span>
+                  <span className={`cg-pill cg-${toClass(item.status)}`}>
+                    {item.status || "—"}
+                  </span>
+                </div>
+
+                {item.generationState === "Failed" && item.generationError && (
+                  <p className="cg-error">{item.generationError}</p>
+                )}
+
+                <div className="cg-actions">
+                  <button
+                    type="button"
+                    className="tablebtn accept"
+                    onClick={() => handleViewCertificate(item)}
+                  >
+                    <FiEye /> Details
+                  </button>
+
+                  {hasPdf && (
+                    <button
+                      type="button"
+                      className="tablebtn cancle"
+                      onClick={() => handleOpenPdf(item.certificateUrl)}
+                    >
+                      <FiDownload /> Open PDF
+                    </button>
+                  )}
+
+                 
+                    <CertificateShareAction
+                      certificate={item}
+                      onShared={() => loadData(true)}
+                    />
+                  
+                </div>
+              </article>
+            );
+          })}
+        </div>
+       </div>
+      )}
+
+      {!loading && currentItemCount > 0 && (
+        <Pagination
+          page={pagination.page || page}
+          totalPages={pagination.totalPages || 1}
+          total={pagination.total || 0}
+          itemCount={currentItemCount}
+          itemLabel={isEligible ? "eligible results" : "certificates"}
+          limit={pageSize}
+          loading={loading}
+          onPageChange={handlePageChange}
+          onLimitChange={handlePageSizeChange}
+        />
+      )}
+
       </div>
-
-      {/* Eligible results */}
-      {activeTab === "eligible" && (
-        <section className="certificates-table-card">
-          <div className="cert-table-heading">
-            <div>
-              <h2>Eligible Students</h2>
-              <p>
-                Published exam results available for certificate
-                generation.
-              </p>
-            </div>
-
-            <span className="cert-record-count">
-              {pagination.total} records
-            </span>
-          </div>
-
-          {loading ? (
-            <div className="cert-table-state">
-              <span className="cert-loader" />
-              <p>Loading eligible results...</p>
-            </div>
-          ) : eligibleResults.length === 0 ? (
-            <div className="cert-table-state">
-              <FiFileText />
-              <h3>No eligible results found</h3>
-              <p>
-                Published exam results that do not already have
-                an active certificate will appear here.
-              </p>
-            </div>
-          ) : (
-            <>
-              <div className="cert-table-scroll">
-                <table className="certificates-table">
-                  <thead>
-                    <tr>
-                      <th>Student</th>
-                      <th>Course</th>
-                      <th>Exam Result</th>
-                      <th>Certificate Type</th>
-                      <th>Published Date</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {eligibleResults.map((item) => (
-                      <tr key={item.resultId}>
-                        <td>
-                          <div className="cert-student-cell">
-                            <div className="cert-student-avatar">
-                              {item.student?.name
-                                ?.charAt(0)
-                                ?.toUpperCase() || "S"}
-                            </div>
-
-                            <div>
-                              <strong>
-                                {item.student?.name || "Student"}
-                              </strong>
-                              <span>
-                                Roll No:{" "}
-                                {item.student?.rollNo || "—"}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td>
-                          <strong className="cert-primary-text">
-                            {item.course?.name || "—"}
-                          </strong>
-                          <span className="cert-cell-subtext">
-                            {item.course?.duration || ""}
-                          </span>
-                        </td>
-
-                        <td>
-                          <div className="cert-result-cell">
-                            <strong>
-                              {formatNumber(
-                                item.result?.obtainedMarks
-                              )}
-                              /
-                              {formatNumber(
-                                item.exam?.totalMarks
-                              )}
-                            </strong>
-
-                            <span>
-                              {formatNumber(
-                                item.result?.percentage
-                              )}
-                              %
-                            </span>
-
-                            <span
-                              className={`cert-result-pill ${getResultClass(
-                                item.result?.passStatus
-                              )}`}
-                            >
-                              {item.result?.passStatus || "Fail"}
-                            </span>
-                          </div>
-                        </td>
-
-                        <td>
-                          <span className="cert-type-text">
-                            {getCertificateTypeLabel(
-                              item.certificateType
-                            )}
-                          </span>
-                        </td>
-
-                        <td>
-                          {formatDate(
-                            item.result?.publishedAt
-                          )}
-                        </td>
-
-                        <td>
-                          <button
-                            type="button"
-                            className="cert-generate-button"
-                            onClick={() => handleGenerate(item)}
-                            disabled={
-                              generatingId === item.resultId
-                            }
-                          >
-                            {generatingId === item.resultId ? (
-                              <>
-                                <span className="cert-button-loader" />
-                                Generating
-                              </>
-                            ) : (
-                              <>
-                                <FiAward />
-                                Generate
-                              </>
-                            )}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <Pagination
-                page={pagination.page || page}
-                totalPages={pagination.totalPages || 1}
-                total={pagination.total || 0}
-                itemCount={currentItemCount}
-                itemLabel="eligible results"
-                limit={pageSize}
-                loading={loading}
-                onPageChange={handlePageChange}
-                onLimitChange={handlePageSizeChange}
-              />
-            </>
-          )}
-        </section>
-      )}
-
-      {/* Generated certificates */}
-      {activeTab === "issued" && (
-        <section className="certificates-table-card">
-          <div className="cert-table-heading">
-            <div>
-              <h2>Certificate Records</h2>
-              <p>
-                Review generated PDFs and certificate generation
-                status.
-              </p>
-            </div>
-
-            <span className="cert-record-count">
-              {pagination.total} records
-            </span>
-          </div>
-
-          {loading ? (
-            <div className="cert-table-state">
-              <span className="cert-loader" />
-              <p>Loading certificates...</p>
-            </div>
-          ) : certificates.length === 0 ? (
-            <div className="cert-table-state">
-              <FiAward />
-              <h3>No certificates found</h3>
-              <p>
-                Generated certificate records will appear here.
-              </p>
-            </div>
-          ) : (
-            <>
-              <div className="cert-table-scroll">
-                <table className="certificates-table">
-                  <thead>
-                    <tr>
-                      <th>Certificate No.</th>
-                      <th>Student</th>
-                      <th>Course</th>
-                      <th>Result</th>
-                      <th>PDF Status</th>
-                      <th>Certificate Status</th>
-                      <th>Issue Date</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {certificates.map((item) => (
-                      <tr key={item._id}>
-                        <td>
-                          <strong className="cert-number">
-                            {item.certificateNo || "—"}
-                          </strong>
-                          <span className="cert-cell-subtext">
-                            {getCertificateTypeLabel(
-                              item.certificateType
-                            )}
-                          </span>
-                        </td>
-
-                        <td>
-                          <strong className="cert-primary-text">
-                            {item.studentNameSnapshot ||
-                              getStudentName(item.student_id)}
-                          </strong>
-                          <span className="cert-cell-subtext">
-                            Roll No:{" "}
-                            {item.rollNoSnapshot ||
-                              item.student_id?.rollNo ||
-                              "—"}
-                          </span>
-                        </td>
-
-                        <td>
-                          {item.courseNameSnapshot ||
-                            item.course_id?.courseTitle ||
-                            "—"}
-                        </td>
-
-                        <td>
-                          <div className="cert-result-cell">
-                            <strong>
-                              {formatNumber(
-                                item.obtainedMarksSnapshot
-                              )}
-                              /
-                              {formatNumber(
-                                item.totalMarksSnapshot
-                              )}
-                            </strong>
-
-                            <span>
-                              {formatNumber(
-                                item.percentageSnapshot
-                              )}
-                              %
-                            </span>
-
-                            <span
-                              className={`cert-result-pill ${getResultClass(
-                                item.passStatusSnapshot
-                              )}`}
-                            >
-                              {item.passStatusSnapshot || "—"}
-                            </span>
-                          </div>
-                        </td>
-
-                        <td>
-                          <span
-                            className={`cert-status-pill ${getGenerationClass(
-                              item.generationState
-                            )}`}
-                          >
-                            {item.generationState || "Unknown"}
-                          </span>
-
-                          {item.generationState === "Failed" &&
-                            item.generationError && (
-                              <span
-                                className="cert-cell-subtext cert-error-detail"
-                                title={item.generationError}
-                              >
-                                {item.generationError}
-                              </span>
-                            )}
-                        </td>
-
-                        <td>
-                          <span
-                            className={`cert-status-pill ${getBusinessStatusClass(
-                              item.status
-                            )}`}
-                          >
-                            {item.status || "—"}
-                          </span>
-                        </td>
-
-                        <td>{formatDate(item.issueDate)}</td>
-
-                        <td>
-                          <div className="cert-row-actions">
-                            <button
-                              type="button"
-                              className="cert-icon-button"
-                              title="View certificate details"
-                              onClick={() =>
-                                handleViewCertificate(item)
-                              }
-                            >
-                              <FiEye />
-                            </button>
-
-                            {item.generationState === "Generated" &&
-                              item.certificateUrl && (
-                                <button
-                                  type="button"
-                                  className="cert-icon-button cert-download-button"
-                                  title="Open PDF"
-                                  onClick={() =>
-                                    handleOpenPdf(
-                                      item.certificateUrl
-                                    )
-                                  }
-                                >
-                                  <FiDownload />
-                                </button>
-                              )}
-
-                            <CertificateShareAction
-                              certificate={item}
-                              onShared={() => loadData(true)}
-                            />
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <Pagination
-                page={pagination.page || page}
-                totalPages={pagination.totalPages || 1}
-                total={pagination.total || 0}
-                itemCount={currentItemCount}
-                itemLabel="certificates"
-                limit={pageSize}
-                loading={loading}
-                onPageChange={handlePageChange}
-                onLimitChange={handlePageSizeChange}
-              />
-            </>
-          )}
-        </section>
-      )}
-
       {/* Certificate detail modal */}
       {selected && (
         <div
-          className="cert-modal-overlay"
+          className="cg-modal-overlay"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
               setSelectedCertificate(null);
@@ -964,14 +977,14 @@ const Certificates = () => {
           }}
         >
           <div
-            className="cert-modal"
+            className="cg-modal"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="cert-modal-title"
+            aria-labelledby="cg-modal-title"
           >
-            <div className="cert-modal-header">
+            <div className="cg-modal-header">
               <div>
-                <h2 id="cert-modal-title">
+                <h2 id="cg-modal-title">
                   Certificate Details
                 </h2>
                 <p>
@@ -981,7 +994,7 @@ const Certificates = () => {
 
               <button
                 type="button"
-                className="cert-modal-close"
+                className="cg-modal-close"
                 onClick={() =>
                   setSelectedCertificate(null)
                 }
@@ -992,15 +1005,15 @@ const Certificates = () => {
             </div>
 
             {detailLoading ? (
-              <div className="cert-modal-loading">
-                <span className="cert-loader" />
+              <div className="cg-modal-loading">
+                <span className="cg-loader" />
                 <p>Loading certificate details...</p>
               </div>
             ) : (
               <>
-                <div className="cert-modal-body">
-                  <div className="cert-detail-highlight">
-                    <div className="cert-detail-award">
+                <div className="cg-modal-body">
+                  <div className="cg-detail-highlight">
+                    <div className="cg-detail-award">
                       <FiAward />
                     </div>
 
@@ -1012,7 +1025,7 @@ const Certificates = () => {
                     </div>
                   </div>
 
-                  <div className="cert-detail-grid">
+                  <div className="cg-detail-grid">
                     <DetailItem
                       label="Student Name"
                       value={
@@ -1099,7 +1112,7 @@ const Certificates = () => {
                   </div>
 
                   {selected.generationError && (
-                    <div className="cert-detail-error">
+                    <div className="cg-detail-error">
                       <FiAlertCircle />
                       <div>
                         <strong>Generation error</strong>
@@ -1109,19 +1122,19 @@ const Certificates = () => {
                   )}
 
                   {selected.auditHistory?.length > 0 && (
-                    <div className="cert-audit-section">
+                    <div className="cg-audit-section">
                       <h3>Activity History</h3>
 
-                      <div className="cert-audit-list">
+                      <div className="cg-audit-list">
                         {selected.auditHistory
                           .slice()
                           .reverse()
                           .map((entry, index) => (
                             <div
-                              className="cert-audit-item"
+                              className="cg-audit-item"
                               key={`${entry.action}-${index}`}
                             >
-                              <span className="cert-audit-dot" />
+                              <span className="cg-audit-dot" />
 
                               <div>
                                 <strong>
@@ -1145,10 +1158,10 @@ const Certificates = () => {
                   )}
                 </div>
 
-                <div className="cert-modal-footer">
+                <div className="cg-modal-footer">
                   <button
                     type="button"
-                    className="cert-secondary-button"
+                    className="cg-btn cg-btn-light"
                     onClick={() =>
                       setSelectedCertificate(null)
                     }
@@ -1160,7 +1173,7 @@ const Certificates = () => {
                     selected.certificateUrl && (
                       <button
                         type="button"
-                        className="cert-generate-button"
+                        className="cg-btn cg-btn-primary"
                         onClick={() =>
                           handleOpenPdf(
                             selected.certificateUrl
@@ -1182,7 +1195,7 @@ const Certificates = () => {
 };
 
 const DetailItem = ({ label, value }) => (
-  <div className="cert-detail-item">
+  <div className="cg-detail-item">
     <span>{label}</span>
     <strong>{value || "—"}</strong>
   </div>
