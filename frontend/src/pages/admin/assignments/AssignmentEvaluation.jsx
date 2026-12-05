@@ -1,18 +1,20 @@
-
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import {
+  FiAlertCircle,
   FiArrowLeft,
   FiBookOpen,
   FiCalendar,
+  FiCheck,
   FiCheckCircle,
+  FiClock,
   FiDownload,
   FiFileText,
-  FiSave,
-  FiUser,
-  FiAlertCircle,
+  FiInfo,
   FiRefreshCw,
+  FiSave,
+  FiSend,
 } from "react-icons/fi";
 
 import {
@@ -28,9 +30,31 @@ import notification, {
 
 import "./AssignmentEvaluation.css";
 
-// ----------------------------------------------------
-// HELPERS
-// ----------------------------------------------------
+/* ------------------------------------------------------------------ */
+/* CONSTANTS                                                           */
+/* ------------------------------------------------------------------ */
+
+const FEEDBACK_MAX = 10000;
+
+// One-click phrases that get added to the feedback box.
+const FEEDBACK_SUGGESTIONS = [
+  "Well done, good work!",
+  "Good effort. Please add more detail.",
+  "Please recheck your calculations.",
+  "Presentation needs improvement.",
+];
+
+const SUBMISSION_STATUS_LABELS = {
+  Pending: "Not submitted",
+  Submitted: "Submitted",
+  Late: "Submitted late",
+  UnderEvaluation: "Being checked",
+  Evaluated: "Graded",
+};
+
+/* ------------------------------------------------------------------ */
+/* HELPERS                                                             */
+/* ------------------------------------------------------------------ */
 
 const getRoot = (response) =>
   response?.data?.data ?? response?.data ?? {};
@@ -68,10 +92,7 @@ const saveBlob = (blob, filename) => {
     throw new Error("Downloaded file is empty.");
   }
 
-  const fileBlob =
-    blob instanceof Blob
-      ? blob
-      : new Blob([blob]);
+  const fileBlob = blob instanceof Blob ? blob : new Blob([blob]);
 
   const url = window.URL.createObjectURL(fileBlob);
   const anchor = document.createElement("a");
@@ -89,19 +110,22 @@ const saveBlob = (blob, filename) => {
   }, 1000);
 };
 
-const getEvaluationStatus = (evaluation) => {
-  if (!evaluation) return "Not evaluated";
+const getInitials = (student) => {
+  const first = student?.firstName?.[0] || "";
+  const last = student?.surname?.[0] || "";
 
-  if (evaluation.status === "Published") return "Published";
-
-  if (evaluation.status === "Draft") return "Draft";
-
-  return evaluation.status || "Not evaluated";
+  return (first + last).toUpperCase() || "?";
 };
 
-// ----------------------------------------------------
-// COMPONENT
-// ----------------------------------------------------
+// Rounds to 2 decimals so buttons like "75%" never give 18.7500001.
+const roundMarks = (value) => String(Math.round(value * 100) / 100);
+
+const toMarksString = (value) =>
+  value !== undefined && value !== null ? String(value) : "";
+
+/* ------------------------------------------------------------------ */
+/* COMPONENT                                                           */
+/* ------------------------------------------------------------------ */
 
 export default function AssignmentEvaluation() {
   const { id, submissionId } = useParams();
@@ -111,6 +135,7 @@ export default function AssignmentEvaluation() {
 
   const [marks, setMarks] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [showErrors, setShowErrors] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -119,66 +144,56 @@ export default function AssignmentEvaluation() {
 
   const [loadError, setLoadError] = useState("");
 
-  // --------------------------------------------------
-  // LOAD EVALUATION DETAILS
-  // --------------------------------------------------
+  /* ---------------- LOAD DETAILS ----------------
+     silent = true refreshes data without the full-page loader,
+     so the screen doesn't jump after saving.
+  ------------------------------------------------ */
 
-  const loadDetails = useCallback(async (showErrorToast = false) => {
-    if (!submissionId) {
-      setLoadError("Submission ID is missing.");
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    setLoadError("");
-
-    try {
-      const response = await getSubmissionEvaluation(submissionId);
-      const root = getRoot(response);
-
-      if (
-        !root.assignment ||
-        !root.submission
-      ) {
-        throw new Error(
-          "The server returned incomplete submission details."
-        );
+  const loadDetails = useCallback(
+    async ({ toast = false, silent = false } = {}) => {
+      if (!submissionId) {
+        setLoadError("Submission ID is missing.");
+        setLoading(false);
+        return;
       }
 
-      setDetails(root);
+      if (!silent) setLoading(true);
+      setLoadError("");
 
-      const evaluation = root.evaluation;
+      try {
+        const response = await getSubmissionEvaluation(submissionId);
+        const root = getRoot(response);
 
-      setMarks(
-        evaluation?.marksObtained !== undefined &&
-        evaluation?.marksObtained !== null
-          ? String(evaluation.marksObtained)
-          : ""
-      );
+        if (!root.assignment || !root.submission) {
+          throw new Error(
+            "The server returned incomplete submission details."
+          );
+        }
 
-      setFeedback(evaluation?.feedback || "");
+        setDetails(root);
+        setMarks(toMarksString(root.evaluation?.marksObtained));
+        setFeedback(root.evaluation?.feedback || "");
+        setShowErrors(false);
+      } catch (error) {
+        const message = getApiErrorMessage(error);
 
-    } catch (error) {
-      const message = getApiErrorMessage(error);
+        setLoadError(message);
 
-      setLoadError(message);
-
-      if (showErrorToast) {
-        notification.error(message);
+        if (toast) {
+          notification.error(message);
+        }
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [submissionId]);
+    },
+    [submissionId]
+  );
 
   useEffect(() => {
     loadDetails();
   }, [loadDetails]);
 
-  // --------------------------------------------------
-  // DERIVED DATA
-  // --------------------------------------------------
+  /* ---------------- DERIVED DATA ---------------- */
 
   const assignment = details?.assignment;
   const submission = details?.submission;
@@ -189,87 +204,85 @@ export default function AssignmentEvaluation() {
   const totalMarks = Number(assignment?.total_marks || 0);
 
   const isPublished = evaluation?.status === "Published";
-
   const isDraft = evaluation?.status === "Draft";
+  const hasEvaluation = Boolean(evaluation);
 
-  const evaluationStatus = getEvaluationStatus(evaluation);
+  const studentName =
+    [student?.firstName, student?.surname].filter(Boolean).join(" ") ||
+    "Unknown student";
 
-  const studentName = [
-    student?.firstName,
-    student?.surname,
-  ]
-    .filter(Boolean)
-    .join(" ") || "Unknown student";
-
-  const savedMarks =
-    evaluation?.marksObtained !== undefined &&
-    evaluation?.marksObtained !== null
-      ? String(evaluation.marksObtained)
-      : "";
-
+  const savedMarks = toMarksString(evaluation?.marksObtained);
   const savedFeedback = evaluation?.feedback || "";
 
-  // Detect changes that have not yet been saved.
-  const isDirty = useMemo(() => {
-    return (
-      marks !== savedMarks ||
-      feedback !== savedFeedback
-    );
-  }, [marks, feedback, savedMarks, savedFeedback]);
-
-  // Check whether an existing evaluation belongs to
-  // the latest submission version.
-  const isStaleEvaluation = Boolean(
-    evaluation?.submissionVersion_id &&
-    version?.id &&
-    String(evaluation.submissionVersion_id) !==
-      String(version.id)
+  // True when the admin typed something that is not saved yet.
+  const isDirty = useMemo(
+    () => marks !== savedMarks || feedback !== savedFeedback,
+    [marks, feedback, savedMarks, savedFeedback]
   );
 
-  // --------------------------------------------------
-  // NAVIGATION
-  // --------------------------------------------------
+  // Warn before closing the tab with unsaved work.
+  useEffect(() => {
+    if (!isDirty) return undefined;
 
-  const handleBack = () => {
-    navigate(`/admin/assignments/${id}/submissions`);
+    const warn = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    window.addEventListener("beforeunload", warn);
+
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isDirty]);
+
+  // The saved evaluation belongs to an older version of the work.
+  const isStaleEvaluation = Boolean(
+    evaluation?.submissionVersion_id &&
+      version?.id &&
+      String(evaluation.submissionVersion_id) !== String(version.id)
+  );
+
+  // Publishing needs a fresh save first in these cases.
+  const needsSaveBeforePublish =
+    !hasEvaluation || !isDraft || isDirty || isStaleEvaluation;
+
+  const isBusy = saving || publishing;
+
+  /* ---------------- MARKS VALIDATION ---------------- */
+
+  const getMarksError = (value) => {
+    if (value === "") return "Enter the marks to continue.";
+
+    const numeric = Number(value);
+
+    if (!Number.isFinite(numeric) || numeric < 0) {
+      return "Marks must be 0 or more.";
+    }
+
+    if (numeric > totalMarks) {
+      return `Marks can't be more than ${totalMarks}.`;
+    }
+
+    return "";
   };
 
-  // --------------------------------------------------
-  // FORM VALIDATION
-  // --------------------------------------------------
+  const marksError =
+    marks !== "" || showErrors ? getMarksError(marks) : "";
+
+  const numericMarks = Number(marks);
+
+  const percentage =
+    marks !== "" && !getMarksError(marks) && totalMarks > 0
+      ? Math.round((numericMarks / totalMarks) * 100)
+      : null;
 
   const validateForm = () => {
-    if (
-      marks === "" ||
-      marks === null ||
-      marks === undefined
-    ) {
-      notification.warning("Please enter marks obtained.");
-      return false;
-    }
+    setShowErrors(true);
 
-    const numericMarks = Number(marks);
+    if (getMarksError(marks)) return false;
 
-    if (
-      !Number.isFinite(numericMarks) ||
-      numericMarks < 0
-    ) {
+    if (feedback.length > FEEDBACK_MAX) {
       notification.warning(
-        "Marks must be a valid non-negative number."
-      );
-      return false;
-    }
-
-    if (numericMarks > totalMarks) {
-      notification.warning(
-        `Marks cannot exceed ${totalMarks}.`
-      );
-      return false;
-    }
-
-    if (feedback.length > 10000) {
-      notification.warning(
-        "Feedback cannot exceed 10,000 characters."
+        "Feedback is too long. Please keep it under 10,000 characters."
       );
       return false;
     }
@@ -277,9 +290,63 @@ export default function AssignmentEvaluation() {
     return true;
   };
 
-  // --------------------------------------------------
-  // DOWNLOAD SUBMISSION FILE
-  // --------------------------------------------------
+  /* ---------------- STEPS ---------------- */
+
+  const steps = [
+    { label: "Check the work", done: true },
+    { label: "Enter marks", done: hasEvaluation && !isStaleEvaluation },
+    { label: "Publish to student", done: isPublished && !isStaleEvaluation },
+  ];
+
+  const activeStep = steps.findIndex((step) => !step.done);
+
+  const statusLabel = isStaleEvaluation
+    ? "Needs new grading"
+    : isPublished
+    ? "Published"
+    : isDraft
+    ? "Draft (private)"
+    : "Not graded yet";
+
+  const statusTone = isStaleEvaluation
+    ? "warning"
+    : isPublished
+    ? "published"
+    : isDraft
+    ? "draft"
+    : "empty";
+
+  /* ---------------- HANDLERS ---------------- */
+
+  const handleBack = async () => {
+    if (isDirty) {
+      const leave = await notification.confirm({
+        title: "Leave without saving?",
+        text: "Your marks and feedback haven't been saved yet.",
+        confirmText: "Leave page",
+        cancelText: "Stay here",
+        icon: "warning",
+        confirmButtonColor: "#d97706",
+      });
+
+      if (!leave) return;
+    }
+
+    navigate(`/admin/assignments/${id}/submissions`);
+  };
+
+  const handleQuickMarks = (percent) => {
+    setMarks(roundMarks((totalMarks * percent) / 100));
+  };
+
+  const handleAddFeedback = (phrase) => {
+    setFeedback((current) => {
+      const trimmed = current.trim();
+      const next = trimmed ? `${trimmed} ${phrase}` : phrase;
+
+      return next.slice(0, FEEDBACK_MAX);
+    });
+  };
 
   const handleDownload = async (file) => {
     if (!file?.id || downloading) return;
@@ -287,14 +354,11 @@ export default function AssignmentEvaluation() {
     setDownloading(file.id);
 
     try {
-      const response = await downloadSubmissionFile(
-        submissionId,
-        file.id
-      );
+      const response = await downloadSubmissionFile(submissionId, file.id);
 
       saveBlob(response?.data, file.originalName);
 
-      notification.success("File download started.");
+      notification.success("Download started.");
     } catch (error) {
       notification.error(getApiErrorMessage(error));
     } finally {
@@ -302,23 +366,25 @@ export default function AssignmentEvaluation() {
     }
   };
 
-  // --------------------------------------------------
-  // SAVE EVALUATION AS DRAFT
-  // --------------------------------------------------
+  const persistEvaluation = () =>
+    saveSubmissionEvaluation(submissionId, {
+      marksObtained: Number(marks),
+      feedback: feedback.trim(),
+    });
 
+  // Save as a private draft. The student cannot see it yet.
   const handleSaveDraft = async () => {
-    if (saving || publishing) return;
-
+    if (isBusy) return;
     if (!validateForm()) return;
 
     // Editing a published result makes it private again.
     if (isPublished) {
       const confirmed = await notification.confirm({
-        title: "Edit published result?",
+        title: "Change a published result?",
         text:
-          "Saving changes will move this result back to Draft. " +
-          "The student will temporarily lose access to the published result until you publish it again.",
-        confirmText: "Yes",
+          "If you save, the result goes back to Draft and the student " +
+          "can't see it until you publish it again.",
+        confirmText: "Yes, save changes",
         cancelText: "Cancel",
         icon: "warning",
         confirmButtonColor: "#d97706",
@@ -330,20 +396,13 @@ export default function AssignmentEvaluation() {
     setSaving(true);
 
     try {
-      const response = await saveSubmissionEvaluation(
-        submissionId,
-        {
-          marksObtained: Number(marks),
-          feedback: feedback.trim(),
-        }
-      );
+      const response = await persistEvaluation();
 
       notification.success(
-        response?.data?.message ||
-        "Evaluation saved as Draft."
+        response?.data?.message || "Saved as draft. The student can't see it yet."
       );
 
-      await loadDetails(true);
+      await loadDetails({ toast: true, silent: true });
     } catch (error) {
       notification.error(getApiErrorMessage(error));
     } finally {
@@ -351,50 +410,18 @@ export default function AssignmentEvaluation() {
     }
   };
 
-  // --------------------------------------------------
-  // PUBLISH EVALUATION
-  // --------------------------------------------------
-
+  // One button for the common case: save what is typed, then publish.
   const handlePublish = async () => {
-    if (saving || publishing) return;
-
-    if (!evaluation) {
-      notification.warning(
-        "Save the evaluation as Draft before publishing."
-      );
-      return;
-    }
-
-    if (!isDraft) {
-      notification.warning(
-        "Only a Draft evaluation can be published."
-      );
-      return;
-    }
-
-    if (isStaleEvaluation) {
-      notification.warning(
-        "This evaluation belongs to an older submission version. Save a new evaluation for the latest submission first."
-      );
-      return;
-    }
-
-    if (isDirty) {
-      notification.warning(
-        "You have unsaved changes. Save the Draft before publishing."
-      );
-      return;
-    }
-
+    if (isBusy) return;
     if (!validateForm()) return;
 
     const confirmed = await notification.confirm({
-      title: "Publish evaluation?",
+      title: "Publish this result?",
       text:
-        `Publish ${marks} out of ${totalMarks} marks for ${studentName}? ` +
-        "The student will be able to view the marks and feedback.",
-      confirmText: "Yes",
-      cancelText: "Review again",
+        `${studentName} will see ${marks} out of ${totalMarks} marks` +
+        (feedback.trim() ? " and your feedback." : "."),
+      confirmText: "Yes, publish",
+      cancelText: "Go back",
       icon: "question",
       confirmButtonColor: "#2563eb",
     });
@@ -404,390 +431,491 @@ export default function AssignmentEvaluation() {
     setPublishing(true);
 
     try {
-      const response = await publishSubmissionEvaluation(
-        submissionId
-      );
+      if (needsSaveBeforePublish) {
+        await persistEvaluation();
+      }
+
+      const response = await publishSubmissionEvaluation(submissionId);
 
       notification.success(
-        response?.data?.message ||
-        "Evaluation published successfully."
+        response?.data?.message || "Result published. The student can now see it."
       );
 
-      await loadDetails(true);
+      await loadDetails({ toast: true, silent: true });
     } catch (error) {
       notification.error(getApiErrorMessage(error));
+
+      // Keep the page in sync in case the save worked but publishing didn't.
+      await loadDetails({ silent: true });
     } finally {
       setPublishing(false);
     }
   };
 
-  // --------------------------------------------------
-  // LOADING STATE
-  // --------------------------------------------------
+  /* ---------------- LOADING / ERROR ---------------- */
 
   if (loading) {
     return (
       <div className="ae-page">
-        <div className="ae-loading">
-          Loading submission details...
+        <div className="ae-loading" role="status">
+          <span className="ae-loader" />
+          Loading student's work...
         </div>
       </div>
     );
   }
-
-  // --------------------------------------------------
-  // ERROR STATE
-  // --------------------------------------------------
 
   if (!details || !assignment || !submission) {
     return (
       <div className="ae-page">
-        <div className="ae-alert ae-error">
-          {loadError || "Submission details could not be loaded."}
+        <div className="ae-alert ae-error" role="alert">
+          <FiAlertCircle />
+          <div>
+            <strong>We couldn't open this submission.</strong>
+            <p>{loadError || "Please try again in a moment."}</p>
+          </div>
         </div>
 
-        <div className="ae-actions">
+        <div className="ae-error-actions">
           <button
             type="button"
             className="ae-secondary-button"
-            onClick={handleBack}
+            onClick={() => navigate(`/admin/assignments/${id}/submissions`)}
           >
             <FiArrowLeft />
-            Back to Submissions
+            Back to submissions
           </button>
 
           <button
             type="button"
-            className="ae-save-button"
-            onClick={() => loadDetails(true)}
+            className="ae-primary-button"
+            onClick={() => loadDetails({ toast: true })}
           >
             <FiRefreshCw />
-            Retry
+            Try again
           </button>
         </div>
       </div>
     );
   }
 
-  // --------------------------------------------------
-  // MAIN UI
-  // --------------------------------------------------
+  /* ---------------- PRIMARY BUTTON TEXT ---------------- */
+
+  const publishLabel = publishing
+    ? needsSaveBeforePublish
+      ? "Saving & publishing..."
+      : "Publishing..."
+    : isPublished && !needsSaveBeforePublish
+    ? "Published"
+    : needsSaveBeforePublish
+    ? "Save & publish"
+    : "Publish to student";
+
+  /* ---------------- RENDER ---------------- */
 
   return (
     <div className="ae-page">
+     
+        <div class="page-header"><div>
+          <h1>Review &amp; grade</h1>
+          <p>Read the student's work, enter marks, then publish the result.</p>
+        </div>
 
-      {/* HEADER */}
-      <div className="ae-header">
-        <div>
-          <button
+     <div>
+         <button
             type="button"
-            className="ae-back-button"
+            className="themebtn"
             onClick={handleBack}
           >
             <FiArrowLeft />
-            Back to Submissions
+            Back to submissions
           </button>
 
-          <span className="ae-eyebrow">
-            ASSIGNMENT MANAGEMENT
-          </span>
-
-          <h1>Evaluate Submission</h1>
-
-          <p>
-            Review the student's latest work, award marks,
-            provide feedback and publish the result.
-          </p>
         </div>
-
-        <span
-          className={`ae-status ${
-            isPublished
-              ? "ae-status-published"
-              : "ae-status-draft"
-          }`}
-        >
-          {evaluationStatus}
+         <span className={`ae-status ae-status-${statusTone}`}>
+          {statusLabel}
         </span>
-      </div>
+     </div>
 
-      {/* ASSIGNMENT DETAILS */}
-      <section className="ae-card">
-        <div className="ae-card-heading">
-          <FiBookOpen />
 
-          <div>
-            <h2>{assignment.title || "Assignment"}</h2>
+      {/* PROGRESS STEPS */}
 
-            <p>
-              {assignment.course || "Course"} ·{" "}
-              {assignment.subject || "General assignment"}
-            </p>
-          </div>
-        </div>
+      <ol className="ae-steps" aria-label="Grading progress">
+        {steps.map((step, index) => {
+          const state = step.done
+            ? "done"
+            : index === activeStep
+            ? "active"
+            : "todo";
 
-        <div className="ae-meta-grid">
-          <div>
-            <span>Total marks</span>
-            <strong>{totalMarks}</strong>
-          </div>
+          return (
+            <li
+              key={step.label}
+              className={`ae-step ae-step-${state}`}
+              aria-current={state === "active" ? "step" : undefined}
+            >
+              <span className="ae-step-dot">
+                {step.done ? <FiCheck /> : index + 1}
+              </span>
+              {step.label}
+            </li>
+          );
+        })}
+      </ol>
 
-          <div>
-            <span>Due date</span>
-            <strong>{formatDate(assignment.dueAt)}</strong>
-          </div>
+      <div className="ae-layout">
+        {/* ============ LEFT: STUDENT'S WORK ============ */}
 
-          <div>
-            <span>Submission status</span>
-            <strong>{submission.status || "—"}</strong>
-          </div>
+        <div className="ae-column">
+          {/* SUBMITTED WORK */}
 
-          <div>
-            <span>Submission versions</span>
-            <strong>{submission.submissionCount || 1}</strong>
-          </div>
-        </div>
-      </section>
-
-      {/* STUDENT INFORMATION */}
-      <section className="ae-card">
-        <div className="ae-section-heading">
-          <div className="ae-section-icon">
-            <FiUser />
-          </div>
-
-          <div>
-            <h2>Student information</h2>
-            <p>
-              Student linked to this assignment submission.
-            </p>
-          </div>
-        </div>
-
-        <div className="ae-student-grid">
-          <div>
-            <span>Student name</span>
-            <strong>{studentName}</strong>
-          </div>
-
-          <div>
-            <span>Roll number</span>
-            <strong>{student?.rollNo || "—"}</strong>
-          </div>
-
-          <div>
-            <span>Email</span>
-            <strong>{student?.email || "—"}</strong>
-          </div>
-
-          <div>
-            <span>Mobile</span>
-            <strong>{student?.mobile || "—"}</strong>
-          </div>
-        </div>
-      </section>
-
-      {/* LATEST SUBMISSION */}
-      <section className="ae-card">
-        <div className="ae-section-heading">
-          <div className="ae-section-icon">
-            <FiFileText />
-          </div>
-
-          <div>
-            <h2>Latest submitted work</h2>
-
-            <p>
-              Version {version?.versionNumber || 1} · Submitted{" "}
-              {formatDate(version?.submittedAt)}
-            </p>
-          </div>
-        </div>
-
-        {version?.isLate && (
-          <div className="ae-late-note">
-            This submission was submitted after the assignment due date.
-          </div>
-        )}
-
-        {version?.comment && (
-          <div className="ae-comment">
-            <span>Student comment</span>
-            <p>{version.comment}</p>
-          </div>
-        )}
-
-        <div className="ae-file-list">
-          {(version?.files || []).length === 0 ? (
-            <p className="ae-muted">
-              No files were attached to this submission.
-            </p>
-          ) : (
-            version.files.map((file) => (
-              <div className="ae-file-row" key={file.id}>
-                <div className="ae-file-info">
-                  <FiFileText />
-
-                  <div>
-                    <strong>{file.originalName}</strong>
-                    <span>{formatSize(file.fileSize)}</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className="ae-download-button"
-                  onClick={() => handleDownload(file)}
-                  disabled={Boolean(downloading)}
-                >
-                  <FiDownload />
-
-                  {downloading === file.id
-                    ? "Downloading..."
-                    : "Download"}
-                </button>
+          <section className="ae-card common-card">
+            <div className="ae-card-head">
+              <div className="ae-card-icon">
+                <FiFileText />
               </div>
-            ))
-          )}
+
+              <div>
+                <h2>Student's work</h2>
+                <p>
+                  Version {version?.versionNumber || 1} · Submitted{" "}
+                  {formatDate(version?.submittedAt)}
+                </p>
+              </div>
+            </div>
+
+            {Number(submission.submissionCount) > 1 && (
+              <div className="ae-note ae-note-info">
+                <FiInfo />
+                <span>
+                  This student submitted {submission.submissionCount} times.
+                  You are looking at the latest version.
+                </span>
+              </div>
+            )}
+
+            {version?.isLate && (
+              <div className="ae-note ae-note-warning">
+                <FiClock />
+                <span>
+                  This work was submitted after the due date.
+                </span>
+              </div>
+            )}
+
+            {version?.comment && (
+              <div className="ae-comment">
+                <span>Message from the student</span>
+                <p>{version.comment}</p>
+              </div>
+            )}
+
+            <div className="ae-file-list">
+              {(version?.files || []).length === 0 ? (
+                <p className="ae-muted">
+                  The student didn't attach any files.
+                </p>
+              ) : (
+                version.files.map((file) => (
+                  <div className="ae-file-row" key={file.id}>
+                    <div className="ae-file-info">
+                      <FiFileText />
+
+                      <div>
+                        <strong>{file.originalName}</strong>
+                        <span>{formatSize(file.fileSize)}</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="ae-download-button"
+                      onClick={() => handleDownload(file)}
+                      disabled={Boolean(downloading)}
+                      title={`Download ${file.originalName || "file"}`}
+                    >
+                      <FiDownload />
+                      {downloading === file.id
+                        ? "Downloading..."
+                        : "Download"}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+
+          {/* STUDENT */}
+
+          <section className="ae-card common-card">
+            <div className="ae-student">
+              <div className="ae-avatar" aria-hidden="true">
+                {getInitials(student)}
+              </div>
+
+              <div className="ae-student-text">
+                <h2>{studentName}</h2>
+                <p>Roll no. {student?.rollNo || "—"}</p>
+              </div>
+            </div>
+
+            <dl className="ae-details">
+              <div>
+                <dt>Email</dt>
+                <dd>{student?.email || "—"}</dd>
+              </div>
+
+              <div>
+                <dt>Mobile</dt>
+                <dd>{student?.mobile || "—"}</dd>
+              </div>
+            </dl>
+          </section>
+
+          {/* ASSIGNMENT */}
+
+          <section className="ae-card common-card">
+            <div className="ae-card-head">
+              <div className="ae-card-icon">
+                <FiBookOpen />
+              </div>
+
+              <div>
+                <h2>{assignment.title || "Assignment"}</h2>
+                <p>
+                  {assignment.course || "Course"} ·{" "}
+                  {assignment.subject || "General assignment"}
+                </p>
+              </div>
+            </div>
+
+            <dl className="ae-details">
+              <div>
+                <dt>Total marks</dt>
+                <dd>{totalMarks}</dd>
+              </div>
+
+              <div>
+                <dt>Due date</dt>
+                <dd>{formatDate(assignment.dueAt)}</dd>
+              </div>
+
+              <div>
+                <dt>Submission status</dt>
+                <dd>
+                  {SUBMISSION_STATUS_LABELS[submission.status] ||
+                    submission.status ||
+                    "—"}
+                </dd>
+              </div>
+            </dl>
+          </section>
         </div>
-      </section>
 
-      {/* EVALUATION */}
-      <section className="ae-card ae-evaluation-card">
-        <div className="ae-section-heading">
-          <div className="ae-section-icon">
-            <FiCheckCircle />
-          </div>
+        {/* ============ RIGHT: GRADING PANEL ============ */}
 
-          <div>
-            <h2>Evaluation and feedback</h2>
+        <aside className="ae-column">
+          <section className="ae-card common-card  ae-grading">
+            <div className="ae-card-head">
+              <div className="ae-card-icon">
+                <FiCheckCircle />
+              </div>
 
-            <p>
-              Save as Draft to keep the result private,
-              or publish it for the student.
+              <div>
+                <h2>Marks &amp; feedback</h2>
+                <p>
+                  Save a draft to keep it private, or publish it for the
+                  student.
+                </p>
+              </div>
+            </div>
+
+            {/* NOTICES */}
+
+            {isPublished && !isStaleEvaluation && !isDirty && (
+              <div className="ae-note ae-note-success">
+                <FiCheckCircle />
+                <span>
+                  The student can see this result. If you change it, it goes
+                  back to Draft until you publish again.
+                </span>
+              </div>
+            )}
+
+            {isStaleEvaluation && (
+              <div className="ae-note ae-note-warning">
+                <FiAlertCircle />
+                <span>
+                  The student uploaded a newer version after this was
+                  graded. Check the latest work, then save new marks.
+                </span>
+              </div>
+            )}
+
+            {isDirty && (
+              <div className="ae-note ae-note-info">
+                <FiInfo />
+                <span>You have changes that are not saved yet.</span>
+              </div>
+            )}
+
+            {/* MARKS */}
+
+            <div className="ae-field">
+              <label htmlFor="ae-marks">
+                Marks <span aria-hidden="true">*</span>
+              </label>
+
+              <div
+                className={
+                  marksError
+                    ? "ae-marks-input ae-has-error"
+                    : "ae-marks-input"
+                }
+              >
+                <input
+                  id="ae-marks"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max={totalMarks}
+                  step="0.01"
+                  value={marks}
+                  onChange={(event) => setMarks(event.target.value)}
+                  placeholder="0"
+                  disabled={isBusy}
+                  aria-invalid={Boolean(marksError)}
+                  aria-describedby="ae-marks-help"
+                />
+
+                <span>out of {totalMarks}</span>
+              </div>
+
+              {percentage !== null && (
+                <div className="ae-progress" aria-hidden="true">
+                  <div
+                    className="ae-progress-bar"
+                    style={{ width: `${Math.min(percentage, 100)}%` }}
+                  />
+                </div>
+              )}
+
+              <small
+                id="ae-marks-help"
+                className={marksError ? "ae-error-text" : ""}
+                role={marksError ? "alert" : undefined}
+              >
+                {marksError ||
+                  (percentage !== null
+                    ? `${percentage}% of total marks`
+                    : `Enter a number from 0 to ${totalMarks}.`)}
+              </small>
+
+              <div className="ae-quick" role="group" aria-label="Quick marks">
+                <span>Quick fill:</span>
+
+                {[
+                  { label: "0", percent: 0 },
+                  { label: "50%", percent: 50 },
+                  { label: "75%", percent: 75 },
+                  { label: "Full marks", percent: 100 },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => handleQuickMarks(item.percent)}
+                    disabled={isBusy || totalMarks <= 0}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* FEEDBACK */}
+
+            <div className="ae-field">
+              <label htmlFor="ae-feedback">
+                Feedback for the student{" "}
+                <em className="ae-optional">(optional)</em>
+              </label>
+
+              <textarea
+                id="ae-feedback"
+                rows="6"
+                maxLength={FEEDBACK_MAX}
+                value={feedback}
+                onChange={(event) => setFeedback(event.target.value)}
+                placeholder="What went well? What can they improve?"
+                disabled={isBusy}
+              />
+
+              <div className="ae-quick" role="group" aria-label="Quick feedback">
+                <span>Add:</span>
+
+                {FEEDBACK_SUGGESTIONS.map((phrase) => (
+                  <button
+                    key={phrase}
+                    type="button"
+                    onClick={() => handleAddFeedback(phrase)}
+                    disabled={isBusy}
+                  >
+                    {phrase}
+                  </button>
+                ))}
+              </div>
+
+              <small className="ae-counter">
+                {feedback.length.toLocaleString("en-IN")} /{" "}
+                {FEEDBACK_MAX.toLocaleString("en-IN")} characters
+              </small>
+            </div>
+
+            {/* ACTIONS */}
+
+            <div className="ae-actions">
+              <button
+                type="button"
+                className="ae-secondary-button"
+                onClick={handleSaveDraft}
+                disabled={isBusy || (!isDirty && hasEvaluation)}
+                title="Keep the marks private. The student can't see them yet."
+              >
+                <FiSave />
+                {saving ? "Saving..." : "Save as draft"}
+              </button>
+
+              <button
+                type="button"
+                className="ae-primary-button"
+                onClick={handlePublish}
+                disabled={
+                  isBusy || (isPublished && !needsSaveBeforePublish)
+                }
+                title="Show the marks and feedback to the student"
+              >
+                <FiSend />
+                {publishLabel}
+              </button>
+            </div>
+
+            <p className="ae-action-help">
+              <strong>Save as draft</strong> keeps it private.{" "}
+              <strong>
+                {needsSaveBeforePublish ? "Save & publish" : "Publish"}
+              </strong>{" "}
+              shows it to the student right away.
             </p>
-          </div>
-        </div>
 
-        {/* PUBLISHED STATUS */}
-        {isPublished && (
-          <div className="ae-published-note">
-            This result is published and visible to the student.
-            If you edit and save it, it will return to Draft until
-            published again.
-          </div>
-        )}
-
-        {/* STALE VERSION WARNING */}
-        {isStaleEvaluation && (
-          <div className="ae-late-note">
-            <FiAlertCircle style={{ marginRight: 7 }} />
-
-            A newer submission version exists. This evaluation
-            belongs to an older version. Review the latest submitted
-            work and save a new Draft before publishing.
-          </div>
-        )}
-
-        {/* UNSAVED CHANGES */}
-        {isDirty && (
-          <div className="ae-late-note">
-            You have unsaved evaluation changes. Save the Draft
-            before publishing.
-          </div>
-        )}
-
-        {/* MARKS */}
-        <div className="ae-marks-field">
-          <label htmlFor="ae-marks">
-            Marks obtained <span>*</span>
-          </label>
-
-          <div className="ae-marks-input">
-            <input
-              id="ae-marks"
-              type="number"
-              min="0"
-              max={totalMarks}
-              step="0.01"
-              value={marks}
-              onChange={(event) => setMarks(event.target.value)}
-              placeholder="Enter marks"
-              disabled={saving || publishing}
-            />
-
-            <span>/ {totalMarks}</span>
-          </div>
-
-          <small>
-            Enter a value from 0 to {totalMarks}.
-          </small>
-        </div>
-
-        {/* FEEDBACK */}
-        <div className="ae-feedback-field">
-          <label htmlFor="ae-feedback">
-            Feedback for student
-          </label>
-
-          <textarea
-            id="ae-feedback"
-            rows="6"
-            maxLength={10000}
-            value={feedback}
-            onChange={(event) => setFeedback(event.target.value)}
-            placeholder="Write constructive feedback, corrections, and suggestions..."
-            disabled={saving || publishing}
-          />
-
-          <small>
-            {feedback.length}/10000 characters
-          </small>
-        </div>
-
-        {/* ACTIONS */}
-        <div className="ae-actions">
-          <button
-            type="button"
-            className="ae-save-button"
-            onClick={handleSaveDraft}
-            disabled={saving || publishing}
-          >
-            <FiSave />
-
-            {saving ? "Saving..." : "Save Draft"}
-          </button>
-
-          <button
-            type="button"
-            className="ae-publish-button"
-            onClick={handlePublish}
-            disabled={
-              saving ||
-              publishing ||
-              !isDraft ||
-              isStaleEvaluation ||
-              isDirty
-            }
-          >
-            <FiCheckCircle />
-
-            {publishing
-              ? "Publishing..."
-              : "Publish Result"}
-          </button>
-        </div>
-
-        {/* PUBLISHED DATE */}
-        {evaluation?.publishedAt && (
-          <div className="ae-published-date">
-            <FiCalendar />
-
-            Published on {formatDate(evaluation.publishedAt)}
-          </div>
-        )}
-
-      </section>
+            {evaluation?.publishedAt && isPublished && (
+              <div className="ae-published-date">
+                <FiCalendar />
+                Published on {formatDate(evaluation.publishedAt)}
+              </div>
+            )}
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }

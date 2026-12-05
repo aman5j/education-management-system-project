@@ -1,17 +1,21 @@
-
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  FiArchive,
+  FiArrowLeft,
+  FiArrowRight,
   FiBookOpen,
+  FiCalendar,
+  FiCheck,
   FiCheckCircle,
   FiClock,
   FiDownload,
   FiEdit2,
   FiFileText,
-  FiFilter,
   FiPlus,
   FiRefreshCw,
   FiSearch,
+  FiSend,
   FiTrash2,
   FiUpload,
   FiX,
@@ -132,6 +136,44 @@ const saveBlob = (blob, filename) => {
   }, 1000);
 };
 
+// Short, plain-language note about the deadline.
+const deadlineNote = (item) => {
+  const due = new Date(item.dueAt).getTime();
+
+  if (!item.dueAt || Number.isNaN(due) || item.status === "Archived") {
+    return null;
+  }
+
+  const diff = due - Date.now();
+
+  if (diff < 0) return { text: "Deadline passed", tone: "late" };
+
+  const days = Math.floor(diff / 86400000);
+
+  if (days === 0) return { text: "Due within 24 hours", tone: "soon" };
+
+  return {
+    text: `${days} day${days > 1 ? "s" : ""} left`,
+    tone: days <= 2 ? "soon" : "ok",
+  };
+};
+
+const NEXT_STEP = {
+  Draft: "Not visible to students yet. Publish when ready.",
+  Published: "Live for students.",
+  Archived: "Closed. Kept for records.",
+};
+
+const STEPS = [
+  { title: "Details", hint: "Title and instructions" },
+  { title: "Students", hint: "Course and batches" },
+  { title: "Marks & dates", hint: "Score and deadline" },
+  { title: "Files & review", hint: "Attach and save" },
+];
+
+const MARK_PRESETS = [10, 25, 50, 100];
+const DUE_PRESETS = [3, 7, 14, 30];
+
 const DEFAULT_STATS = {
   total: 0,
   drafts: 0,
@@ -164,6 +206,8 @@ export default function AssignmentManagement() {
   const [editing, setEditing] = useState(null);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [formOpen, setFormOpen] = useState(false);
+  const [step, setStep] = useState(0);
+  const initialForm = useRef("");
 
   // --------------------------------------------------
   // FILTERS
@@ -434,10 +478,14 @@ export default function AssignmentManagement() {
 
     setEditing(null);
 
-    setForm({
+    const blank = {
       ...EMPTY_FORM,
       assignedAt: toDateTimeLocal(new Date()),
-    });
+    };
+
+    initialForm.current = JSON.stringify(blank);
+    setForm(blank);
+    setStep(0);
 
     setSelectedFiles([]);
     setSubjects([]);
@@ -456,7 +504,7 @@ export default function AssignmentManagement() {
 
       setEditing(assignment);
 
-      setForm({
+      const loaded = {
         title: assignment.title || "",
         description: assignment.description || "",
         instructions: assignment.instructions || "",
@@ -480,7 +528,11 @@ export default function AssignmentManagement() {
         allowResubmission: Boolean(
           assignment.allowResubmission
         ),
-      });
+      };
+
+      initialForm.current = JSON.stringify(loaded);
+      setForm(loaded);
+      setStep(0);
 
       setSelectedFiles([]);
       setFormOpen(true);
@@ -574,6 +626,93 @@ export default function AssignmentManagement() {
     }
 
     return "";
+  };
+
+  // --------------------------------------------------
+  // STEPS
+  // --------------------------------------------------
+
+  const stepError = (index) => {
+    if (index === 0 && form.title.trim().length < 2) {
+      return "Please enter an assignment title (at least 2 characters).";
+    }
+
+    if (index === 1 && !form.course_id) {
+      return "Please select a course.";
+    }
+
+    if (index === 2) {
+      if (!(Number(form.total_marks) > 0)) {
+        return "Total marks must be greater than zero.";
+      }
+
+      if (!form.assignedAt || !form.dueAt) {
+        return "Please select the assigned date and due date.";
+      }
+
+      if (new Date(form.dueAt) <= new Date(form.assignedAt)) {
+        return "Due date must be later than the assigned date.";
+      }
+    }
+
+    return "";
+  };
+
+  // Moving forward checks every step before the target.
+  const goToStep = (target) => {
+    for (let index = 0; index < target; index += 1) {
+      const message = stepError(index);
+
+      if (message) {
+        setStep(index);
+        notification.warning(message);
+        return;
+      }
+    }
+
+    setStep(target);
+  };
+
+  const handleFormSubmit = (event) => {
+    if (step < STEPS.length - 1) {
+      event.preventDefault();
+      goToStep(step + 1);
+      return;
+    }
+
+    handleSubmit(event);
+  };
+
+  const requestClose = async () => {
+    if (saving) return;
+
+    const changed =
+      JSON.stringify(form) !== initialForm.current ||
+      selectedFiles.length > 0;
+
+    if (changed) {
+      const discard = await notification.confirm({
+        title: "Discard changes?",
+        text: "Your unsaved changes will be lost.",
+        icon: "warning",
+        confirmText: "Discard",
+        confirmButtonColor: "#dc2626",
+      });
+
+      if (!discard) return;
+    }
+
+    resetForm();
+  };
+
+  const updateField = (name, value) => {
+    setForm((current) => ({ ...current, [name]: value }));
+  };
+
+  const setDueAfter = (days) => {
+    const date = form.assignedAt ? new Date(form.assignedAt) : new Date();
+    date.setDate(date.getDate() + days);
+    updateField("dueAt", toDateTimeLocal(date));
   };
 
   // --------------------------------------------------
@@ -847,870 +986,805 @@ export default function AssignmentManagement() {
   };
 
   // --------------------------------------------------
-  // STATISTICS
+  // LIST HELPERS
   // --------------------------------------------------
 
-  const statsCards = [
-    {
-      label: "Total assignments",
-      value: stats.total,
-      icon: FiFileText,
-    },
-    {
-      label: "Drafts",
-      value: stats.drafts,
-      icon: FiEdit2,
-    },
-    {
-      label: "Published",
-      value: stats.published,
-      icon: FiCheckCircle,
-    },
-    {
-      label: "Archived",
-      value: stats.archived,
-      icon: FiClock,
-    },
+  const statusTabs = [
+    { value: "", label: "All", tone: "success", count: stats.total, icon: FiFileText },
+    { value: "Draft", label: "Drafts", tone: "purple", count: stats.drafts, icon: FiEdit2 },
+    { value: "Published", label: "Published", tone: "danger", count: stats.published, icon: FiCheckCircle },
+    { value: "Archived", label: "Archived", tone: "warning", count: stats.archived, icon: FiArchive },
   ];
+
+  const isFiltered = Boolean(search || statusFilter || courseFilter);
+
+  const clearFilters = () => {
+    setSearch("");
+    setStatusFilter("");
+    setCourseFilter("");
+  };
+
+  const renderActions = (item) => {
+    const busy = actionId === item.id;
+    const buttons = [];
+
+    if (item.status === "Draft") {
+      if (can("publish")) {
+        buttons.push(
+          <button
+            key="publish"
+            type="button"
+            className="am-btn am-primary"
+            onClick={() => handlePublish(item)}
+            disabled={busy}
+          >
+            <FiSend /> Publish
+          </button>
+        );
+      }
+
+      if (can("update")) {
+        buttons.push(
+          <button
+            key="edit"
+            type="button"
+            className="am-btn"
+            onClick={() => openEdit(item)}
+            disabled={busy}
+          >
+            <FiEdit2 /> Edit
+          </button>
+        );
+      }
+
+      if (can("delete")) {
+        buttons.push(
+          <button
+            key="delete"
+            type="button"
+            className="am-btn am-danger"
+            onClick={() => handleDelete(item)}
+            disabled={busy}
+          >
+            <FiTrash2 /> Delete
+          </button>
+        );
+      }
+    }
+
+    if (item.status === "Published") {
+      if (user?.role === "admin" && can("submissions.view")) {
+        buttons.push(
+          <button
+            key="submissions"
+            type="button"
+            className="am-btn am-primary"
+            onClick={() =>
+              navigate(`/admin/assignments/${item.id}/submissions`)
+            }
+            disabled={busy}
+          >
+            <FiUsers /> View Submissions
+          </button>
+        );
+      }
+
+      if (can("publish")) {
+        buttons.push(
+          <button
+            key="archive"
+            type="button"
+            className="am-btn"
+            onClick={() => handleArchive(item)}
+            disabled={busy}
+          >
+            <FiArchive /> Archive
+          </button>
+        );
+      }
+    }
+
+    return buttons.length ? (
+      buttons
+    ) : (
+      <span className="am-muted">No actions available</span>
+    );
+  };
 
   // --------------------------------------------------
   // RENDER
   // --------------------------------------------------
 
   return (
-    <div className="assignment-page">
-
+    <div className="am-page">
       {/* PAGE HEADER */}
 
-      <div className="assignment-page-header">
+      <div class="page-header">
         <div>
-          <span className="assignment-eyebrow">
-            ACADEMIC MANAGEMENT
-          </span>
-
-          <h1>Assignments</h1>
-
-          <p>
-            Create, manage and publish coursework for your students.
-          </p>
+         <h1>Assignments</h1>
+          <p>Create a draft, publish it, then check student submissions.</p>
+        
         </div>
-
-        <div className="assignment-header-actions">
-          {/* <button
+         <div className="am-header-actions">
+          <button
             type="button"
-            className="assignment-icon-btn"
-            title="Refresh"
+            className="themebtn themebtnline"
             onClick={loadAssignments}
             disabled={loading}
           >
-            <FiRefreshCw
-              className={loading ? "assignment-spin" : ""}
-            />
-          </button> */}
+            <FiRefreshCw className={loading ? "am-spin" : ""} />
+            Refresh
+          </button>
 
           {can("create") && (
             <button
               type="button"
-              className="assignment-primary-btn"
+              className="themebtn"
               onClick={openCreate}
             >
-              <FiPlus />
-              Create Assignment
+              <FiPlus /> Create Assignment
             </button>
           )}
         </div>
-      </div>
+        </div>
 
-      {/* STATISTICS */}
+      {/* STATUS CARDS (click to filter) */}
 
-      <div className="assignment-stats-grid">
-        {statsCards.map(
-          ({ label, value, icon: Icon }) => (
-            <div
-              className="assignment-stat-card"
-              key={label}
-            >
-              <div className="assignment-stat-icon">
+           {/* STATUS CARDS (click to filter) */}
+
+      <div className="am-stats" role="group" aria-label="Filter by status">
+        {statusTabs.map(({ value, label, tone, count, icon: Icon }) => (
+          <article
+            key={label}
+            className={`dashboard-stat-card card-${tone} am-stat-${label.toLowerCase()} ${
+              statusFilter === value ? "active" : ""
+            }`}
+            role="button"
+            tabIndex={0}
+            aria-pressed={statusFilter === value}
+            onClick={() => setStatusFilter(value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                setStatusFilter(value);
+              }
+            }}
+          >
+            <div className="stat-card-top">
+              <div className={`stat-icon stat-icon-${tone}`}>
                 <Icon />
               </div>
-
-              <div>
-                <span>{label}</span>
-                <strong>{value}</strong>
-              </div>
             </div>
-          )
+
+            <div className="stat-card-body">
+              <span className="stat-card-title">{label}</span>
+              <strong className="stat-card-value">{count ?? 0}</strong>
+            </div>
+          </article>
+        ))}
+      </div>
+
+      {/* SEARCH AND COURSE FILTER */}
+
+      <div className="am-filters">
+        <div className="am-search">
+          <FiSearch />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search by assignment title"
+            aria-label="Search assignments"
+          />
+        </div>
+
+        <select
+          value={courseFilter}
+          onChange={(event) => setCourseFilter(event.target.value)}
+          aria-label="Filter by course"
+        >
+          <option value="">All courses</option>
+          {courses.map((course) => (
+            <option key={getId(course)} value={getId(course)}>
+              {course.courseTitle || course.title || "Course"}
+            </option>
+          ))}
+        </select>
+
+        {isFiltered && (
+          <button type="button" className="am-btn" onClick={clearFilters}>
+            <FiX /> Clear
+          </button>
         )}
       </div>
 
       {/* ASSIGNMENT LIST */}
 
-      <section className="assignment-panel">
-
-        {/* TOOLBAR */}
-
-        <div className="assignment-toolbar">
-          <div className="assignment-search">
-            <FiSearch />
-
-            <input
-              type="search"
-              value={search}
-              onChange={(event) =>
-                setSearch(event.target.value)
-              }
-              placeholder="Search assignment title..."
-            />
-          </div>
-
-          <div className="assignment-filter">
-            <FiFilter />
-
-            <select
-              value={statusFilter}
-              onChange={(event) =>
-                setStatusFilter(event.target.value)
-              }
-            >
-              <option value="">All statuses</option>
-              <option value="Draft">Draft</option>
-              <option value="Published">Published</option>
-              <option value="Archived">Archived</option>
-            </select>
-          </div>
-
-          <select
-            className="assignment-course-filter"
-            value={courseFilter}
-            onChange={(event) =>
-              setCourseFilter(event.target.value)
-            }
-          >
-            <option value="">All courses</option>
-
-            {courses.map((course) => (
-              <option
-                key={getId(course)}
-                value={getId(course)}
-              >
-                {course.courseTitle ||
-                  course.title ||
-                  "Course"}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            className="assignment-icon-btn"
-            title="Refresh"
-            onClick={loadAssignments}
-            disabled={loading}
-          >
-            <FiRefreshCw
-              className={loading ? "assignment-spin" : ""}
-            />
-          </button>
+      {loading ? (
+        <div className="am-empty">Loading assignments...</div>
+      ) : assignments.length === 0 ? (
+        <div className="am-empty">
+          <FiBookOpen />
+          <strong>No assignments found</strong>
+          <span>
+            {isFiltered
+              ? "Try a different search or clear the filters."
+              : "Create your first assignment to get started."}
+          </span>
         </div>
+      ) : (
+        <ul className="am-list">
+          {assignments.map((item) => {
+            const note = deadlineNote(item);
+            const status = item.status?.toLowerCase();
 
-        {/* TABLE */}
+            return (
+              <li key={item.id} className={`am-item am-${status}`}>
+                <div className="am-main">
+                  <i className="am-icon">
+                    <FiFileText />
+                  </i>
+                  <div>
+                    <h3>
+                      {item.title} <span className="am-status">{item.status}</span>
+                    </h3>
+                    <p>
+                      {item.course?.title || "—"} ·{" "}
+                      {item.subject?.name || "General assignment"}
+                    </p>
+                    <small>{NEXT_STEP[item.status]}</small>
+                  </div>
+                </div>
 
-        <div className="assignment-table-wrap">
-          <table className="assignment-table">
-            <thead>
-              <tr>
-                <th>Assignment</th>
-                <th>Course / Subject</th>
-                <th>Target batches</th>
-                <th>Due date</th>
-                <th>Marks</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td
-                    colSpan="7"
-                    className="assignment-empty"
-                  >
-                    Loading assignments...
-                  </td>
-                </tr>
-              ) : assignments.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan="7"
-                    className="assignment-empty"
-                  >
-                    <FiBookOpen />
-
-                    <strong>
-                      No assignments found
-                    </strong>
-
-                    <span>
-                      Create an assignment to get started.
-                    </span>
-                  </td>
-                </tr>
-              ) : (
-                assignments.map((item) => (
-                  <tr key={item.id}>
-
-                    <td>
-                      <div className="assignment-title-cell">
-                        <strong>{item.title}</strong>
-
-                        <span>
-                          {item.attachments?.length || 0}
-                          {" "}reference file(s)
-                        </span>
-                      </div>
-                    </td>
-
-                    <td>
-                      <div className="assignment-course-cell">
-                        <strong>
-                          {item.course?.title || "—"}
-                        </strong>
-
-                        <span>
-                          {item.subject?.name ||
-                            "General assignment"}
-                        </span>
-                      </div>
-                    </td>
-
-                    <td>
+                <dl className="am-meta">
+                  <div>
+                    <dt>
+                      <FiCalendar /> Due date
+                    </dt>
+                    <dd>{formatDate(item.dueAt)}</dd>
+                    {note && (
+                      <dd className={`am-note am-${note.tone}`}>{note.text}</dd>
+                    )}
+                  </div>
+                  <div>
+                    <dt>
+                      <FiUsers /> Batches
+                    </dt>
+                    <dd>
                       {item.batches?.length
-                        ? item.batches
-                            .map((batch) => batch.name)
-                            .join(", ")
+                        ? item.batches.map((batch) => batch.name).join(", ")
                         : "All eligible batches"}
-                    </td>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <FiFileText /> Marks / Files
+                    </dt>
+                    <dd>
+                      {item.total_marks} marks ·{" "}
+                      {item.attachments?.length || 0} file(s)
+                    </dd>
+                  </div>
+                </dl>
 
-                    <td>{formatDate(item.dueAt)}</td>
+                <div className="am-actions">{renderActions(item)}</div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-                    <td>{item.total_marks}</td>
+      {/* SHARED PAGINATION */}
 
-                    <td>
-                      <span
-                        className={`assignment-status status-${item.status?.toLowerCase()}`}
-                      >
-                        {item.status}
-                      </span>
-                    </td>
-
-                    <td>
-                      <div className="assignment-actions">
-
-                        {item.status === "Published" &&
-                          user?.role === "admin" &&
-                          can("submissions.view") && (
-                            <button
-                              type="button"
-                              title="View student submissions"
-                              className="action-publish"
-                              onClick={() =>
-                                navigate(
-                                  `/admin/assignments/${item.id}/submissions`
-                                )
-                              }
-                              disabled={actionId === item.id}
-                            >
-                              <FiUsers />
-                            </button>
-                          )}
-
-                        {item.status === "Draft" &&
-                          can("update") && (
-                            <button
-                              type="button"
-                              title="Edit draft"
-                              onClick={() => openEdit(item)}
-                              disabled={actionId === item.id}
-                            >
-                              <FiEdit2 />
-                            </button>
-                          )}
-
-                        {item.status === "Draft" &&
-                          can("publish") && (
-                            <button
-                              type="button"
-                              title="Publish"
-                              className="action-publish"
-                              onClick={() =>
-                                handlePublish(item)
-                              }
-                              disabled={actionId === item.id}
-                            >
-                              <FiCheckCircle />
-                            </button>
-                          )}
-
-                        {item.status === "Published" &&
-                          can("publish") && (
-                            <button
-                              type="button"
-                              title="Archive"
-                              onClick={() =>
-                                handleArchive(item)
-                              }
-                              disabled={actionId === item.id}
-                            >
-                              <FiClock />
-                            </button>
-                          )}
-
-                        {item.status === "Draft" &&
-                          can("delete") && (
-                            <button
-                              type="button"
-                              title="Delete draft"
-                              className="action-delete"
-                              onClick={() =>
-                                handleDelete(item)
-                              }
-                              disabled={actionId === item.id}
-                            >
-                              <FiTrash2 />
-                            </button>
-                          )}
-
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* SHARED PAGINATION */}
-
-        <Pagination
-          page={page}
-          totalPages={pagination.totalPages || 0}
-          total={pagination.total || 0}
-          itemCount={assignments.length}
-          itemLabel="assignments"
-          limit={limit}
-          loading={loading}
-          onPageChange={setPage}
-          onLimitChange={(nextLimit) => {
-            setLimit(nextLimit);
-            setPage(1);
-          }}
-        />
-
-      </section>
+      <Pagination
+        page={page}
+        totalPages={pagination.totalPages || 0}
+        total={pagination.total || 0}
+        itemCount={assignments.length}
+        itemLabel="assignments"
+        limit={limit}
+        loading={loading}
+        onPageChange={setPage}
+        onLimitChange={(nextLimit) => {
+          setLimit(nextLimit);
+          setPage(1);
+        }}
+      />
 
       {/* CREATE / EDIT MODAL */}
 
       {formOpen && (
-        <div className="assignment-modal-backdrop">
-          <div className="assignment-modal">
+        <div className="aw-backdrop">
+          <div
+            className="aw-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="aw-title"
+          >
+            {/* SIDEBAR STEPS */}
 
-            {/* MODAL HEADER */}
+            <aside className="aw-side">
+              <h2 id="aw-title">
+                {editing ? "Edit Assignment" : "New Assignment"}
+              </h2>
+              <p>
+                {editing
+                  ? "Update your draft."
+                  : "It is saved as a draft first."}
+              </p>
 
-            <div className="assignment-modal-header">
-              <div>
-                <span className="assignment-eyebrow">
-                  {editing
-                    ? "UPDATE DRAFT"
-                    : "NEW COURSEWORK"}
-                </span>
+              <ol>
+                {STEPS.map((item, index) => {
+                  const done = index < step && !stepError(index);
 
-                <h2>
-                  {editing
-                    ? "Edit Assignment"
-                    : "Create Assignment"}
-                </h2>
-              </div>
-
-              <button
-                type="button"
-                className="assignment-modal-close"
-                onClick={resetForm}
-                disabled={saving}
-              >
-                <FiX />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit}>
-
-              <div className="assignment-form-body">
-
-                {/* BASIC INFORMATION */}
-
-                <div className="assignment-form-section">
-                  <h3>Basic information</h3>
-
-                  <label className="assignment-field full">
-                    <span>
-                      Assignment title <b>*</b>
-                    </span>
-
-                    <input
-                      value={form.title}
-                      maxLength={200}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          title: event.target.value,
-                        })
-                      }
-                      placeholder="e.g. React JS Module Assignment"
-                      required
-                      disabled={saving}
-                    />
-                  </label>
-
-                  <label className="assignment-field full">
-                    <span>Description</span>
-
-                    <textarea
-                      rows="3"
-                      maxLength={10000}
-                      value={form.description}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          description: event.target.value,
-                        })
-                      }
-                      placeholder="Briefly describe this assignment..."
-                      disabled={saving}
-                    />
-                  </label>
-
-                  <label className="assignment-field full">
-                    <span>Instructions</span>
-
-                    <textarea
-                      rows="4"
-                      maxLength={15000}
-                      value={form.instructions}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          instructions: event.target.value,
-                        })
-                      }
-                      placeholder="Explain what students need to complete and submit..."
-                      disabled={saving}
-                    />
-                  </label>
-                </div>
-
-                {/* STUDENT TARGETING */}
-
-                <div className="assignment-form-section">
-                  <h3>Student targeting</h3>
-
-                  <p className="assignment-section-hint">
-                    Course is required. Subject and batches are optional.
-                  </p>
-
-                  <div className="assignment-form-grid">
-
-                    <label className="assignment-field">
-                      <span>
-                        Course <b>*</b>
-                      </span>
-
-                      <select
-                        value={form.course_id}
-                        onChange={(event) =>
-                          handleCourseChange(
-                            event.target.value
-                          )
-                        }
-                        required
+                  return (
+                    <li key={item.title}>
+                      <button
+                        type="button"
+                        className={`${index === step ? "active" : ""} ${
+                          done ? "done" : ""
+                        }`}
+                        aria-current={index === step ? "step" : undefined}
+                        onClick={() => goToStep(index)}
                         disabled={saving}
                       >
-                        <option value="">
-                          Select course
-                        </option>
-
-                        {courses.map((course) => (
-                          <option
-                            key={getId(course)}
-                            value={getId(course)}
-                          >
-                            {course.courseTitle ||
-                              course.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="assignment-field">
-                      <span>Subject (optional)</span>
-
-                      <select
-                        value={form.subject_id}
-                        disabled={
-                          !form.course_id ||
-                          loadingRelations ||
-                          saving
-                        }
-                        onChange={(event) =>
-                          setForm({
-                            ...form,
-                            subject_id: event.target.value,
-                          })
-                        }
-                      >
-                        <option value="">
-                          General course assignment
-                        </option>
-
-                        {subjects.map((subject) => (
-                          <option
-                            key={getId(subject)}
-                            value={getId(subject)}
-                          >
-                            {subject.subjectName}
-
-                            {subject.subjectCode
-                              ? ` (${subject.subjectCode})`
-                              : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                  </div>
-
-                  {/* OPTIONAL BATCHES */}
-
-                  <div className="assignment-field full">
-                    <span>Target batches (optional)</span>
-
-                    <div className="assignment-batch-box">
-                      {!form.course_id ? (
-                        <span>Select a course first.</span>
-                      ) : loadingRelations ? (
-                        <span>Loading batches...</span>
-                      ) : batches.length === 0 ? (
+                        <b>{done ? <FiCheck /> : index + 1}</b>
                         <span>
-                          No batches found for this course.
+                          <strong>{item.title}</strong>
+                          <small>{item.hint}</small>
                         </span>
-                      ) : (
-                        batches.map((batch) => {
-                          const id = getId(batch);
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </aside>
 
-                          return (
-                            <label
-                              className="assignment-batch-option"
-                              key={id}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={form.batch_ids.includes(id)}
-                                onChange={() => toggleBatch(id)}
-                                disabled={saving}
-                              />
-
-                              <span>
-                                {batch.batch_name ||
-                                  batch.name ||
-                                  "Batch"}
-
-                                {batch.status
-                                  ? ` · ${batch.status}`
-                                  : ""}
-                              </span>
-                            </label>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    <small>
-                      Leave all batches unchecked to assign this
-                      to all eligible students admitted to the
-                      selected course.
-                    </small>
-                  </div>
+            <form className="aw-main" onSubmit={handleFormSubmit} noValidate>
+              <div className="aw-head">
+                <div>
+                  <span>
+                    Step {step + 1} of {STEPS.length}
+                  </span>
+                  <h3>{STEPS[step].title}</h3>
                 </div>
 
-                {/* MARKS AND SCHEDULE */}
+                <button
+                  type="button"
+                  className="aw-close"
+                  onClick={requestClose}
+                  disabled={saving}
+                  aria-label="Close"
+                >
+                  <FiX />
+                </button>
+              </div>
 
-                <div className="assignment-form-section">
-                  <h3>Marks and schedule</h3>
+              <div className="aw-progress">
+                <i style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+              </div>
 
-                  <div className="assignment-form-grid">
-
-                    <label className="assignment-field">
+              <div className="aw-body">
+                {step === 0 && (
+                  <>
+                    <label className="aw-field">
                       <span>
-                        Total marks <b>*</b>
+                        Assignment title <b>*</b>
                       </span>
-
                       <input
+                        value={form.title}
+                        maxLength={200}
+                        onChange={(event) =>
+                          updateField("title", event.target.value)
+                        }
+                        placeholder="e.g. React JS Module Assignment"
+                        disabled={saving}
+                        autoFocus
+                      />
+                      <small>{form.title.length}/200 characters</small>
+                    </label>
+
+                    <label className="aw-field">
+                      <span>Short description</span>
+                      <textarea
+                        rows="3"
+                        maxLength={10000}
+                        value={form.description}
+                        onChange={(event) =>
+                          updateField("description", event.target.value)
+                        }
+                        placeholder="What is this assignment about?"
+                        disabled={saving}
+                      />
+                    </label>
+
+                    <label className="aw-field">
+                      <span>Instructions for students</span>
+                      <textarea
+                        rows="5"
+                        maxLength={15000}
+                        value={form.instructions}
+                        onChange={(event) =>
+                          updateField("instructions", event.target.value)
+                        }
+                        placeholder="What should students complete and submit?"
+                        disabled={saving}
+                      />
+                    </label>
+                  </>
+                )}
+
+                {step === 1 && (
+                  <>
+                    <div className="aw-row">
+                      <label className="aw-field">
+                        <span>
+                          Course <b>*</b>
+                        </span>
+                        <select
+                          value={form.course_id}
+                          onChange={(event) =>
+                            handleCourseChange(event.target.value)
+                          }
+                          disabled={saving}
+                        >
+                          <option value="">Select course</option>
+                          {courses.map((course) => (
+                            <option key={getId(course)} value={getId(course)}>
+                              {course.courseTitle || course.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="aw-field">
+                        <span>Subject (optional)</span>
+                        <select
+                          value={form.subject_id}
+                          onChange={(event) =>
+                            updateField("subject_id", event.target.value)
+                          }
+                          disabled={
+                            !form.course_id || loadingRelations || saving
+                          }
+                        >
+                          <option value="">General course assignment</option>
+                          {subjects.map((subject) => (
+                            <option key={getId(subject)} value={getId(subject)}>
+                              {subject.subjectName}
+                              {subject.subjectCode
+                                ? ` (${subject.subjectCode})`
+                                : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="aw-field">
+                      <span>Batches (optional)</span>
+
+                      {!form.course_id ? (
+                        <p className="aw-hint">Select a course first.</p>
+                      ) : loadingRelations ? (
+                        <p className="aw-hint">Loading batches...</p>
+                      ) : batches.length === 0 ? (
+                        <p className="aw-hint">
+                          No batches found for this course.
+                        </p>
+                      ) : (
+                        <div className="aw-batches">
+                          {batches.map((batch) => {
+                            const id = getId(batch);
+                            const checked = form.batch_ids.includes(id);
+
+                            return (
+                              <label
+                                key={id}
+                                className={checked ? "checked" : ""}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleBatch(id)}
+                                  disabled={saving}
+                                />
+                                <span>
+                                  {batch.batch_name || batch.name || "Batch"}
+                                  {batch.status && (
+                                    <small>{batch.status}</small>
+                                  )}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <p className="aw-info">
+                        <FiUsers />
+                        {form.batch_ids.length
+                          ? `${form.batch_ids.length} batch(es) selected.`
+                          : "No batch selected: all eligible students of the course get it."}
+                      </p>
+                    </div>
+                  </>
+                )}
+
+                {step === 2 && (
+                  <>
+                    <div className="aw-field">
+                      <label htmlFor="aw-marks">
+                        Total marks <b>*</b>
+                      </label>
+                      <input
+                        id="aw-marks"
                         type="number"
                         min="0.01"
                         max="100000"
                         step="0.01"
                         value={form.total_marks}
                         onChange={(event) =>
-                          setForm({
-                            ...form,
-                            total_marks: event.target.value,
-                          })
+                          updateField("total_marks", event.target.value)
                         }
-                        required
                         disabled={saving}
                       />
-                    </label>
-
-                    <label className="assignment-field">
-                      <span>
-                        Assigned date <b>*</b>
-                      </span>
-
-                      <input
-                        type="datetime-local"
-                        value={form.assignedAt}
-                        onChange={(event) =>
-                          setForm({
-                            ...form,
-                            assignedAt: event.target.value,
-                          })
-                        }
-                        required
-                        disabled={saving}
-                      />
-                    </label>
-
-                    <label className="assignment-field">
-                      <span>
-                        Submission deadline <b>*</b>
-                      </span>
-
-                      <input
-                        type="datetime-local"
-                        value={form.dueAt}
-                        onChange={(event) =>
-                          setForm({
-                            ...form,
-                            dueAt: event.target.value,
-                          })
-                        }
-                        required
-                        disabled={saving}
-                      />
-                    </label>
-
-                  </div>
-                </div>
-
-                {/* SUBMISSION SETTINGS */}
-
-                <div className="assignment-form-section">
-                  <h3>Submission settings</h3>
-
-                  <label className="assignment-toggle">
-                    <input
-                      type="checkbox"
-                      checked={form.allowLateSubmission}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          allowLateSubmission:
-                            event.target.checked,
-                        })
-                      }
-                      disabled={saving}
-                    />
-
-                    <span>
-                      <strong>
-                        Allow late submissions
-                      </strong>
-
-                      <small>
-                        Students can submit after the deadline.
-                      </small>
-                    </span>
-                  </label>
-
-                  <label className="assignment-toggle">
-                    <input
-                      type="checkbox"
-                      checked={form.allowResubmission}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          allowResubmission:
-                            event.target.checked,
-                        })
-                      }
-                      disabled={saving}
-                    />
-
-                    <span>
-                      <strong>
-                        Allow resubmission
-                      </strong>
-
-                      <small>
-                        Resubmission is also controlled individually by Admin.
-                      </small>
-                    </span>
-                  </label>
-                </div>
-
-                {/* REFERENCE ATTACHMENTS */}
-
-                <div className="assignment-form-section">
-                  <h3>Reference attachments</h3>
-
-                  {editing?.attachments?.length > 0 && (
-                    <div className="assignment-existing-files">
-
-                      {editing.attachments.map((file) => (
-                        <div
-                          className="assignment-file-row"
-                          key={file.id}
-                        >
-                          <FiFileText />
-
-                          <span>
-                            {file.originalName}
-                          </span>
-
-                          <small>
-                            {formatSize(file.fileSize)}
-                          </small>
-
+                      <div className="aw-chips">
+                        {MARK_PRESETS.map((value) => (
                           <button
+                            key={value}
                             type="button"
-                            title="Download"
-                            onClick={() =>
-                              handleDownload(editing, file)
+                            className={
+                              Number(form.total_marks) === value ? "active" : ""
                             }
-                            disabled={actionId === file.id}
-                          >
-                            <FiDownload />
-                          </button>
-
-                          <button
-                            type="button"
-                            title="Remove attachment"
                             onClick={() =>
-                              handleRemoveAttachment(file)
-                            }
-                            disabled={actionId === file.id}
-                          >
-                            <FiX />
-                          </button>
-                        </div>
-                      ))}
-
-                    </div>
-                  )}
-
-                  <label className="assignment-upload">
-                    <FiUpload />
-
-                    <strong>
-                      Choose reference files
-                    </strong>
-
-                    <span>
-                      PDF, DOC, DOCX, JPG, PNG, WEBP or ZIP ·
-                      Max 20 MB each
-                    </span>
-
-                    <input
-                      type="file"
-                      multiple
-                      accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.zip"
-                      onChange={(event) =>
-                        setSelectedFiles(
-                          Array.from(
-                            event.target.files || []
-                          )
-                        )
-                      }
-                      disabled={saving}
-                    />
-                  </label>
-
-                  {selectedFiles.length > 0 && (
-                    <div className="assignment-selected-files">
-
-                      {selectedFiles.map((file, index) => (
-                        <div
-                          key={`${file.name}-${index}`}
-                        >
-                          <FiFileText />
-
-                          <span>{file.name}</span>
-
-                          <small>
-                            {formatSize(file.size)}
-                          </small>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSelectedFiles((current) =>
-                                current.filter(
-                                  (_, i) => i !== index
-                                )
-                              )
+                              updateField("total_marks", String(value))
                             }
                             disabled={saving}
                           >
-                            <FiX />
+                            {value}
                           </button>
-                        </div>
-                      ))}
-
+                        ))}
+                      </div>
                     </div>
-                  )}
-                </div>
 
+                    <div className="aw-row">
+                      <label className="aw-field">
+                        <span>
+                          Assigned date <b>*</b>
+                        </span>
+                        <input
+                          type="datetime-local"
+                          value={form.assignedAt}
+                          onChange={(event) =>
+                            updateField("assignedAt", event.target.value)
+                          }
+                          disabled={saving}
+                        />
+                      </label>
+
+                      <label className="aw-field">
+                        <span>
+                          Submission deadline <b>*</b>
+                        </span>
+                        <input
+                          type="datetime-local"
+                          value={form.dueAt}
+                          min={form.assignedAt}
+                          onChange={(event) =>
+                            updateField("dueAt", event.target.value)
+                          }
+                          disabled={saving}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="aw-chips">
+                      <span>Quick deadline:</span>
+                      {DUE_PRESETS.map((days) => (
+                        <button
+                          key={days}
+                          type="button"
+                          onClick={() => setDueAfter(days)}
+                          disabled={saving}
+                        >
+                          +{days} days
+                        </button>
+                      ))}
+                    </div>
+
+                    {[
+                      [
+                        "allowLateSubmission",
+                        "Allow late submissions",
+                        "Students can submit after the deadline.",
+                      ],
+                      [
+                        "allowResubmission",
+                        "Allow resubmission",
+                        "Resubmission is also controlled individually by Admin.",
+                      ],
+                    ].map(([name, title, text]) => (
+                      <label key={name} className="aw-switch">
+                        <span>
+                          <strong>{title}</strong>
+                          <small>{text}</small>
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={form[name]}
+                          onChange={(event) =>
+                            updateField(name, event.target.checked)
+                          }
+                          disabled={saving}
+                        />
+                      </label>
+                    ))}
+                  </>
+                )}
+
+                {step === 3 && (
+                  <>
+                    {editing?.attachments?.map((file) => (
+                      <div className="aw-file" key={file.id}>
+                        <FiFileText />
+                        <span>{file.originalName}</span>
+                        <small>{formatSize(file.fileSize)}</small>
+                        <button
+                          type="button"
+                          title="Download"
+                          aria-label={`Download ${file.originalName}`}
+                          onClick={() => handleDownload(editing, file)}
+                          disabled={actionId === file.id}
+                        >
+                          <FiDownload />
+                        </button>
+                        <button
+                          type="button"
+                          title="Remove"
+                          aria-label={`Remove ${file.originalName}`}
+                          onClick={() => handleRemoveAttachment(file)}
+                          disabled={actionId === file.id}
+                        >
+                          <FiTrash2 />
+                        </button>
+                      </div>
+                    ))}
+
+                    <label className="aw-upload">
+                      <FiUpload />
+                      <strong>Click to choose reference files</strong>
+                      <span>
+                        PDF, DOC, DOCX, JPG, PNG, WEBP or ZIP · Max 20 MB each
+                      </span>
+                      <input
+                        type="file"
+                        multiple
+                        accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.zip"
+                        onChange={(event) => {
+                          const added = Array.from(event.target.files || []);
+                          setSelectedFiles((current) => [...current, ...added]);
+                          event.target.value = "";
+                        }}
+                        disabled={saving}
+                      />
+                    </label>
+
+                    {selectedFiles.map((file, index) => (
+                      <div className="aw-file" key={`${file.name}-${index}`}>
+                        <FiFileText />
+                        <span>{file.name}</span>
+                        <small>{formatSize(file.size)}</small>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${file.name}`}
+                          onClick={() =>
+                            setSelectedFiles((current) =>
+                              current.filter((_, i) => i !== index)
+                            )
+                          }
+                          disabled={saving}
+                        >
+                          <FiX />
+                        </button>
+                      </div>
+                    ))}
+
+                    <h4>Review before saving</h4>
+                    <dl className="aw-review">
+                      <div>
+                        <dt>Title</dt>
+                        <dd>{form.title || "—"}</dd>
+                      </div>
+                      <div>
+                        <dt>Course</dt>
+                        <dd>
+                          {courses.find((c) => getId(c) === form.course_id)
+                            ?.courseTitle ||
+                            courses.find((c) => getId(c) === form.course_id)
+                              ?.title ||
+                            editing?.course?.title ||
+                            "—"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Batches</dt>
+                        <dd>
+                          {form.batch_ids.length
+                            ? `${form.batch_ids.length} selected`
+                            : "All eligible"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Total marks</dt>
+                        <dd>{form.total_marks}</dd>
+                      </div>
+                      <div>
+                        <dt>Deadline</dt>
+                        <dd>{formatDate(form.dueAt)}</dd>
+                      </div>
+                      <div>
+                        <dt>New files</dt>
+                        <dd>{selectedFiles.length}</dd>
+                      </div>
+                    </dl>
+                  </>
+                )}
               </div>
 
-              {/* MODAL FOOTER */}
-
-              <div className="assignment-modal-footer">
+              <div className="aw-footer">
                 <button
                   type="button"
-                  className="assignment-secondary-btn"
-                  onClick={resetForm}
+                  className="am-btn"
+                  onClick={requestClose}
                   disabled={saving}
                 >
                   Cancel
                 </button>
 
-                <button
-                  type="submit"
-                  className="assignment-primary-btn"
-                  disabled={saving || loadingRelations}
-                >
-                  {saving
-                    ? "Saving..."
-                    : editing
-                      ? "Save Changes"
-                      : "Save as Draft"}
-                </button>
-              </div>
+                <div>
+                  {step > 0 && (
+                    <button
+                      type="button"
+                      className="am-btn"
+                      onClick={() => setStep(step - 1)}
+                      disabled={saving}
+                    >
+                      <FiArrowLeft /> Back
+                    </button>
+                  )}
 
+                  {step < STEPS.length - 1 ? (
+                    <button
+                      key="next"
+                      type="button"
+                      className="am-btn am-primary"
+                      onClick={() => goToStep(step + 1)}
+                      disabled={loadingRelations}
+                    >
+                      Next <FiArrowRight />
+                    </button>
+                  ) : (
+                    <button
+                      key="save"
+                      type="submit"
+                      className="am-btn am-primary"
+                      disabled={saving || loadingRelations}
+                    >
+                      <FiCheck />
+                      {saving
+                        ? "Saving..."
+                        : editing
+                          ? "Save Changes"
+                          : "Save as Draft"}
+                    </button>
+                  )}
+                </div>
+              </div>
             </form>
           </div>
         </div>
       )}
-
     </div>
   );
 }
