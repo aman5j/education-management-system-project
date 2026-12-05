@@ -1,14 +1,17 @@
-
 import axios from "axios";
 
 import notification, {
   getApiErrorMessage,
 } from "../utils/notification";
 
+// Local development uses the local backend.
+// Production uses the same-origin Netlify proxy.
 const API_URL = (
   import.meta.env.VITE_API_URL ||
-  import.meta.env.VITE_API_BASE_URL ||
-  "http://localhost:5000/api"
+  (import.meta.env.DEV
+    ? import.meta.env.VITE_API_BASE_URL ||
+      "http://localhost:5000/api"
+    : "/api")
 ).replace(/\/+$/, "");
 
 const api = axios.create({
