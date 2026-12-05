@@ -154,10 +154,7 @@ export const AuthProvider = ({ children }) => {
       setAuthError("");
       setAuthStatus("unauthenticated");
 
-      const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-      window.location.replace(
-        `/login?returnTo=${encodeURIComponent(returnTo)}`
-      );
+      window.location.replace("/login");
     };
 
     window.addEventListener(

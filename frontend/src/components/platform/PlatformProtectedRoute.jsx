@@ -1,5 +1,5 @@
 
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 
 import {
   usePlatformAuth,
@@ -14,7 +14,6 @@ const PlatformProtectedRoute = ({ children }) => {
     isAuthenticated,
     refreshSession,
   } = usePlatformAuth();
-  const location = useLocation();
 
   if (loading || authStatus === "checking") {
     return (
@@ -85,9 +84,6 @@ const PlatformProtectedRoute = ({ children }) => {
       <Navigate
         to="/platform/login"
         replace
-        state={{
-          from: `${location.pathname}${location.search}${location.hash}`,
-        }}
       />
     );
   }

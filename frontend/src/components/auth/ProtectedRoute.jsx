@@ -85,7 +85,7 @@ const ProtectedRoute = ({ children }) => {
         to="/login"
         replace
         state={{
-          from: `${location.pathname}${location.search}${location.hash}`,
+          from: location.pathname,
         }}
       />
     );

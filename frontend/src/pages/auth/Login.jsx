@@ -174,18 +174,8 @@ const Login = () => {
         selectedRole
       );
 
-      const requestedDestination =
-        location.state?.from ||
-        new URLSearchParams(location.search).get("returnTo");
-
-      const rolePrefix = `/${loggedInUser.role}`;
-
       const destination =
-        typeof requestedDestination === "string" &&
-        requestedDestination.startsWith(`${rolePrefix}/`) &&
-        !requestedDestination.startsWith("//")
-          ? requestedDestination
-          : getRoleHomePath(loggedInUser.role);
+        location.state?.from || getRoleHomePath(loggedInUser.role);
 
       navigate(destination, { replace: true });
 
