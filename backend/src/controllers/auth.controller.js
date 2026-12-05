@@ -388,9 +388,8 @@ export const refresh = async (req, res, next) => {
       },
     });
   } catch (error) {
-    clearRefreshCookie(res);
-
     if (error.name === "TokenExpiredError") {
+      clearRefreshCookie(res);
       return res.status(401).json({
         success: false,
         message: "Refresh token expired. Please sign in again.",
@@ -398,6 +397,7 @@ export const refresh = async (req, res, next) => {
     }
 
     if (error.name === "JsonWebTokenError") {
+      clearRefreshCookie(res);
       return res.status(401).json({
         success: false,
         message: "Refresh token is invalid.",

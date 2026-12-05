@@ -173,8 +173,16 @@ const Login = () => {
         selectedRole
       );
 
+      const requestedDestination =
+        location.state?.from ||
+        new URLSearchParams(location.search).get("returnTo");
+      const rolePrefix = `/${loggedInUser.role}`;
       const destination =
-        location.state?.from || getRoleHomePath(loggedInUser.role);
+        typeof requestedDestination === "string" &&
+        requestedDestination.startsWith(`${rolePrefix}/`) &&
+        !requestedDestination.startsWith("//")
+          ? requestedDestination
+          : getRoleHomePath(loggedInUser.role);
 
       navigate(destination, { replace: true });
     } catch (loginError) {
