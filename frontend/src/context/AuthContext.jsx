@@ -10,15 +10,17 @@ import {
 
 import api, {
   clearAccessToken,
+  refreshInstituteSession,
   setAccessToken,
+  broadcastInstituteLogout,
 } from "../services/api";
 
 import notification from "../utils/notification";
 
 const AuthContext = createContext(null);
 
-// Prevent duplicate initial refresh requests, including React StrictMode.
-let instituteRefreshPromise = null;
+const getHttpStatus = (error) =>
+  error?.response?.status;
 
 const isInstituteProtectedPath = () => {
   const path = window.location.pathname;
@@ -27,7 +29,8 @@ const isInstituteProtectedPath = () => {
     path === "/" ||
     ["/admin", "/staff", "/student"].some(
       (prefix) =>
-        path === prefix || path.startsWith(`${prefix}/`)
+        path === prefix ||
+        path.startsWith(`${prefix}/`)
     )
   );
 };
@@ -35,42 +38,47 @@ const isInstituteProtectedPath = () => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authStatus, setAuthStatus] =
+    useState("checking");
   const [authError, setAuthError] = useState("");
 
   const refreshSession = useCallback(async () => {
-    if (!instituteRefreshPromise) {
-      instituteRefreshPromise = api
-        .post(
-          "/auth/refresh",
-          {},
-          { silent: true }
-        )
-        .then((response) => {
-          const { accessToken, user: refreshedUser } =
-            response.data.data;
-
-          if (!accessToken || !refreshedUser) {
-            throw new Error("Invalid refresh response.");
-          }
-
-          setAccessToken(accessToken);
-
-          return refreshedUser;
-        })
-        .finally(() => {
-          instituteRefreshPromise = null;
-        });
-    }
+    setAuthError("");
 
     try {
-      const refreshedUser = await instituteRefreshPromise;
+      const {
+        accessToken,
+        user: refreshedUser,
+      } = await refreshInstituteSession();
 
+      setAccessToken(accessToken);
       setUser(refreshedUser);
+      setAuthStatus("authenticated");
 
       return refreshedUser;
-    } catch {
-      clearAccessToken();
-      setUser(null);
+    } catch (error) {
+      const status = getHttpStatus(error);
+
+      if (status === 401 || status === 403) {
+        clearAccessToken();
+        setUser(null);
+        setAuthStatus("unauthenticated");
+
+        setAuthError(
+          error.response?.data?.message ||
+            "Your session is no longer valid. Please sign in."
+        );
+
+        return null;
+      }
+
+      // Network errors and server errors are temporary.
+      // Do not automatically destroy the session.
+      setAuthStatus("unavailable");
+
+      setAuthError(
+        "We could not verify your session because the service is temporarily unavailable. Check your connection and try again."
+      );
 
       return null;
     }
@@ -93,27 +101,24 @@ export const AuthProvider = ({ children }) => {
     });
   }, []);
 
-  // Restore institute sessions only on institute application routes.
-  // Never request an institute refresh token on the login page
-  // or on Super Admin routes.
+  // Restore institute session on protected routes only.
   useEffect(() => {
     let mounted = true;
 
     const initializeAuthentication = async () => {
       if (!isInstituteProtectedPath()) {
         if (mounted) {
+          setAuthStatus("unauthenticated");
           setLoading(false);
         }
 
         return;
       }
 
-      try {
-        await refreshSession();
-      } finally {
-        if (mounted) {
-          setLoading(false);
-        }
+      await refreshSession();
+
+      if (mounted) {
+        setLoading(false);
       }
     };
 
@@ -124,12 +129,14 @@ export const AuthProvider = ({ children }) => {
     };
   }, [refreshSession]);
 
-  // Handle an expired institute session.
+  // Handle an expired refresh session.
   useEffect(() => {
     let handlingExpiration = false;
 
     const handleSessionExpired = async (event) => {
-      if (handlingExpiration) return;
+      if (handlingExpiration) {
+        return;
+      }
 
       handlingExpiration = true;
 
@@ -145,6 +152,7 @@ export const AuthProvider = ({ children }) => {
       clearAccessToken();
       setUser(null);
       setAuthError("");
+      setAuthStatus("unauthenticated");
 
       window.location.replace("/login");
     };
@@ -162,52 +170,90 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  const login = useCallback(async (email, password, role) => {
-    setAuthError("");
+  // Handle logout from another browser tab.
+  useEffect(() => {
+    const handleOtherTabLogout = () => {
+      clearAccessToken();
+      setUser(null);
+      setAuthError("");
+      setAuthStatus("unauthenticated");
 
-    try {
-      const response = await api.post("/auth/login", {
-        email,
-        password,
-        role,
-      });
+      window.location.replace("/login");
+    };
 
-      const { accessToken, user: loggedInUser } =
-        response.data.data;
+    window.addEventListener(
+      "ems:session-logout",
+      handleOtherTabLogout
+    );
 
-      if (!accessToken || !loggedInUser) {
-        throw new Error("Invalid login response.");
-      }
-
-      setAccessToken(accessToken);
-      setUser(loggedInUser);
-
-      return loggedInUser;
-    } catch (error) {
-      const message =
-        error.response?.data?.message ||
-        error.message ||
-        "Unable to sign in.";
-
-      setAuthError(message);
-
-      throw new Error(message);
-    }
+    return () => {
+      window.removeEventListener(
+        "ems:session-logout",
+        handleOtherTabLogout
+      );
+    };
   }, []);
+
+  const login = useCallback(
+    async (email, password, role) => {
+      setAuthError("");
+
+      try {
+        const response = await api.post(
+          "/auth/login",
+          {
+            email,
+            password,
+            role,
+          }
+        );
+
+        const {
+          accessToken,
+          user: loggedInUser,
+        } = response.data.data;
+
+        if (!accessToken || !loggedInUser) {
+          throw new Error("Invalid login response.");
+        }
+
+        setAccessToken(accessToken);
+        setUser(loggedInUser);
+        setAuthStatus("authenticated");
+
+        return loggedInUser;
+      } catch (error) {
+        const message =
+          error.response?.data?.message ||
+          error.message ||
+          "Unable to sign in.";
+
+        setAuthError(message);
+
+        throw new Error(message);
+      }
+    },
+    []
+  );
 
   const logout = useCallback(async () => {
     try {
       await api.post(
         "/auth/logout",
         {},
-        { silent: true }
+        {
+          silent: true,
+        }
       );
     } catch {
-      // Continue clearing the frontend session.
+      // Clear the local session even if the server is offline.
     } finally {
       clearAccessToken();
       setUser(null);
       setAuthError("");
+      setAuthStatus("unauthenticated");
+
+      broadcastInstituteLogout();
     }
   }, []);
 
@@ -229,25 +275,41 @@ export const AuthProvider = ({ children }) => {
     return response.data;
   }, []);
 
-  const resetPassword = useCallback(async (token, newPassword) => {
-    const response = await api.post(
-      "/auth/reset-password",
-      { token, newPassword }
-    );
+  const resetPassword = useCallback(
+    async (token, newPassword) => {
+      const response = await api.post(
+        "/auth/reset-password",
+        {
+          token,
+          newPassword,
+        }
+      );
 
-    return response.data;
-  }, []);
+      return response.data;
+    },
+    []
+  );
 
   const changePassword = useCallback(
-    async (currentPassword, newPassword, options = {}) => {
+    async (
+      currentPassword,
+      newPassword,
+      options = {}
+    ) => {
       const response = await api.put(
         "/auth/change-password",
-        { currentPassword, newPassword },
-        { silent: Boolean(options.silent) }
+        {
+          currentPassword,
+          newPassword,
+        },
+        {
+          silent: Boolean(options.silent),
+        }
       );
 
       clearAccessToken();
       setUser(null);
+      setAuthStatus("unauthenticated");
 
       return response.data;
     },
@@ -258,6 +320,7 @@ export const AuthProvider = ({ children }) => {
     () => ({
       user,
       loading,
+      authStatus,
       authError,
       isAuthenticated: Boolean(user),
       login,
@@ -272,6 +335,7 @@ export const AuthProvider = ({ children }) => {
     [
       user,
       loading,
+      authStatus,
       authError,
       login,
       logout,

@@ -2,10 +2,8 @@
 import platformApi, {
   setPlatformAccessToken,
   clearPlatformAccessToken,
+  refreshPlatformSession,
 } from "./platformApi";
-
-// Share one initial refresh request across concurrent callers.
-let platformInitialRefreshPromise = null;
 
 export const platformAuthService = {
   async login(credentials) {
@@ -15,44 +13,23 @@ export const platformAuthService = {
     );
 
     const token = response.data?.data?.accessToken;
+    const user = response.data?.data?.user;
 
-    if (!token) {
+    if (!token || !user) {
       throw new Error(
-        "Platform login did not return an access token."
+        "Platform login did not return a complete session."
       );
     }
 
     setPlatformAccessToken(token);
 
-    return response.data.data.user;
+    return user;
   },
 
   async refresh() {
-    if (!platformInitialRefreshPromise) {
-      platformInitialRefreshPromise = platformApi
-        .post("/auth/refresh", {})
-        .then((response) => {
-          const token =
-            response.data?.data?.accessToken;
+    const { user } = await refreshPlatformSession();
 
-          const user = response.data?.data?.user;
-
-          if (!token || !user) {
-            throw new Error(
-              "Unable to restore the platform session."
-            );
-          }
-
-          setPlatformAccessToken(token);
-
-          return user;
-        })
-        .finally(() => {
-          platformInitialRefreshPromise = null;
-        });
-    }
-
-    return platformInitialRefreshPromise;
+    return user;
   },
 
   async getMe() {

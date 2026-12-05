@@ -244,9 +244,12 @@ export const login = async (req, res, next) => {
 
 
 
+
 export const refresh = async (req, res, next) => {
   try {
-    const cookieName = process.env.COOKIE_NAME || "ems_refresh_token";
+    const cookieName =
+      process.env.COOKIE_NAME || "ems_refresh_token";
+
     const refreshToken = req.cookies?.[cookieName];
 
     if (!refreshToken) {
@@ -342,7 +345,7 @@ export const refresh = async (req, res, next) => {
       });
     }
 
-    // Preserve the original session expiry.
+    // Preserve the original refresh-token expiration.
     const remainingSeconds =
       decoded.exp - Math.floor(Date.now() / 1000);
 
@@ -356,16 +359,15 @@ export const refresh = async (req, res, next) => {
       });
     }
 
-    const remainingLifetime = `${remainingSeconds}s`;
+    // IMPORTANT:
+    // Access token always receives its own 24-hour lifetime.
+    // Do not pass the refresh token's remaining lifetime here.
+    const newAccessToken = createAccessToken(user);
 
-    const newAccessToken = createAccessToken(
-      user,
-      remainingLifetime
-    );
-
+    // Refresh token retains its original absolute expiration.
     const newRefreshToken = createRefreshToken(
       user,
-      remainingLifetime
+      `${remainingSeconds}s`
     );
 
     user.refreshTokenHash = hashToken(newRefreshToken);
@@ -401,6 +403,7 @@ export const refresh = async (req, res, next) => {
     return next(error);
   }
 };
+
 
 
 

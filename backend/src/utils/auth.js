@@ -24,6 +24,7 @@ const getInstituteId = (user) => {
   return instituteId.toString();
 };
 
+// Access token always expires independently after 24 hours.
 export const createAccessToken = (
   user,
   expiresIn = process.env.JWT_ACCESS_EXPIRES_IN || "24h"
@@ -41,9 +42,10 @@ export const createAccessToken = (
   );
 };
 
+// Refresh token keeps its own independent expiration.
 export const createRefreshToken = (
   user,
-  expiresIn = process.env.JWT_REFRESH_EXPIRES_IN || "24h"
+  expiresIn = process.env.JWT_REFRESH_EXPIRES_IN || "7d"
 ) => {
   return jwt.sign(
     {

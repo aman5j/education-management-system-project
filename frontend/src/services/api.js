@@ -14,6 +14,7 @@ const API_URL = (
 const api = axios.create({
   baseURL: API_URL,
   withCredentials: true,
+  timeout: 15000,
   headers: {
     "Content-Type": "application/json",
   },
@@ -23,6 +24,30 @@ let accessToken = null;
 let refreshPromise = null;
 let authExpiryHandled = false;
 
+// Cross-tab communication.
+const instituteAuthChannel =
+  typeof BroadcastChannel !== "undefined"
+    ? new BroadcastChannel("ems-institute-auth")
+    : null;
+
+if (instituteAuthChannel) {
+  instituteAuthChannel.onmessage = (event) => {
+    if (event.data?.type === "logout") {
+      clearAccessToken();
+
+      window.dispatchEvent(
+        new CustomEvent("ems:session-logout")
+      );
+    }
+  };
+}
+
+export const broadcastInstituteLogout = () => {
+  instituteAuthChannel?.postMessage({
+    type: "logout",
+  });
+};
+
 export const setAccessToken = (token) => {
   accessToken = token || null;
 
@@ -30,6 +55,8 @@ export const setAccessToken = (token) => {
     authExpiryHandled = false;
   }
 };
+
+export const getAccessToken = () => accessToken;
 
 export const clearAccessToken = () => {
   accessToken = null;
@@ -43,45 +70,92 @@ const isAuthEndpoint = (url = "") => {
   ].some((endpoint) => url.includes(endpoint));
 };
 
-// Single refresh request shared by concurrent API requests.
-const refreshAccessToken = async () => {
+// Serialize refresh requests across browser tabs.
+const withInstituteRefreshLock = async (callback) => {
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.locks?.request
+  ) {
+    return navigator.locks.request(
+      "ems-institute-refresh-session",
+      {
+        mode: "exclusive",
+      },
+      callback
+    );
+  }
+
+  return callback();
+};
+
+const performInstituteRefresh = async () => {
+  return withInstituteRefreshLock(async () => {
+    const response = await axios.post(
+      `${API_URL}/auth/refresh`,
+      {},
+      {
+        withCredentials: true,
+        timeout: 15000,
+        headers: {
+          "Content-Type": "application/json",
+        },
+      }
+    );
+
+    const data = response.data?.data;
+
+    const token = data?.accessToken;
+    const user = data?.user;
+
+    if (!token || !user) {
+      throw new Error(
+        "Session refresh returned an incomplete response."
+      );
+    }
+
+    setAccessToken(token);
+
+    return {
+      accessToken: token,
+      user,
+    };
+  });
+};
+
+// Single refresh request per tab.
+export const refreshInstituteSession = async () => {
   if (!refreshPromise) {
-    refreshPromise = axios
-      .post(
-        `${API_URL}/auth/refresh`,
-        {},
-        {
-          withCredentials: true,
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      )
-      .then((response) => {
-        const token = response.data?.data?.accessToken;
-
-        if (!token) {
-          throw new Error(
-            "Refresh did not return an access token."
-          );
-        }
-
-        setAccessToken(token);
-
-        return token;
-      })
-      .finally(() => {
-        refreshPromise = null;
-      });
+    refreshPromise = performInstituteRefresh().finally(() => {
+      refreshPromise = null;
+    });
   }
 
   return refreshPromise;
+};
+
+const dispatchSessionExpired = (message) => {
+  if (authExpiryHandled) {
+    return;
+  }
+
+  authExpiryHandled = true;
+
+  window.dispatchEvent(
+    new CustomEvent("ems:session-expired", {
+      detail: {
+        message:
+          message ||
+          "Your session has expired. Please sign in again.",
+      },
+    })
+  );
 };
 
 api.interceptors.request.use(
   (config) => {
     if (accessToken) {
       config.headers = config.headers || {};
+
       config.headers.Authorization =
         `Bearer ${accessToken}`;
     }
@@ -102,7 +176,8 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       responseData?.code === "ACCESS_TOKEN_EXPIRED";
 
-    // Do not recursively refresh login, refresh or logout requests.
+    // Refresh only when the backend explicitly identifies
+    // an expired access token.
     if (
       isAccessTokenExpired &&
       config &&
@@ -112,27 +187,24 @@ api.interceptors.response.use(
       config._retry = true;
 
       try {
-        const newToken = await refreshAccessToken();
+        const { accessToken: newToken } =
+          await refreshInstituteSession();
 
         config.headers = config.headers || {};
+
         config.headers.Authorization =
           `Bearer ${newToken}`;
 
-        // Retry the original request with the new access token.
         return api(config);
       } catch (refreshError) {
-        clearAccessToken();
+        const status = refreshError.response?.status;
 
-        if (!authExpiryHandled) {
-          authExpiryHandled = true;
+        // Do not log out on network errors or server errors.
+        if (status === 401 || status === 403) {
+          clearAccessToken();
 
-          window.dispatchEvent(
-            new CustomEvent("ems:session-expired", {
-              detail: {
-                message:
-                  "Your session has expired. Please sign in again.",
-              },
-            })
+          dispatchSessionExpired(
+            refreshError.response?.data?.message
           );
         }
 
@@ -152,7 +224,11 @@ api.interceptors.response.use(
         getApiErrorMessage(error),
         {
           duration: 5000,
-          id: `api-error-${config.url || "request"}-${error.response?.status || error.code || "network"}`,
+          id: `api-error-${config.url || "request"}-${
+            error.response?.status ||
+            error.code ||
+            "network"
+          }`,
         }
       );
     }

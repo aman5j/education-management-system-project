@@ -11,56 +11,137 @@ const PLATFORM_URL = `${API_URL}/platform`;
 
 let platformAccessToken = null;
 let refreshPromise = null;
+let platformExpiryHandled = false;
+
+// Separate cross-tab communication for Platform accounts.
+const platformAuthChannel =
+  typeof BroadcastChannel !== "undefined"
+    ? new BroadcastChannel("ems-platform-auth")
+    : null;
+
+if (platformAuthChannel) {
+  platformAuthChannel.onmessage = (event) => {
+    if (event.data?.type === "logout") {
+      clearPlatformAccessToken();
+
+      window.dispatchEvent(
+        new CustomEvent("ems:platform-session-logout")
+      );
+    }
+  };
+}
+
+export const broadcastPlatformLogout = () => {
+  platformAuthChannel?.postMessage({
+    type: "logout",
+  });
+};
 
 export const setPlatformAccessToken = (token) => {
   platformAccessToken = token || null;
+
+  if (token) {
+    platformExpiryHandled = false;
+  }
 };
 
-export const getPlatformAccessToken = () => platformAccessToken;
+export const getPlatformAccessToken = () => {
+  return platformAccessToken;
+};
 
 export const clearPlatformAccessToken = () => {
   platformAccessToken = null;
 };
 
-const platformApi = axios.create({
-  baseURL: PLATFORM_URL,
-  withCredentials: true,
-  headers: {
-    "Content-Type": "application/json",
-  },
-});
+const withPlatformRefreshLock = async (callback) => {
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.locks?.request
+  ) {
+    return navigator.locks.request(
+      "ems-platform-refresh-session",
+      {
+        mode: "exclusive",
+      },
+      callback
+    );
+  }
 
-const refreshPlatformToken = async () => {
+  return callback();
+};
+
+const performPlatformRefresh = async () => {
+  return withPlatformRefreshLock(async () => {
+    const response = await axios.post(
+      `${PLATFORM_URL}/auth/refresh`,
+      {},
+      {
+        withCredentials: true,
+        timeout: 15000,
+      }
+    );
+
+    const data = response.data?.data;
+
+    const token = data?.accessToken;
+    const user = data?.user;
+
+    if (!token || !user) {
+      throw new Error(
+        "Platform session refresh returned an incomplete response."
+      );
+    }
+
+    setPlatformAccessToken(token);
+
+    return {
+      accessToken: token,
+      user,
+    };
+  });
+};
+
+export const refreshPlatformSession = async () => {
   if (!refreshPromise) {
-    refreshPromise = axios
-      .post(
-        `${PLATFORM_URL}/auth/refresh`,
-        {},
-        { withCredentials: true }
-      )
-      .then((response) => {
-        const token = response.data?.data?.accessToken;
-
-        if (!token) {
-          throw new Error(
-            "Platform refresh did not return an access token."
-          );
-        }
-
-        setPlatformAccessToken(token);
-        return token;
-      })
-      .finally(() => {
-        refreshPromise = null;
-      });
+    refreshPromise = performPlatformRefresh().finally(() => {
+      refreshPromise = null;
+    });
   }
 
   return refreshPromise;
 };
 
+const dispatchPlatformSessionExpired = (message) => {
+  if (platformExpiryHandled) {
+    return;
+  }
+
+  platformExpiryHandled = true;
+
+  window.dispatchEvent(
+    new CustomEvent("ems:platform-session-expired", {
+      detail: {
+        message:
+          message ||
+          "Your Platform session has expired. Please sign in again.",
+      },
+    })
+  );
+};
+
+const platformApi = axios.create({
+  baseURL: PLATFORM_URL,
+  withCredentials: true,
+  timeout: 15000,
+  headers: {
+    "Content-Type": "application/json",
+  },
+});
+
 platformApi.interceptors.request.use((config) => {
   if (platformAccessToken) {
     config.headers = config.headers || {};
+
     config.headers.Authorization =
       `Bearer ${platformAccessToken}`;
   }
@@ -70,6 +151,7 @@ platformApi.interceptors.request.use((config) => {
 
 platformApi.interceptors.response.use(
   (response) => response,
+
   async (error) => {
     const originalRequest = error.config;
 
@@ -87,7 +169,9 @@ platformApi.interceptors.response.use(
       originalRequest._platformRetry = true;
 
       try {
-        const newToken = await refreshPlatformToken();
+        const {
+          accessToken: newToken,
+        } = await refreshPlatformSession();
 
         originalRequest.headers =
           originalRequest.headers || {};
@@ -97,11 +181,15 @@ platformApi.interceptors.response.use(
 
         return platformApi(originalRequest);
       } catch (refreshError) {
-        clearPlatformAccessToken();
+        const status = refreshError.response?.status;
 
-        window.dispatchEvent(
-          new CustomEvent("ems:platform-session-expired")
-        );
+        if (status === 401 || status === 403) {
+          clearPlatformAccessToken();
+
+          dispatchPlatformSessionExpired(
+            refreshError.response?.data?.message
+          );
+        }
 
         return Promise.reject(refreshError);
       }

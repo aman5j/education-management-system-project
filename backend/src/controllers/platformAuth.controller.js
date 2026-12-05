@@ -81,6 +81,7 @@ const getSecrets = () => {
   return { accessSecret, refreshSecret };
 };
 
+
 const createAccessToken = (user) => {
   const { accessSecret } = getSecrets();
 
@@ -91,10 +92,13 @@ const createAccessToken = (user) => {
       subject: String(user._id),
       issuer: PLATFORM_ISSUER,
       audience: PLATFORM_AUDIENCE,
-      expiresIn: process.env.PLATFORM_JWT_ACCESS_EXPIRES_IN || "15m",
+      expiresIn:
+        process.env.PLATFORM_JWT_ACCESS_EXPIRES_IN || "24h",
     }
   );
 };
+
+
 
 const createRefreshToken = (user, expiresIn) => {
   const { refreshSecret } = getSecrets();
