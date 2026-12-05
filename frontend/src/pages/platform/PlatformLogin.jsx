@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { FiEye, FiEyeOff, FiShield, FiLock, FiMail } from "react-icons/fi";
 
 import { usePlatformAuth } from "../../context/PlatformAuthContext";
@@ -8,7 +8,6 @@ import notification from "../../utils/notification";
 
 const PlatformLogin = () => {
   const navigate = useNavigate();
-  const location = useLocation();
 
   const { login, isAuthenticated, loading } =
     usePlatformAuth();
@@ -40,15 +39,7 @@ const PlatformLogin = () => {
 
       notification.success("Platform login successful.");
 
-      const requestedDestination = location.state?.from;
-      const destination =
-        typeof requestedDestination === "string" &&
-        requestedDestination.startsWith("/platform/") &&
-        !requestedDestination.startsWith("//")
-          ? requestedDestination
-          : "/platform/dashboard";
-
-      navigate(destination, { replace: true });
+      navigate("/platform/dashboard", { replace: true });
     } catch (error) {
       notification.error(
         error.response?.data?.message ||

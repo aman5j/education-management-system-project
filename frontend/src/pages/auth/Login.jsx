@@ -3,6 +3,7 @@ import instituteSettingsService from "../../services/instituteSettingsService";
 import { getAssetUrl } from "../../utils/assetUrl";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import defaultLogo from "../../assets/logo.png";
+import notification from "../../utils/notification";
 import {
   FiEye,
   FiEyeOff,
@@ -125,14 +126,13 @@ const Login = () => {
       ? getAssetUrl(instituteLogo)
       : DEFAULT_INSTITUTE_LOGO;
 
-  const { login, isAuthenticated, user, authError } = useAuth();
+  const { login, isAuthenticated, user } = useAuth();
 
   const [form, setForm] = useState({ email: "", password: "" });
   const [selectedRole, setSelectedRole] = useState("admin");
   const [showPassword, setShowPassword] = useState(false);
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
 
   const activeRoleIndex = ROLES.findIndex((r) => r.value === selectedRole);
   const activeRole = ROLES[activeRoleIndex] || ROLES[0];
@@ -146,7 +146,6 @@ const Login = () => {
   const handleChange = (event) => {
     const { name, value } = event.target;
     setForm((previous) => ({ ...previous, [name]: value }));
-    setError("");
   };
 
   const handlePasswordKey = (event) => {
@@ -155,42 +154,42 @@ const Login = () => {
     }
   };
 
+  
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (!form.email || !form.password) {
-      setError("Enter your email and password to continue.");
+    if (!form.email.trim() || !form.password) {
+      notification.warning(
+        "Enter your email and password to continue."
+      );
       return;
     }
 
     setSubmitting(true);
-    setError("");
 
     try {
       const loggedInUser = await login(
-        form.email,
+        form.email.trim(),
         form.password,
         selectedRole
       );
 
-      const requestedDestination =
-        location.state?.from ||
-        new URLSearchParams(location.search).get("returnTo");
-      const rolePrefix = `/${loggedInUser.role}`;
       const destination =
-        typeof requestedDestination === "string" &&
-        requestedDestination.startsWith(`${rolePrefix}/`) &&
-        !requestedDestination.startsWith("//")
-          ? requestedDestination
-          : getRoleHomePath(loggedInUser.role);
+        location.state?.from || getRoleHomePath(loggedInUser.role);
 
       navigate(destination, { replace: true });
+
+      notification.success("Login successful!");
+
     } catch (loginError) {
-      setError(loginError.message);
+      notification.error(
+        loginError.message || "Unable to sign in. Please try again."
+      );
     } finally {
       setSubmitting(false);
     }
   };
+
 
   return (
     <main className="lg-page">
@@ -294,12 +293,6 @@ const Login = () => {
               <p>Choose your portal and sign in.</p>
             </header>
 
-            {(error || authError) && (
-              <div className="lg-alert" role="alert">
-                <FiAlertCircle aria-hidden="true" />
-                <span>{error || authError}</span>
-              </div>
-            )}
 
             <form onSubmit={handleSubmit} noValidate>
               <fieldset className="lg-roles lg-in" style={{ "--d": "0.25s" }}>
