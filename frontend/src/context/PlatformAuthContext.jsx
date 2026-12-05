@@ -8,9 +8,27 @@ import {
 } from "react";
 
 import { platformAuthService } from "../services/platformAuthService";
-import { clearPlatformAccessToken } from "../services/platformApi";
+
+import {
+  clearPlatformAccessToken,
+} from "../services/platformApi";
 
 const PlatformAuthContext = createContext(null);
+
+const shouldRestorePlatformSession = () => {
+  const path = window.location.pathname;
+
+  // Never refresh a Super Admin session on the institute login
+  // or on the Platform login page.
+  if (path === "/platform/login") {
+    return false;
+  }
+
+  return (
+    path === "/platform" ||
+    path.startsWith("/platform/")
+  );
+};
 
 export const PlatformAuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -22,10 +40,14 @@ export const PlatformAuthProvider = ({ children }) => {
 
     if (loggedInUser?.role !== "super_admin") {
       clearPlatformAccessToken();
-      throw new Error("This account is not a Platform Super Admin.");
+
+      throw new Error(
+        "This account is not a Platform Super Admin."
+      );
     }
 
     setUser(loggedInUser);
+
     return loggedInUser;
   }, []);
 
@@ -33,41 +55,55 @@ export const PlatformAuthProvider = ({ children }) => {
     try {
       await platformAuthService.logout();
     } finally {
+      clearPlatformAccessToken();
       setUser(null);
     }
   }, []);
 
   const refreshSession = useCallback(async () => {
     try {
-      const currentUser = await platformAuthService.refresh();
+      const currentUser =
+        await platformAuthService.refresh();
 
       if (currentUser?.role !== "super_admin") {
-        throw new Error("Invalid platform account.");
+        throw new Error(
+          "Invalid platform account."
+        );
       }
 
       setUser(currentUser);
+
       return currentUser;
     } catch (error) {
       clearPlatformAccessToken();
       setUser(null);
+
       throw error;
     }
   }, []);
 
+  // Restore a Platform session only inside Platform routes.
   useEffect(() => {
     let mounted = true;
 
     const initialize = async () => {
+      if (!shouldRestorePlatformSession()) {
+        if (mounted) {
+          setLoading(false);
+        }
+
+        return;
+      }
+
       try {
         const currentUser =
           await platformAuthService.refresh();
 
-        if (
-          mounted &&
-          currentUser?.role === "super_admin"
-        ) {
+        if (!mounted) return;
+
+        if (currentUser?.role === "super_admin") {
           setUser(currentUser);
-        } else if (mounted) {
+        } else {
           clearPlatformAccessToken();
           setUser(null);
         }
@@ -90,6 +126,7 @@ export const PlatformAuthProvider = ({ children }) => {
     };
   }, []);
 
+  // Handle an expired Platform session independently.
   useEffect(() => {
     const handleExpired = () => {
       clearPlatformAccessToken();
@@ -136,3 +173,5 @@ export const usePlatformAuth = () => {
 
   return context;
 };
+
+export default PlatformAuthContext;

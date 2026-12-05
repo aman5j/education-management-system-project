@@ -17,19 +17,54 @@ import notification from "../utils/notification";
 
 const AuthContext = createContext(null);
 
+// Prevent duplicate initial refresh requests, including React StrictMode.
+let instituteRefreshPromise = null;
+
+const isInstituteProtectedPath = () => {
+  const path = window.location.pathname;
+
+  return (
+    path === "/" ||
+    ["/admin", "/staff", "/student"].some(
+      (prefix) =>
+        path === prefix || path.startsWith(`${prefix}/`)
+    )
+  );
+};
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState("");
 
   const refreshSession = useCallback(async () => {
+    if (!instituteRefreshPromise) {
+      instituteRefreshPromise = api
+        .post(
+          "/auth/refresh",
+          {},
+          { silent: true }
+        )
+        .then((response) => {
+          const { accessToken, user: refreshedUser } =
+            response.data.data;
+
+          if (!accessToken || !refreshedUser) {
+            throw new Error("Invalid refresh response.");
+          }
+
+          setAccessToken(accessToken);
+
+          return refreshedUser;
+        })
+        .finally(() => {
+          instituteRefreshPromise = null;
+        });
+    }
+
     try {
-      const response = await api.post("/auth/refresh");
+      const refreshedUser = await instituteRefreshPromise;
 
-      const { accessToken, user: refreshedUser } =
-        response.data.data;
-
-      setAccessToken(accessToken);
       setUser(refreshedUser);
 
       return refreshedUser;
@@ -58,16 +93,38 @@ export const AuthProvider = ({ children }) => {
     });
   }, []);
 
+  // Restore institute sessions only on institute application routes.
+  // Never request an institute refresh token on the login page
+  // or on Super Admin routes.
   useEffect(() => {
+    let mounted = true;
+
     const initializeAuthentication = async () => {
-      await refreshSession();
-      setLoading(false);
+      if (!isInstituteProtectedPath()) {
+        if (mounted) {
+          setLoading(false);
+        }
+
+        return;
+      }
+
+      try {
+        await refreshSession();
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
     };
 
     initializeAuthentication();
+
+    return () => {
+      mounted = false;
+    };
   }, [refreshSession]);
 
-  // Handle expired access tokens from every protected API request.
+  // Handle an expired institute session.
   useEffect(() => {
     let handlingExpiration = false;
 
@@ -80,7 +137,7 @@ export const AuthProvider = ({ children }) => {
         title: "Session Expired",
         text:
           event.detail?.message ||
-          "Your login session has expired. Please sign in again to continue.",
+          "Your login session has expired. Please sign in again.",
         icon: "warning",
         confirmText: "Login Again",
       });
@@ -118,6 +175,10 @@ export const AuthProvider = ({ children }) => {
       const { accessToken, user: loggedInUser } =
         response.data.data;
 
+      if (!accessToken || !loggedInUser) {
+        throw new Error("Invalid login response.");
+      }
+
       setAccessToken(accessToken);
       setUser(loggedInUser);
 
@@ -125,6 +186,7 @@ export const AuthProvider = ({ children }) => {
     } catch (error) {
       const message =
         error.response?.data?.message ||
+        error.message ||
         "Unable to sign in.";
 
       setAuthError(message);
@@ -135,7 +197,11 @@ export const AuthProvider = ({ children }) => {
 
   const logout = useCallback(async () => {
     try {
-      await api.post("/auth/logout");
+      await api.post(
+        "/auth/logout",
+        {},
+        { silent: true }
+      );
     } catch {
       // Continue clearing the frontend session.
     } finally {
@@ -172,7 +238,6 @@ export const AuthProvider = ({ children }) => {
     return response.data;
   }, []);
 
-  
   const changePassword = useCallback(
     async (currentPassword, newPassword, options = {}) => {
       const response = await api.put(
@@ -188,7 +253,6 @@ export const AuthProvider = ({ children }) => {
     },
     []
   );
-
 
   const value = useMemo(
     () => ({
