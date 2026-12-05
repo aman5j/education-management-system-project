@@ -1,3 +1,1 @@
-/api/* https://education-management-backend-79g1.onrender.com/api/:splat 200!
-/uploads/* https://education-management-backend-79g1.onrender.com/uploads/:splat 200!
 /* /index.html 200
