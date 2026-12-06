@@ -88,6 +88,7 @@ before(async () => {
   User = (await import("../src/models/User.js")).default;
   Student = (await import("../src/models/Student.js")).default;
   PlatformUser = (await import("../src/models/PlatformUser.js")).default(mongoose.connection);
+  await User.init();
   const app = (await import("../src/app.js")).default;
   server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -105,13 +106,29 @@ after(async () => {
 });
 
 test("institute sessions resolve securely behind the shared Netlify host", { timeout: 120000 }, async (t) => {
-  await t.test("shared host requires explicit registered domain; ignores IDs and arbitrary headers", async () => {
+  await t.test("refresh without a selector asks for sign-in without exposing tenant details", async () => {
+    const response = await request("/api/auth/refresh", { method: "POST" });
+    assert.equal(response.status, 401);
+    assert.equal(response.data.code, "INSTITUTE_SESSION_REQUIRED");
+  });
+
+  await t.test("email maps login to its institute; browser tenant fields are ignored", async () => {
     const missing = await request("/api/auth/login", { method: "POST", body: { email: "x@test.invalid", password: "x", role: "admin" } });
-    assert.equal(missing.status, 404);
-    assert.equal(missing.data.code, "INSTITUTE_DOMAIN_REQUIRED");
-    const unknown = await request("/api/auth/login", { method: "POST", body: { email: "x@test.invalid", password: "x", role: "admin", instituteDomain: "unknown.test.invalid", instituteId: institutes.a.institute._id }, headers: { "x-institute-domain": institutes.a.institute.domain } });
-    assert.equal(unknown.status, 404);
-    assert.equal(unknown.data.code, "INSTITUTE_NOT_FOUND");
+    assert.equal(missing.status, 401);
+    const b = institutes.b;
+    const login = await request("/api/auth/login", {
+      method: "POST",
+      body: {
+        email: ` ${b.users.admin.email.toUpperCase()} `,
+        password: "SessionTestPassword!234",
+        role: "admin",
+        instituteId: institutes.a.institute._id,
+        instituteDomain: institutes.a.institute.domain,
+      },
+      headers: { "x-institute-domain": institutes.a.institute.domain },
+    });
+    assert.equal(login.status, 200, JSON.stringify(login.data));
+    assert.equal(login.data.data.user.instituteId, String(b.institute._id));
   });
 
   await t.test("admin, staff and student login, restart-style refresh and access work per institute", async () => {
@@ -120,7 +137,7 @@ test("institute sessions resolve securely behind the shared Netlify host", { tim
       for (const role of ["admin", "staff", "student"]) {
         const login = await request("/api/auth/login", {
           method: "POST",
-          body: { email: users[role].email, password: "SessionTestPassword!234", role, instituteDomain: institute.domain, instituteId: institutes[key === "a" ? "b" : "a"].institute._id },
+          body: { email: users[role].email, password: "SessionTestPassword!234", role },
         });
         assert.equal(login.status, 200, JSON.stringify(login.data));
         assert.equal(login.data.data.user.instituteId, String(institute._id));
@@ -167,7 +184,69 @@ test("institute sessions resolve securely behind the shared Netlify host", { tim
     }
   });
 
-  await t.test("custom registered Origin resolves institute; mismatches are rejected", async () => {
+  await t.test("wrong password, wrong role, suspended user and unmapped account fail safely", async () => {
+    const { institute, users } = institutes.a;
+    const wrongPassword = await request("/api/auth/login", { method: "POST", body: { email: users.admin.email, password: "WrongPassword!234", role: "admin" } });
+    assert.equal(wrongPassword.status, 401);
+    const wrongRole = await request("/api/auth/login", { method: "POST", body: { email: users.admin.email, password: "SessionTestPassword!234", role: "staff" } });
+    assert.equal(wrongRole.status, 401);
+
+    users.staff.status = "suspended";
+    await users.staff.save();
+    try {
+      const suspended = await request("/api/auth/login", { method: "POST", body: { email: users.staff.email, password: "SessionTestPassword!234", role: "staff" } });
+      assert.equal(suspended.status, 403);
+    } finally {
+      users.staff.status = "active";
+      await users.staff.save();
+    }
+
+    const unmapped = await User.create({ name: "Unmapped User", email: `unmapped-${runId}@test.invalid`, password: "SessionTestPassword!234", role: "admin", instituteId: null });
+    const missingMap = await request("/api/auth/login", { method: "POST", body: { email: unmapped.email, password: "SessionTestPassword!234", role: "admin" } });
+    assert.equal(missingMap.status, 401);
+
+    institute.status = "suspended";
+    await institute.save();
+    try {
+      const inactive = await request("/api/auth/login", { method: "POST", body: { email: users.admin.email, password: "SessionTestPassword!234", role: "admin" } });
+      assert.equal(inactive.status, 403);
+      assert.equal(inactive.data.code, "INSTITUTE_NOT_AVAILABLE");
+    } finally {
+      institute.status = "active";
+      await institute.save();
+    }
+  });
+
+  await t.test("global email index prevents duplicate account ownership across institutes", async () => {
+    const indexes = await User.collection.indexes();
+    assert.ok(indexes.some((index) => index.unique && index.key?.email === 1));
+    await assert.rejects(
+      User.create({
+        name: "Duplicate Identity",
+        email: institutes.a.users.admin.email.toUpperCase(),
+        password: "SessionTestPassword!234",
+        role: "admin",
+        instituteId: institutes.b.institute._id,
+      }),
+      (error) => error.code === 11000
+    );
+
+    const newUser = await User.create({
+      name: "Newly Created Staff",
+      email: `new-staff-${runId}@test.invalid`,
+      password: "SessionTestPassword!234",
+      role: "staff",
+      instituteId: institutes.b.institute._id,
+    });
+    const newUserLogin = await request("/api/auth/login", {
+      method: "POST",
+      body: { email: newUser.email, password: "SessionTestPassword!234", role: "staff" },
+    });
+    assert.equal(newUserLogin.status, 200);
+    assert.equal(newUserLogin.data.data.user.instituteId, String(institutes.b.institute._id));
+  });
+
+  await t.test("custom Origin remains supported and refresh ownership is enforced", async () => {
     const { institute, users } = institutes.a;
     const login = await request("/api/auth/login", { method: "POST", origin: `https://${institute.domain}`, body: { email: users.admin.email, password: "SessionTestPassword!234", role: "admin" } });
     assert.equal(login.status, 200);
@@ -184,9 +263,9 @@ test("institute sessions resolve securely behind the shared Netlify host", { tim
     assert.equal(expired.status, 401);
   });
 
-  await t.test("database failure preserves a valid refresh cookie; inactive institute is denied", async () => {
+  await t.test("database failure preserves a valid refresh cookie", async () => {
     const { institute, users } = institutes.a;
-    const login = await request("/api/auth/login", { method: "POST", body: { email: users.admin.email, password: "SessionTestPassword!234", role: "admin", instituteDomain: institute.domain } });
+    const login = await request("/api/auth/login", { method: "POST", body: { email: users.admin.email, password: "SessionTestPassword!234", role: "admin" } });
     assert.equal(login.status, 200);
     const loginCookies = login.response.headers.getSetCookie?.() || login.response.headers.get("set-cookie") || "";
     const cookies = `${cookiePair(loginCookies, "ems_refresh_token")}; ${cookiePair(loginCookies, "ems_institute_domain")}`;
@@ -200,16 +279,24 @@ test("institute sessions resolve securely behind the shared Netlify host", { tim
       User.findOne = originalFindOne;
     }
 
-    institute.status = "suspended";
-    await institute.save();
-    try {
-      const unavailable = await request("/api/auth/refresh", { method: "POST", cookie: cookies });
-      assert.equal(unavailable.status, 403);
-      assert.equal(unavailable.data.code, "INSTITUTE_NOT_AVAILABLE");
-    } finally {
-      institute.status = "active";
-      await institute.save();
-    }
+  });
+
+  await t.test("email update remains the global identity mapping", async () => {
+    const { users } = institutes.a;
+    const login = await request("/api/auth/login", { method: "POST", body: { email: users.admin.email, password: "SessionTestPassword!234", role: "admin" } });
+    assert.equal(login.status, 200);
+    const setCookies = login.response.headers.getSetCookie?.() || login.response.headers.get("set-cookie") || [];
+    const cookie = `${cookiePair(setCookies, "ems_refresh_token")}; ${cookiePair(setCookies, "ems_institute_domain")}`;
+    const updatedEmail = `updated-${runId}@test.invalid`;
+    const updated = await request("/api/auth/profile", {
+      method: "PUT",
+      token: login.data.data.accessToken,
+      cookie,
+      body: { name: users.admin.name, email: updatedEmail, phone: "" },
+    });
+    assert.equal(updated.status, 200, JSON.stringify(updated.data));
+    assert.equal((await request("/api/auth/login", { method: "POST", body: { email: updatedEmail, password: "SessionTestPassword!234", role: "admin" } })).status, 200);
+    assert.equal((await request("/api/auth/login", { method: "POST", body: { email: users.admin.email, password: "SessionTestPassword!234", role: "admin" } })).status, 401);
   });
 
   await t.test("platform session stays separate from institute resolver", async () => {

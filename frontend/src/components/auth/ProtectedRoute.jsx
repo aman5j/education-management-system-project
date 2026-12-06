@@ -106,7 +106,7 @@ const ProtectedRoute = ({ children }) => {
                   cursor: "pointer",
                 }}
               >
-                Choose institute / sign in
+                Go to sign in
               </button>
             )}
           </div>

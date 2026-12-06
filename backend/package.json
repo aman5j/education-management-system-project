@@ -11,6 +11,7 @@
   "test:institute-session-resolution": "node --test test/instituteSessionResolution.integration.test.js",
   "test:website-editor-isolation": "node --test test/websiteEditorIsolation.integration.test.js",
   "audit:website-editor-ownership": "node scripts/websiteEditorInstituteIsolationAudit.js",
+  "audit:user-identity": "node scripts/auditInstituteUserIdentity.js",
   "seed": "node src/seed/seedUsers.js",
   "seed:categories": "node src/seed/seedCategories.js",
   "seed:platform-admin": "node src/seed/seedPlatformAdmin.js",

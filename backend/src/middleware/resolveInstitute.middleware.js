@@ -27,10 +27,6 @@ const normalizeInstituteDomain = (value) => {
   return domain;
 };
 
-const isInstituteLoginRequest = (req) =>
-  req.method === "POST" &&
-  String(req.originalUrl || "").split("?")[0] === "/api/auth/login";
-
 const createInstituteContext = (institute) => ({
   _id: institute._id,
   instituteId: institute._id,
@@ -64,37 +60,21 @@ export const resolveInstitute = async (req, res, next) => {
       if (institute) break;
     }
 
-    const isLoginRequest = isInstituteLoginRequest(req);
-    const hasSubmittedDomain = Object.hasOwn(req.body || {}, "instituteDomain");
-
-    // Shared-host login accepts a domain selection, never an institute ID.
-    // The domain is resolved against the trusted Platform Institute registry.
-    if (!institute && isLoginRequest && hasSubmittedDomain) {
-      const selectedDomain = normalizeInstituteDomain(req.body.instituteDomain);
-      if (!selectedDomain) {
-        return res.status(400).json({
-          success: false,
-          code: "INVALID_INSTITUTE_DOMAIN",
-          message: "Enter a valid registered institute domain.",
-        });
+    // The HttpOnly selector stores the account's institute ID. Older selector
+    // cookies stored a domain, so continue resolving those during transition.
+    // In either case this only locates a candidate; auth verifies token ownership.
+    const selectedInstitute = String(
+      req.cookies?.[getInstituteDomainCookieName()] || ""
+    ).trim();
+    if (!institute && selectedInstitute) {
+      if (mongoose.Types.ObjectId.isValid(selectedInstitute)) {
+        institute = await Institute.findById(selectedInstitute).lean();
+      } else {
+        const selectedDomain = normalizeInstituteDomain(selectedInstitute);
+        if (selectedDomain) {
+          institute = await Institute.findOne({ domain: selectedDomain }).lean();
+        }
       }
-      institute = await Institute.findOne({ domain: selectedDomain }).lean();
-      if (!institute) {
-        return res.status(404).json({
-          success: false,
-          code: "INSTITUTE_NOT_FOUND",
-          message: "No institute is registered for this domain.",
-        });
-      }
-    }
-
-    // The selector cookie stores a domain only. It is resolved through the
-    // trusted registry, and auth middleware still binds tokens to instituteId.
-    const selectedCookieDomain = normalizeInstituteDomain(
-      req.cookies?.[getInstituteDomainCookieName()]
-    );
-    if (!institute && selectedCookieDomain) {
-      institute = await Institute.findOne({ domain: selectedCookieDomain }).lean();
     }
 
     // Local development only: use an explicitly configured institute.
@@ -125,21 +105,17 @@ export const resolveInstitute = async (req, res, next) => {
     }
 
     if (!institute) {
-      const hasTenantSelector = Boolean(
-        req.cookies?.[getInstituteDomainCookieName()] ||
-        hasSubmittedDomain
-      );
       const isSharedFrontend =
         originHostname === "education-management-frontend.netlify.app";
-      return res.status(404).json({
+      const missingSharedSession = isSharedFrontend && !selectedInstitute;
+      return res.status(missingSharedSession ? 401 : 404).json({
         success: false,
-        code: hasTenantSelector || !isSharedFrontend
-          ? "INSTITUTE_NOT_FOUND"
-          : "INSTITUTE_DOMAIN_REQUIRED",
-        message:
-          hasTenantSelector || !isSharedFrontend
-            ? "No institute is registered for the selected domain."
-            : "Select your institute domain to continue.",
+        code: missingSharedSession
+          ? "INSTITUTE_SESSION_REQUIRED"
+          : "INSTITUTE_NOT_FOUND",
+        message: missingSharedSession
+          ? "Sign in to restore your institute session."
+          : "This institute session could not be restored. Please sign in again.",
       });
     }
 

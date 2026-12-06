@@ -1,6 +1,8 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import Role from "../models/Role.js";
+import { getPlatformConnection } from "../config/platformDb.js";
+import getInstituteModel from "../models/Institute.js";
 import {
   clearInstituteDomainCookie,
   setInstituteDomainCookie,
@@ -66,6 +68,8 @@ const buildAuthResponse = (user) => {
     user: sanitizeUser(user),
   };
 };
+
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // export const register = async (req, res, next) => {
 //   try {
@@ -133,29 +137,6 @@ export const login = async (req, res, next) => {
   try {
     const { email, password, role } = req.body;
 
-    const instituteId = req.institute?.instituteId;
-
-    if (!instituteId) {
-      return res.status(400).json({
-        success: false,
-        code: "INSTITUTE_CONTEXT_REQUIRED",
-        message: "Institute context could not be resolved.",
-      });
-    }
-
-    // The institute must be provisioned and activated by Super Admin.
-    if (
-      req.institute.status !== "active" ||
-      req.institute.provisioningStatus !== "ready"
-    ) {
-      return res.status(403).json({
-        success: false,
-        code: "INSTITUTE_NOT_AVAILABLE",
-        message:
-          "This institute is not active or its provisioning is incomplete. Please contact the platform administrator.",
-      });
-    }
-
     const allowedLoginRoles = [
       ROLES.ADMIN,
       ROLES.STAFF,
@@ -183,30 +164,74 @@ export const login = async (req, res, next) => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Never search by email alone.
-    // The trusted institute context comes from resolveInstitute middleware.
-    const user = await User.findOne({
-      email: normalizedEmail,
-      instituteId,
-    })
+    // User accounts live in one shared collection with a globally unique
+    // normalized email index. The account's stored instituteId is the trusted
+    // mapping; browser-supplied institute IDs and domains are ignored.
+    const userCandidates = await User.find({ email: normalizedEmail })
+      .limit(2)
       .select("+password +refreshTokenHash")
       .populate({
         path: "assignedRole",
         select: "name label permissions isActive roleType isSystem",
       });
 
-    if (!user) {
+    const candidates = userCandidates.length
+      ? userCandidates
+      : await User.find({
+        email: { $regex: `^${escapeRegExp(normalizedEmail)}$`, $options: "i" },
+      })
+        .limit(2)
+        .select("+password +refreshTokenHash")
+        .populate({
+          path: "assignedRole",
+          select: "name label permissions isActive roleType isSystem",
+        });
+
+    // A malformed legacy database without the unique index must not select an
+    // arbitrary institute if duplicate identities are found.
+    if (candidates.length !== 1 || !candidates[0].instituteId) {
       return res.status(401).json({
         success: false,
         message: "Invalid email or password.",
       });
     }
 
+    const user = candidates[0];
+
+    const passwordMatched = await user.comparePassword(password);
+
+    if (!passwordMatched) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid email or password.",
+      });
+    }
+
+    const connection = getPlatformConnection();
+    const Institute = getInstituteModel(connection);
+    const institute = await Institute.findById(user.instituteId).lean();
+
+    if (!institute || String(user.instituteId) !== String(institute._id)) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid email or password.",
+      });
+    }
+
+    req.institute = {
+      _id: institute._id,
+      instituteId: institute._id,
+      name: institute.name,
+      slug: institute.slug,
+      domain: institute.domain || "",
+      status: institute.status,
+      provisioningStatus: institute.provisioningStatus,
+    };
+
     if (user.role !== role) {
       return res.status(401).json({
         success: false,
-        message:
-          "The selected portal does not match this account. Please choose the correct portal.",
+        message: "Invalid email or password.",
       });
     }
 
@@ -218,12 +243,16 @@ export const login = async (req, res, next) => {
       });
     }
 
-    const passwordMatched = await user.comparePassword(password);
-
-    if (!passwordMatched) {
-      return res.status(401).json({
+    // Reveal institute availability only after valid credentials.
+    if (
+      req.institute.status !== "active" ||
+      req.institute.provisioningStatus !== "ready"
+    ) {
+      return res.status(403).json({
         success: false,
-        message: "Invalid email or password.",
+        code: "INSTITUTE_NOT_AVAILABLE",
+        message:
+          "This institute is not active or its provisioning is incomplete. Please contact the platform administrator.",
       });
     }
 
@@ -236,7 +265,7 @@ export const login = async (req, res, next) => {
     await user.save();
 
     setRefreshCookie(res, refreshToken);
-    setInstituteDomainCookie(res, req.institute.domain);
+    setInstituteDomainCookie(res, String(req.institute.instituteId));
 
     return res.status(200).json({
       success: true,

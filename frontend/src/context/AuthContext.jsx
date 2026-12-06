@@ -26,11 +26,7 @@ const classifyRefreshFailure = (error) => {
   const status = getHttpStatus(error);
   const code = error?.response?.data?.code;
 
-  if (
-    code === "INSTITUTE_DOMAIN_REQUIRED" ||
-    code === "INSTITUTE_NOT_FOUND" ||
-    code === "INVALID_INSTITUTE_DOMAIN"
-  ) {
+  if (code === "INSTITUTE_NOT_FOUND") {
     return "unknown-institute";
   }
 
@@ -106,7 +102,7 @@ export const AuthProvider = ({ children }) => {
       setAuthStatus(failure);
       const messages = {
         "unknown-institute": error.response?.data?.message ||
-          "Select your registered institute domain to continue.",
+          "Your session's institute could not be identified. Sign in again.",
         "institute-unavailable": error.response?.data?.message ||
           "This institute is inactive or still being provisioned.",
         "network-timeout": "The session request timed out. Check your connection and retry.",
@@ -232,7 +228,7 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = useCallback(
-    async (email, password, role, instituteDomain = "") => {
+    async (email, password, role) => {
       setAuthError("");
 
       try {
@@ -242,9 +238,6 @@ export const AuthProvider = ({ children }) => {
             email,
             password,
             role,
-              ...(instituteDomain
-                ? { instituteDomain }
-                : {}),
           }
         );
 

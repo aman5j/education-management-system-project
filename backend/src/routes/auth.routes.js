@@ -20,10 +20,13 @@ import { resolveInstitute } from "../middleware/resolveInstitute.middleware.js";
 
 const router = express.Router();
 
-// Resolve institute context before institute authentication routes.
-router.use(resolveInstitute);
-
+// Login resolves the institute from the globally unique account email.
 router.post("/login", login);
+
+// Other institute auth routes use the established tenant context. In
+// particular, refresh resolves its candidate institute from the selector
+// cookie and then validates token ownership in the controller.
+router.use(resolveInstitute);
 
 router.post("/register", register);
 
