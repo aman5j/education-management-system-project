@@ -97,3 +97,13 @@ Existing API paths, response forms, and `/api/website-editor/banner-image/:versi
 - The duplicate-key error remains untraced.
 
 **PARTIAL** — local implementation and HTTP regression checks pass, but remote state and shared database ownership/index state are not verified.
+
+## Phase 6.2C — shared database audit update
+
+The repository inspected for this phase is local `main` at `da28b946b9797da881396d8305f1d813288843bf`; cached `origin/main` matches. GitHub remained unreachable on port 443. Initial worktree state was clean.
+
+No approved isolated snapshot or explicit `EMS_WEBSITE_EDITOR_AUDIT_URI` was supplied. The audit script was invoked without the URI and stopped with `BLOCKED: Set EMS_WEBSITE_EDITOR_AUDIT_URI explicitly.` It made no MongoDB connection; therefore no database reads or writes, migrations, or index operations occurred. Audit was not run twice. The prior test database results are historical test-fixture evidence only. The shared `education_management_system` database remains NOT AUDITED.
+
+During source inspection, a confirmed audit-script reporting defect was found and corrected: using `<missing>` as an institute-ID sentinel could falsely match an unowned settings reference with an unowned image. The script now matches references only when both records have a BSON ObjectId institute ID, and it reports unknown-owner references separately. It also emits a valid-ObjectId-type count, expected-versus-present exact unique-index information, and other actual unique indexes for compatibility review. Script syntax passed and `git diff --check` passed. No application code or database data/indexes changed.
+
+All snapshot ownership counts, duplicate groups, actual indexes and unique-index conflicts, image inventory, same-institute unresolved references, and unreferenced-image review counts remain **UNKNOWN** for lack of an approved snapshot. **Phase 6.2C status: BLOCKED** pending a separately supplied local audit database URI.

@@ -65,6 +65,13 @@ const pathValues = (document, dottedPath) => {
   return values.map(String).filter(Boolean);
 };
 
+const objectIdString = (value) =>
+  value && typeof value.toHexString === "function"
+    ? value.toHexString()
+    : null;
+const referenceKey = (instituteId, version) =>
+  JSON.stringify([instituteId, version]);
+
 try {
   const databaseName = validateUri(uri);
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
@@ -87,6 +94,7 @@ try {
   const validInstituteIds = new Set(institutes.map((item) => String(item._id)));
   const referenceSet = new Map();
   const referenceCounts = new Map();
+  const unknownOwnershipReferences = [];
 
   for (const name of modelNames) {
     const model = models[name];
@@ -94,9 +102,10 @@ try {
     const collectionExists = await mongoose.connection.db
       .listCollections({ name: collection.collectionName }, { nameOnly: true })
       .hasNext();
-    const [total, withInstituteId, nullInstituteId, missingInstituteId, invalidInstituteId, orphanInstituteId, indexes] = await Promise.all([
+    const [total, withInstituteId, validInstituteIdType, nullInstituteId, missingInstituteId, invalidInstituteId, orphanInstituteId, indexes] = await Promise.all([
       collection.countDocuments({}),
       collection.countDocuments({ instituteId: { $exists: true, $ne: null } }),
+      collection.countDocuments({ instituteId: { $type: "objectId" } }),
       collection.countDocuments({ instituteId: { $type: 10 } }),
       collection.countDocuments({ instituteId: { $exists: false } }),
       collection.aggregate([
@@ -109,7 +118,31 @@ try {
       }),
       collectionExists ? collection.listIndexes().toArray() : [],
     ]);
-    const report = { collection: collection.collectionName, total, withInstituteId, nullInstituteId, missingInstituteId, invalidInstituteId, instituteIdWithoutMatchingInstitute: orphanInstituteId, indexes };
+    const expectedIndexKeys = name === "WebsiteBannerImage"
+      ? { version: 1 }
+      : { instituteId: 1, key: 1 };
+    const expectedUniqueIndexPresent = indexes.some((index) =>
+      index.unique === true && JSON.stringify(index.key) === JSON.stringify(expectedIndexKeys)
+    );
+    const uniqueIndexes = indexes.filter((index) => index.unique === true);
+    const uniqueIndexesDifferentFromExpected = uniqueIndexes.filter((index) =>
+      index.name !== "_id_" && JSON.stringify(index.key) !== JSON.stringify(expectedIndexKeys)
+    );
+    const report = {
+      collection: collection.collectionName,
+      total,
+      withInstituteId,
+      validInstituteIdType,
+      nullInstituteId,
+      missingInstituteId,
+      invalidInstituteId,
+      instituteIdWithoutMatchingInstitute: orphanInstituteId,
+      indexes,
+      uniqueIndexes,
+      expectedUniqueIndex: expectedIndexKeys,
+      expectedUniqueIndexPresent,
+      uniqueIndexesDifferentFromExpected,
+    };
     if (settingsModels.includes(name)) {
       const duplicates = await collection.aggregate([
         { $group: { _id: { instituteId: "$instituteId", key: "$key" }, count: { $sum: 1 } } },
@@ -129,10 +162,19 @@ try {
 
     if (imageReferences.some(([settingsName]) => settingsName === name)) {
       const refs = new Set();
+      const entry = imageReferences.find(([settingsName]) => settingsName === name);
       for (const document of await collection.find({}, { projection: { instituteId: 1, slides: 1, items: 1, imageVersion: 1, logos: 1, stories: 1, members: 1, testimonials: 1 } }).toArray()) {
-        const entry = imageReferences.find(([settingsName]) => settingsName === name);
         for (const version of pathValues(document, entry[1])) {
-          refs.add(`${String(document.instituteId || "<missing>")}::${version}`);
+          const instituteId = objectIdString(document.instituteId);
+          if (!instituteId) {
+            unknownOwnershipReferences.push({
+              settingsCollection: collection.collectionName,
+              instituteId: document.instituteId == null ? null : String(document.instituteId),
+              version,
+            });
+            continue;
+          }
+          refs.add(referenceKey(instituteId, version));
         }
       }
       referenceSet.set(name, refs);
@@ -142,16 +184,37 @@ try {
 
   const imageDocs = await mongoose.connection.collection(models.WebsiteBannerImage.collection.name)
     .find({}, { projection: { instituteId: 1, version: 1 } }).toArray();
-  const imageKeys = new Set(imageDocs.map((doc) => `${String(doc.instituteId || "<missing>")}::${String(doc.version)}`));
-  const unresolvedReferences = [...referenceCounts.keys()].filter((key) => !imageKeys.has(key));
-  const unreferencedImages = imageDocs.filter((doc) => !referenceCounts.has(`${String(doc.instituteId || "<missing>")}::${String(doc.version)}`));
+  const imageKeys = new Set(imageDocs.flatMap((doc) => {
+    const instituteId = objectIdString(doc.instituteId);
+    return instituteId ? [referenceKey(instituteId, String(doc.version))] : [];
+  }));
+  const unresolvedReferences = [...referenceCounts.keys()]
+    .filter((key) => !imageKeys.has(key))
+    .map((key) => {
+      const [instituteId, version] = JSON.parse(key);
+      return { instituteId, version };
+    });
+  const unreferencedImages = imageDocs
+    .filter((doc) => {
+      const instituteId = objectIdString(doc.instituteId);
+      return !instituteId || !referenceCounts.has(referenceKey(instituteId, String(doc.version)));
+    })
+    .map(({ instituteId, version }) => ({
+      instituteId: objectIdString(instituteId),
+      version,
+      ownership: objectIdString(instituteId) ? "KNOWN" : "UNKNOWN",
+    }));
   const sharedImageReferences = [...referenceCounts].filter(([, count]) => count > 1);
   console.log(JSON.stringify({
     imageReferenceCountsBySettingsCollection: Object.fromEntries([...referenceSet].map(([name, refs]) => [name, refs.size])),
     sharedImageReferenceCount: sharedImageReferences.length,
-    sharedImageReferences: sharedImageReferences.map(([key, referenceCount]) => ({ key, referenceCount })),
+    sharedImageReferences: sharedImageReferences.map(([key, referenceCount]) => {
+      const [instituteId, version] = JSON.parse(key);
+      return { instituteId, version, referenceCount };
+    }),
     referencesWithNoMatchingSameInstituteImage: unresolvedReferences,
-    unreferencedImagesDoNotImplySafeDeletion: unreferencedImages.map(({ instituteId, version }) => ({ instituteId: String(instituteId || "<missing>"), version })),
+    referencesWithUnknownInstituteOwnership: unknownOwnershipReferences,
+    unreferencedImagesDoNotImplySafeDeletion: unreferencedImages,
   }));
 } catch (error) {
   refuse(error.message);

@@ -53,3 +53,13 @@ The audit guard now accepts only an explicitly supplied URI whose host is local 
 
 No separately supplied approved snapshot was available in this task, so the audit command was not run against any database. In particular, `education_management_system`, its ownership counts, deployed index definitions, and image references remain **BLOCKED / NOT AUDITED**. The Website Editor integration database is intentionally not an allowed ownership-audit target and its test results do not establish database ownership health.
 
+## Phase 6.2C — shared database ownership final audit
+
+Date: 2026-12-06. Local `main` and cached `origin/main` are both `da28b946b9797da881396d8305f1d813288843bf`, matching the latest commit supplied in the task. The worktree was clean before this audit. GitHub could not be independently contacted: `git ls-remote` failed to connect to port 443.
+
+**Audit status: BLOCKED.** No approved snapshot or explicit `EMS_WEBSITE_EDITOR_AUDIT_URI` was supplied. The script was run without that variable and immediately returned `BLOCKED: Set EMS_WEBSITE_EDITOR_AUDIT_URI explicitly.` No MongoDB connection was attempted. No database was read or written, no indexes were inspected, and no audit was run twice. The older test-database findings above remain clearly labeled historical test-fixture results; they are not Phase 6.2C snapshot or production results. `education_management_system` remains NOT AUDITED.
+
+Script review found an accuracy defect: the prior image-reference key encoded missing ownership as the literal `<missing>`, so an unowned settings reference could match an unowned image and appear resolved. The audit script now excludes records without a BSON ObjectId institute ID from owner/version matching and reports those references separately as `referencesWithUnknownInstituteOwnership`. It also reports `validInstituteIdType` independently from missing/null/invalid/orphan counts, the expected unique index keys, whether each exact unique index is present, and other unique indexes for compatibility review. The version and institute ID remain separate components of every valid image-reference key. These are read-only reporting changes; the script does not modify records or indexes.
+
+Verification: `node --check backend/scripts/websiteEditorInstituteIsolationAudit.js` PASS; no-URI guard BLOCKED before connection; `git diff --check` PASS. Because no snapshot was available, all 16 settings collection counts, valid/missing/null/invalid/orphan ownership counts, duplicate groups, actual deployed indexes/unique conflicts, image counts/references, unresolved references, and unreferenced images are **UNKNOWN**. No database writes occurred because no database connection was made.
+
