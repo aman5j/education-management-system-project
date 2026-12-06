@@ -1,6 +1,10 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import Role from "../models/Role.js";
+import {
+  clearInstituteDomainCookie,
+  setInstituteDomainCookie,
+} from "../utils/instituteDomainCookie.js";
 
 import {
   ROLES,
@@ -232,6 +236,7 @@ export const login = async (req, res, next) => {
     await user.save();
 
     setRefreshCookie(res, refreshToken);
+    setInstituteDomainCookie(res, req.institute.domain);
 
     return res.status(200).json({
       success: true,
@@ -285,6 +290,7 @@ export const refresh = async (req, res, next) => {
       String(decoded.instituteId) !== String(instituteId)
     ) {
       clearRefreshCookie(res);
+      clearInstituteDomainCookie(res);
 
       return res.status(401).json({
         success: false,
@@ -388,22 +394,22 @@ export const refresh = async (req, res, next) => {
       },
     });
   } catch (error) {
-    clearRefreshCookie(res);
-
-    if (error.name === "TokenExpiredError") {
+    if (
+      error.name === "TokenExpiredError" ||
+      error.name === "JsonWebTokenError" ||
+      error.name === "NotBeforeError"
+    ) {
+      clearRefreshCookie(res);
       return res.status(401).json({
         success: false,
-        message: "Refresh token expired. Please sign in again.",
+        message:
+          error.name === "TokenExpiredError"
+            ? "Refresh token expired. Please sign in again."
+            : "Refresh token is invalid.",
       });
     }
 
-    if (error.name === "JsonWebTokenError") {
-      return res.status(401).json({
-        success: false,
-        message: "Refresh token is invalid.",
-      });
-    }
-
+    // Infrastructure failures must not revoke a valid browser session.
     return next(error);
   }
 };
@@ -438,6 +444,7 @@ export const logout = async (req, res, next) => {
     }
 
     clearRefreshCookie(res);
+    clearInstituteDomainCookie(res);
 
     return res.status(200).json({
       success: true,

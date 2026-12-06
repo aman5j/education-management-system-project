@@ -8,6 +8,7 @@
   "dev": "nodemon src/server.js",
   "start": "node src/server.js",
   "test:student-portal-isolation": "node --test test/studentPortalIsolation.integration.test.js",
+  "test:institute-session-resolution": "node --test test/instituteSessionResolution.integration.test.js",
   "test:website-editor-isolation": "node --test test/websiteEditorIsolation.integration.test.js",
   "audit:website-editor-ownership": "node scripts/websiteEditorInstituteIsolationAudit.js",
   "seed": "node src/seed/seedUsers.js",

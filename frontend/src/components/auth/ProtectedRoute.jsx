@@ -1,5 +1,5 @@
 
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../../context/AuthContext";
 
@@ -13,6 +13,7 @@ const ProtectedRoute = ({ children }) => {
   } = useAuth();
 
   const location = useLocation();
+  const navigate = useNavigate();
 
   if (loading || authStatus === "checking") {
     return (
@@ -27,7 +28,25 @@ const ProtectedRoute = ({ children }) => {
     );
   }
 
-  if (authStatus === "unavailable") {
+  const recoverableStatuses = [
+    "unknown-institute",
+    "institute-unavailable",
+    "network-timeout",
+    "network-or-cors-error",
+    "service-unavailable",
+    "unexpected-error",
+  ];
+
+  if (recoverableStatuses.includes(authStatus)) {
+    const titleByStatus = {
+      "unknown-institute": "Institute domain not identified",
+      "institute-unavailable": "Institute unavailable",
+      "network-timeout": "Session check timed out",
+      "network-or-cors-error": "Could not reach the session service",
+      "service-unavailable": "Session service temporarily unavailable",
+      "unexpected-error": "Unable to verify your session",
+    };
+
     return (
       <main
         style={{
@@ -50,30 +69,47 @@ const ProtectedRoute = ({ children }) => {
             textAlign: "center",
           }}
         >
-          <h2 style={{ color: "#172554" }}>
-            Unable to verify your session
-          </h2>
+          <h2 style={{ color: "#172554" }}>{titleByStatus[authStatus]}</h2>
 
           <p style={{ color: "#64748b", lineHeight: 1.6 }}>
             {authError ||
               "The authentication service is temporarily unavailable."}
           </p>
 
-          <button
-            type="button"
-            onClick={refreshSession}
-            style={{
-              border: 0,
-              borderRadius: "10px",
-              padding: "12px 20px",
-              background: "#172554",
-              color: "#fff",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Retry
-          </button>
+          <div style={{ display: "flex", justifyContent: "center", gap: "10px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={refreshSession}
+              style={{
+                border: 0,
+                borderRadius: "10px",
+                padding: "12px 20px",
+                background: "#172554",
+                color: "#fff",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Retry
+            </button>
+            {(authStatus === "unknown-institute" || authStatus === "institute-unavailable") && (
+              <button
+                type="button"
+                onClick={() => navigate("/login", { replace: true, state: { from: location.pathname } })}
+                style={{
+                  border: "1px solid #cbd5e1",
+                  borderRadius: "10px",
+                  padding: "12px 20px",
+                  background: "#fff",
+                  color: "#172554",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Choose institute / sign in
+              </button>
+            )}
+          </div>
         </section>
       </main>
     );

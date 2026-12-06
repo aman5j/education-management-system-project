@@ -22,6 +22,7 @@ import { getRoleHomePath } from "../../constants/roles";
 import "./login.css";
 
 const DEFAULT_INSTITUTE_LOGO = "/Default%20Institute%20logo.png";
+const SHARED_FRONTEND_HOST = "education-management-frontend.netlify.app";
 
 const ROLES = [
   {
@@ -84,6 +85,8 @@ const TRUST = ["Secure sign-in", "Role-based access", "Real-time records"];
 const Login = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const requiresInstituteDomain =
+    window.location.hostname.toLowerCase() === SHARED_FRONTEND_HOST;
 
   const [instituteLogo, setInstituteLogo] = useState("");
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
@@ -128,7 +131,11 @@ const Login = () => {
 
   const { login, isAuthenticated, user } = useAuth();
 
-  const [form, setForm] = useState({ email: "", password: "" });
+  const [form, setForm] = useState({
+    email: "",
+    password: "",
+    instituteDomain: "",
+  });
   const [selectedRole, setSelectedRole] = useState("admin");
   const [showPassword, setShowPassword] = useState(false);
   const [capsLockOn, setCapsLockOn] = useState(false);
@@ -165,13 +172,19 @@ const Login = () => {
       return;
     }
 
+    if (requiresInstituteDomain && !form.instituteDomain.trim()) {
+      notification.warning("Enter your registered institute domain to continue.");
+      return;
+    }
+
     setSubmitting(true);
 
     try {
       const loggedInUser = await login(
         form.email.trim(),
         form.password,
-        selectedRole
+        selectedRole,
+        form.instituteDomain.trim()
       );
 
       const destination =
@@ -295,6 +308,25 @@ const Login = () => {
 
 
             <form onSubmit={handleSubmit} noValidate>
+              {requiresInstituteDomain && (
+                <div className="lg-field lg-in" style={{ "--d": "0.3s" }}>
+                  <label htmlFor="instituteDomain">Institute domain</label>
+                  <div className="lg-input">
+                    <input
+                      id="instituteDomain"
+                      name="instituteDomain"
+                      type="text"
+                      value={form.instituteDomain}
+                      onChange={handleChange}
+                      placeholder="academy.example.com"
+                      autoComplete="off"
+                      required
+                    />
+                  </div>
+                  <small>Use the domain registered to your institute.</small>
+                </div>
+              )}
+
               <fieldset className="lg-roles lg-in" style={{ "--d": "0.25s" }}>
                 <legend className="lg-sr">Choose your portal</legend>
 
@@ -315,7 +347,6 @@ const Login = () => {
                         checked={selectedRole === value}
                         onChange={() => {
                           setSelectedRole(value);
-                          setError("");
                         }}
                         aria-label={`${label} portal`}
                       />

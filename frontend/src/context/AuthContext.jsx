@@ -22,6 +22,31 @@ const AuthContext = createContext(null);
 const getHttpStatus = (error) =>
   error?.response?.status;
 
+const classifyRefreshFailure = (error) => {
+  const status = getHttpStatus(error);
+  const code = error?.response?.data?.code;
+
+  if (
+    code === "INSTITUTE_DOMAIN_REQUIRED" ||
+    code === "INSTITUTE_NOT_FOUND" ||
+    code === "INVALID_INSTITUTE_DOMAIN"
+  ) {
+    return "unknown-institute";
+  }
+
+  if (code === "INSTITUTE_NOT_AVAILABLE") {
+    return "institute-unavailable";
+  }
+
+  if (status === 401 || status === 403) return "unauthenticated";
+  if (error?.code === "ECONNABORTED" || error?.code === "ETIMEDOUT") {
+    return "network-timeout";
+  }
+  if (!error?.response) return "network-or-cors-error";
+  if (status >= 500) return "service-unavailable";
+  return "unexpected-error";
+};
+
 const isInstituteProtectedPath = () => {
   const path = window.location.pathname;
 
@@ -44,6 +69,7 @@ export const AuthProvider = ({ children }) => {
 
   const refreshSession = useCallback(async () => {
     setAuthError("");
+    setAuthStatus("checking");
 
     try {
       const {
@@ -57,9 +83,9 @@ export const AuthProvider = ({ children }) => {
 
       return refreshedUser;
     } catch (error) {
-      const status = getHttpStatus(error);
+      const failure = classifyRefreshFailure(error);
 
-      if (status === 401 || status === 403) {
+      if (failure === "unauthenticated") {
         clearAccessToken();
         setUser(null);
         setAuthStatus("unauthenticated");
@@ -72,13 +98,24 @@ export const AuthProvider = ({ children }) => {
         return null;
       }
 
-      // Network errors and server errors are temporary.
-      // Do not automatically destroy the session.
-      setAuthStatus("unavailable");
+      if (failure === "institute-unavailable") {
+        clearAccessToken();
+        setUser(null);
+      }
 
-      setAuthError(
-        "We could not verify your session because the service is temporarily unavailable. Check your connection and try again."
-      );
+      setAuthStatus(failure);
+      const messages = {
+        "unknown-institute": error.response?.data?.message ||
+          "Select your registered institute domain to continue.",
+        "institute-unavailable": error.response?.data?.message ||
+          "This institute is inactive or still being provisioned.",
+        "network-timeout": "The session request timed out. Check your connection and retry.",
+        "network-or-cors-error": "The session service could not be reached. Check your network and the API proxy/CORS configuration, then retry.",
+        "service-unavailable": "The authentication service is temporarily unavailable. Retry in a moment.",
+        "unexpected-error": error.response?.data?.message ||
+          "An unexpected response prevented session verification.",
+      };
+      setAuthError(messages[failure]);
 
       return null;
     }
@@ -195,7 +232,7 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = useCallback(
-    async (email, password, role) => {
+    async (email, password, role, instituteDomain = "") => {
       setAuthError("");
 
       try {
@@ -205,6 +242,9 @@ export const AuthProvider = ({ children }) => {
             email,
             password,
             role,
+              ...(instituteDomain
+                ? { instituteDomain }
+                : {}),
           }
         );
 
