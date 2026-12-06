@@ -180,6 +180,19 @@ export const updateWebsiteCategoryHighlights = async (
         );
       }
 
+      if (
+        iconVersion &&
+        (iconVersion.length > 100 ||
+          iconUrl !==
+            `/api/website-editor/banner-image/${iconVersion}`)
+      ) {
+        return sendError(
+          res,
+          400,
+          `The icon image for "${title}" is invalid. Please upload it again.`
+        );
+      }
+
       items.push({
         key,
         title,
@@ -198,6 +211,23 @@ export const updateWebsiteCategoryHighlights = async (
     const nextVersions = new Set(
       items.map((item) => item.iconVersion).filter(Boolean)
     );
+
+    if (nextVersions.size) {
+      const storedImages = await WebsiteBannerImage.find({
+        instituteId: req.institute?.instituteId,
+        version: { $in: [...nextVersions] },
+      })
+        .select("version")
+        .lean();
+
+      if (storedImages.length !== nextVersions.size) {
+        return sendError(
+          res,
+          400,
+          "One or more highlight icons were not found. Please upload them again."
+        );
+      }
+    }
 
     const settings = await WebsiteCategoryHighlightSettings.findOneAndUpdate(
       { key: "default", instituteId: req.institute?.instituteId },

@@ -1,0 +1,160 @@
+import mongoose from "mongoose";
+
+const uri = process.env.EMS_WEBSITE_EDITOR_AUDIT_URI;
+const allowedPrefixes = [
+  "ems_website_editor_audit_",
+  "ems_website_editor_security_test_",
+];
+const settingsModels = [
+  "WebsiteHeaderSettings",
+  "WebsiteMenuSettings",
+  "WebsiteBannerSettings",
+  "WebsiteCategoryHighlightSettings",
+  "WebsiteCourseCategorySettings",
+  "WebsiteTrendingCourseSettings",
+  "WebsiteStudyResourceSettings",
+  "WebsiteCertificateSectionSettings",
+  "WebsitePartnerSettings",
+  "WebsitePlacementSettings",
+  "WebsiteTeamSettings",
+  "WebsiteFreeVideoSettings",
+  "WebsiteCareerSettings",
+  "WebsiteTestimonialSettings",
+  "WebsiteContactSettings",
+  "WebsiteFooterSettings",
+];
+const imageReferences = [
+  ["WebsiteBannerSettings", "slides.imageVersion"],
+  ["WebsiteCategoryHighlightSettings", "items.iconVersion"],
+  ["WebsiteCertificateSectionSettings", "imageVersion"],
+  ["WebsiteStudyResourceSettings", "items.imageVersion"],
+  ["WebsitePartnerSettings", "logos.imageVersion"],
+  ["WebsitePlacementSettings", "stories.imageVersion"],
+  ["WebsiteTeamSettings", "members.imageVersion"],
+  ["WebsiteTestimonialSettings", "testimonials.imageVersion"],
+];
+
+const refuse = (message) => {
+  console.error(`BLOCKED: ${message}`);
+  process.exitCode = 2;
+};
+
+const validateUri = (value) => {
+  if (!value) throw new Error("Set EMS_WEBSITE_EDITOR_AUDIT_URI explicitly.");
+  const parsed = new URL(value);
+  const host = parsed.hostname.toLowerCase();
+  const databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
+  if (!["127.0.0.1", "localhost", "::1"].includes(host)) {
+    throw new Error("Only a local MongoDB server is allowed.");
+  }
+  if (!allowedPrefixes.some((prefix) => databaseName.startsWith(prefix))) {
+    throw new Error(`Database must start with one of: ${allowedPrefixes.join(", ")}.`);
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("NODE_ENV=production is not allowed.");
+  }
+  return databaseName;
+};
+
+const pathValues = (document, dottedPath) => {
+  const parts = dottedPath.split(".");
+  let values = [document];
+  for (const part of parts) {
+    values = values.flatMap((value) => {
+      const next = value?.[part];
+      return Array.isArray(next) ? next : next == null ? [] : [next];
+    });
+  }
+  return values.map(String).filter(Boolean);
+};
+
+try {
+  const databaseName = validateUri(uri);
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+  const actualName = mongoose.connection.name;
+  if (actualName !== databaseName || !allowedPrefixes.some((prefix) => actualName.startsWith(prefix))) {
+    throw new Error(`Connected database identity mismatch: ${actualName || "<empty>"}`);
+  }
+  console.log(`Database: ${actualName}`);
+  console.log("Mode: read-only; no writes, migrations, or index changes are performed.");
+
+  const modelNames = [...settingsModels, "WebsiteBannerImage"];
+  const models = {};
+  for (const name of modelNames) {
+    const module = await import(`../src/models/${name}.js`);
+    models[name] = module.default;
+  }
+
+  const institutes = await mongoose.connection.collection("institutes")
+    .find({}, { projection: { _id: 1 } }).toArray();
+  const validInstituteIds = new Set(institutes.map((item) => String(item._id)));
+  const referenceSet = new Map();
+  const referenceCounts = new Map();
+
+  for (const name of modelNames) {
+    const model = models[name];
+    const collection = mongoose.connection.collection(model.collection.name);
+    const collectionExists = await mongoose.connection.db
+      .listCollections({ name: collection.collectionName }, { nameOnly: true })
+      .hasNext();
+    const [total, withInstituteId, nullInstituteId, missingInstituteId, invalidInstituteId, orphanInstituteId, indexes] = await Promise.all([
+      collection.countDocuments({}),
+      collection.countDocuments({ instituteId: { $exists: true, $ne: null } }),
+      collection.countDocuments({ instituteId: { $type: 10 } }),
+      collection.countDocuments({ instituteId: { $exists: false } }),
+      collection.aggregate([
+        { $match: { instituteId: { $exists: true, $ne: null } } },
+        { $match: { $expr: { $ne: [{ $type: "$instituteId" }, "objectId"] } } },
+        { $count: "count" },
+      ]).toArray().then((rows) => rows[0]?.count || 0),
+      collection.find({ instituteId: { $type: "objectId" } }, { projection: { instituteId: 1 } }).toArray().then((docs) => {
+        return docs.filter((doc) => !validInstituteIds.has(String(doc.instituteId))).length;
+      }),
+      collectionExists ? collection.listIndexes().toArray() : [],
+    ]);
+    const report = { collection: collection.collectionName, total, withInstituteId, nullInstituteId, missingInstituteId, invalidInstituteId, instituteIdWithoutMatchingInstitute: orphanInstituteId, indexes };
+    if (settingsModels.includes(name)) {
+      const duplicates = await collection.aggregate([
+        { $group: { _id: { instituteId: "$instituteId", key: "$key" }, count: { $sum: 1 } } },
+        { $match: { count: { $gt: 1 } } },
+      ]).toArray();
+      report.duplicateInstituteKeyGroups = duplicates;
+    }
+    console.log(JSON.stringify(report));
+
+    if (name === "WebsiteBannerImage") {
+      const duplicateVersions = await collection.aggregate([
+        { $group: { _id: "$version", count: { $sum: 1 } } },
+        { $match: { count: { $gt: 1 } } },
+      ]).toArray();
+      console.log(JSON.stringify({ collection: collection.collectionName, duplicateImageVersions: duplicateVersions }));
+    }
+
+    if (imageReferences.some(([settingsName]) => settingsName === name)) {
+      const refs = new Set();
+      for (const document of await collection.find({}, { projection: { instituteId: 1, slides: 1, items: 1, imageVersion: 1, logos: 1, stories: 1, members: 1, testimonials: 1 } }).toArray()) {
+        const entry = imageReferences.find(([settingsName]) => settingsName === name);
+        for (const version of pathValues(document, entry[1])) {
+          refs.add(`${String(document.instituteId || "<missing>")}::${version}`);
+        }
+      }
+      referenceSet.set(name, refs);
+      for (const ref of refs) referenceCounts.set(ref, (referenceCounts.get(ref) || 0) + 1);
+    }
+  }
+
+  const imageDocs = await mongoose.connection.collection(models.WebsiteBannerImage.collection.name)
+    .find({}, { projection: { instituteId: 1, version: 1 } }).toArray();
+  const imageKeys = new Set(imageDocs.map((doc) => `${String(doc.instituteId || "<missing>")}::${String(doc.version)}`));
+  const unresolvedReferences = [...referenceCounts.keys()].filter((key) => !imageKeys.has(key));
+  const unreferencedImages = imageDocs.filter((doc) => !referenceCounts.has(`${String(doc.instituteId || "<missing>")}::${String(doc.version)}`));
+  console.log(JSON.stringify({
+    imageReferenceCountsBySettingsCollection: Object.fromEntries([...referenceSet].map(([name, refs]) => [name, refs.size])),
+    referencesWithNoMatchingSameInstituteImage: unresolvedReferences,
+    unreferencedImagesDoNotImplySafeDeletion: unreferencedImages.map(({ instituteId, version }) => ({ instituteId: String(instituteId || "<missing>"), version })),
+  }));
+} catch (error) {
+  refuse(error.message);
+} finally {
+  if (mongoose.connection.readyState) await mongoose.disconnect();
+}
