@@ -27,13 +27,17 @@ function getScheduledTime(dateValue, timeValue) {
 }
 
 async function getLinkedStudent(req) {
+  const instituteId = req.institute?.instituteId;
+  if (!instituteId) {
+    return { error: { status: 403, message: "Institute context is required." } };
+  }
   const studentId = req.user?.studentRecord;
 
   if (!studentId || !validId(String(studentId))) {
     return { error: { status: 409, message: "Your login is not linked to a student record. Contact your institute administrator." } };
   }
 
-  const student = await Student.findById(studentId)
+  const student = await Student.findOne({ _id: studentId, instituteId })
     .select("_id firstName surname rollNo status")
     .lean();
 
@@ -44,16 +48,18 @@ async function getLinkedStudent(req) {
   return { student };
 }
 
-async function getOwnedTicket(studentId, ticketId) {
+async function getOwnedTicket(studentId, ticketId, instituteId) {
   if (!validId(ticketId)) return null;
+  if (!instituteId) return null;
 
   return HallTicket.findOne({
     _id: ticketId,
     student_id: studentId,
+    instituteId,
     status: "Active",
   })
-    .populate("course_id", "courseTitle courseType courseImage")
-    .populate("exam_id", "course_id totalQuestions totalMarks marksPerQuestion selectedQuestions")
+    .populate({ path: "course_id", select: "courseTitle courseType courseImage", match: { instituteId } })
+    .populate({ path: "exam_id", select: "course_id totalQuestions totalMarks marksPerQuestion selectedQuestions", match: { instituteId } })
     .lean();
 }
 
@@ -95,7 +101,7 @@ function serializeTicket(ticket, result) {
 }
 
 
-async function getQuestionPayload(exam, savedAnswers = []) {
+async function getQuestionPayload(exam, instituteId, savedAnswers = []) {
   const selected = exam.selectedQuestions || [];
 
   const subjectIds = [
@@ -104,6 +110,7 @@ async function getQuestionPayload(exam, savedAnswers = []) {
 
   const subjects = await Subject.find({
     _id: { $in: subjectIds },
+    instituteId,
   })
     .select("subjectName questionBank")
     .lean();
@@ -202,10 +209,11 @@ export const getMyExams = async (req, res, next) => {
 
     const tickets = await HallTicket.find({
       student_id: linked.student._id,
+      instituteId: req.institute.instituteId,
       status: "Active",
     })
-      .populate("course_id", "courseTitle courseType courseImage")
-      .populate("exam_id", "course_id totalQuestions totalMarks marksPerQuestion")
+      .populate({ path: "course_id", select: "courseTitle courseType courseImage", match: { instituteId: req.institute.instituteId } })
+      .populate({ path: "exam_id", select: "course_id totalQuestions totalMarks marksPerQuestion", match: { instituteId: req.institute.instituteId } })
       .sort({ examDate: -1 })
       .lean();
 
@@ -213,6 +221,7 @@ export const getMyExams = async (req, res, next) => {
 
     const results = await ExamResult.find({
       student_id: linked.student._id,
+      instituteId: req.institute.instituteId,
       exam_id: { $in: examIds },
     })
       .select("exam_id resultStatus attemptStatus startedAt submittedAt publishedAt obtainedMarks totalMarks percentage grade passStatus")
@@ -247,7 +256,7 @@ export const getMyExamInstructions = async (req, res, next) => {
     const linked = await getLinkedStudent(req);
     if (linked.error) return fail(res, linked.error.status, linked.error.message);
 
-    const ticket = await getOwnedTicket(linked.student._id, req.params.ticketId);
+    const ticket = await getOwnedTicket(linked.student._id, req.params.ticketId, req.institute.instituteId);
     if (!ticket) return fail(res, 404, "Active hall ticket not found.");
 
     const exam = ticket.exam_id;
@@ -256,11 +265,13 @@ export const getMyExamInstructions = async (req, res, next) => {
     const result = await ExamResult.findOne({
       exam_id: exam._id,
       student_id: linked.student._id,
+      instituteId: req.institute.instituteId,
     }).lean();
 
     const feeStatus = await getStudentExamFeeStatus(
     linked.student._id,
-    ticket.course_id?._id || ticket.course_id
+    ticket.course_id?._id || ticket.course_id,
+    req.institute.instituteId
     );
 
     const startAt = getScheduledTime(ticket.examDate, ticket.startTime);
@@ -270,6 +281,7 @@ export const getMyExamInstructions = async (req, res, next) => {
     const accessRequest = await ExamAccessRequest.findOne({
     exam_id: exam._id,
     student_id: linked.student._id,
+    instituteId: req.institute.instituteId,
     }).select("status rejectionReason requestedAt reviewedAt").lean();
 
     const accessApproved = accessRequest?.status === "Approved";
@@ -340,7 +352,7 @@ export const startMyExam = async (req, res, next) => {
     );
     }
 
-    const ticket = await getOwnedTicket(linked.student._id, req.params.ticketId);
+    const ticket = await getOwnedTicket(linked.student._id, req.params.ticketId, req.institute.instituteId);
     if (!ticket) return fail(res, 404, "Active hall ticket not found.");
 
     const exam = ticket.exam_id;
@@ -365,12 +377,14 @@ export const startMyExam = async (req, res, next) => {
     let result = await ExamResult.findOne({
       exam_id: exam._id,
       student_id: linked.student._id,
+      instituteId: req.institute.instituteId,
     });
 
     if (result?.attemptStatus !== "InProgress") {
     const feeStatus = await getStudentExamFeeStatus(
         linked.student._id,
-        ticket.course_id?._id || ticket.course_id
+        ticket.course_id?._id || ticket.course_id,
+        req.institute.instituteId
     );
 
     if (!feeStatus.eligible) {
@@ -386,6 +400,7 @@ export const startMyExam = async (req, res, next) => {
         exam_id: exam._id,
         student_id: linked.student._id,
         ticket_id: ticket._id,
+        instituteId: req.institute.instituteId,
         status: "Approved",
     }).lean();
 
@@ -408,6 +423,7 @@ export const startMyExam = async (req, res, next) => {
           exam_id: exam._id,
           course_id: exam.course_id,
           student_id: linked.student._id,
+          instituteId: req.institute.instituteId,
           totalQuestions: exam.totalQuestions,
           totalMarks: exam.totalMarks,
           obtainedMarks: 0,
@@ -430,6 +446,7 @@ export const startMyExam = async (req, res, next) => {
     // Load original question data, preferring snapshots already saved.
     const questionRecords = await getQuestionPayload(
       exam,
+      req.institute.instituteId,
       result.answers || []
     );
 
@@ -468,7 +485,7 @@ export const submitMyExam = async (req, res, next) => {
     const linked = await getLinkedStudent(req);
     if (linked.error) return fail(res, linked.error.status, linked.error.message);
 
-    const ticket = await getOwnedTicket(linked.student._id, req.params.ticketId);
+    const ticket = await getOwnedTicket(linked.student._id, req.params.ticketId, req.institute.instituteId);
     if (!ticket) return fail(res, 404, "Active hall ticket not found.");
 
     const exam = ticket.exam_id;
@@ -477,6 +494,7 @@ export const submitMyExam = async (req, res, next) => {
     const result = await ExamResult.findOne({
       exam_id: exam._id,
       student_id: linked.student._id,
+      instituteId: req.institute.instituteId,
     });
 
     if (!result || result.attemptStatus !== "InProgress") {
@@ -573,7 +591,7 @@ export const submitMyExam = async (req, res, next) => {
     ];
 
     const subjects = subjectIds.length
-    ? await Subject.find({ _id: { $in: subjectIds } })
+    ? await Subject.find({ _id: { $in: subjectIds }, instituteId: req.institute.instituteId })
         .select("subjectName questionBank")
         .lean()
     : [];
@@ -728,10 +746,11 @@ export const getMyExamResults = async (req, res, next) => {
 
     const results = await ExamResult.find({
       student_id: linked.student._id,
+      instituteId: req.institute.instituteId,
       attemptStatus: "Submitted",
     })
-      .populate("course_id", "courseTitle courseImage")
-      .populate("exam_id", "totalQuestions totalMarks")
+      .populate({ path: "course_id", select: "courseTitle courseImage", match: { instituteId: req.institute.instituteId } })
+      .populate({ path: "exam_id", select: "totalQuestions totalMarks", match: { instituteId: req.institute.instituteId } })
       .sort({ submittedAt: -1, updatedAt: -1 })
       .lean();
 
@@ -778,10 +797,11 @@ export const getMyExamResultById = async (req, res, next) => {
     const result = await ExamResult.findOne({
       _id: req.params.resultId,
       student_id: linked.student._id,
+      instituteId: req.institute.instituteId,
       attemptStatus: "Submitted",
     })
-      .populate("course_id", "courseTitle")
-      .populate("exam_id", "totalQuestions totalMarks")
+      .populate({ path: "course_id", select: "courseTitle", match: { instituteId: req.institute.instituteId } })
+      .populate({ path: "exam_id", select: "totalQuestions totalMarks", match: { instituteId: req.institute.instituteId } })
       .lean();
 
     if (!result) {
@@ -818,6 +838,7 @@ export const getMyExamResultById = async (req, res, next) => {
 
       const subjects = await Subject.find({
         _id: { $in: subjectIds },
+        instituteId: req.institute.instituteId,
       })
         .select("subjectName questionBank")
         .lean();

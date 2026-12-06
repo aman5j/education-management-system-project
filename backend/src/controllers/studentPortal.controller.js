@@ -162,7 +162,7 @@ export const getStudentDashboard = async (req, res, next) => {
         examDate: { $gte: new Date() },
       })
       .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
-        .populate("exam_id", "totalQuestions totalMarks")
+        .populate({ path: "exam_id", select: "totalQuestions totalMarks", match: { instituteId } })
         .sort({ examDate: 1 })
         .limit(5)
         .lean(),
@@ -173,7 +173,7 @@ export const getStudentDashboard = async (req, res, next) => {
         resultStatus: "Published",
       })
       .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
-        .populate("exam_id", "totalQuestions totalMarks")
+        .populate({ path: "exam_id", select: "totalQuestions totalMarks", match: { instituteId } })
         .sort({ publishedAt: -1, updatedAt: -1 })
         .limit(5)
         .lean(),

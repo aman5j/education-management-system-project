@@ -4,6 +4,8 @@ import path from "path";
 import mongoose from "mongoose";
 
 import Certificate from "../models/Certificate.js";
+import Student from "../models/Student.js";
+import Course from "../models/Course.js";
 import {
   getCertificateOutputDirectory,
 } from "../services/certificatePdf.service.js";
@@ -114,6 +116,7 @@ export const getStudentCertificatePdf = async (
   try {
     const { id } = req.params;
     const studentId = req.user?.studentRecord;
+    const instituteId = req.institute?.instituteId;
 
     if (!mongoose.isValidObjectId(id)) {
       return fail(res, 400, "Invalid certificate ID.");
@@ -127,15 +130,19 @@ export const getStudentCertificatePdf = async (
       );
     }
 
+    if (!mongoose.isValidObjectId(instituteId)) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
     const certificate = await Certificate.findOne({
       _id: id,
       student_id: studentId,
       status: "Shared",
-      instituteId: req.institute?.instituteId,
+      instituteId,
       generationState: "Generated",
       certificateUrl: { $ne: "" },
     })
-      .select("_id generationState status certificateUrl")
+      .select("_id course_id generationState status certificateUrl")
       .lean();
 
     if (!certificate) {
@@ -144,6 +151,14 @@ export const getStudentCertificatePdf = async (
         404,
         "Shared certificate not found or access denied."
       );
+    }
+
+    const [studentExists, courseExists] = await Promise.all([
+      Student.exists({ _id: studentId, instituteId }),
+      Course.exists({ _id: certificate.course_id, instituteId }),
+    ]);
+    if (!studentExists || !courseExists) {
+      return fail(res, 404, "Certificate references could not be verified for this institute.");
     }
 
     return sendCertificatePdf(res, certificate, next);

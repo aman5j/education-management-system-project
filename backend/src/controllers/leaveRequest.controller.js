@@ -470,7 +470,6 @@ export const reviewLeaveRequest = async (req, res, next) => {
             await Attendance.create({
               instituteId,
               student_id: request.student_id,
-              instituteId,
               course_id: request.course_id,
               batch_id: request.batch_id,
               attendance_date: date,

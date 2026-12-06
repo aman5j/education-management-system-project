@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 import Certificate from "../models/Certificate.js";
+import Student from "../models/Student.js";
+import Course from "../models/Course.js";
 
 const fail = (res, status, message) =>
   res.status(status).json({
@@ -29,6 +31,14 @@ export const shareCertificate = async (req, res, next) => {
 
     if (!certificate) {
       return fail(res, 404, "Certificate not found.");
+    }
+
+    const [studentExists, courseExists] = await Promise.all([
+      Student.exists({ _id: certificate.student_id, instituteId }),
+      Course.exists({ _id: certificate.course_id, instituteId }),
+    ]);
+    if (!studentExists || !courseExists) {
+      return fail(res, 404, "Certificate references could not be verified for this institute.");
     }
 
     if (certificate.status === "Revoked") {
@@ -171,6 +181,7 @@ export const getMySharedCertificates = async (
     }
 
     const studentId = req.user?.studentRecord;
+    const instituteId = req.institute?.instituteId;
 
     if (!studentId) {
       return fail(
@@ -188,9 +199,18 @@ export const getMySharedCertificates = async (
       );
     }
 
+    if (!mongoose.isValidObjectId(instituteId)) {
+      return fail(res, 403, "Institute context is missing or invalid.");
+    }
+
+    const studentExists = await Student.exists({ _id: studentId, instituteId });
+    if (!studentExists) {
+      return fail(res, 404, "Your linked student record could not be found.");
+    }
+
     const certificates = await Certificate.find({
       student_id: studentId,
-      instituteId: req.institute?.instituteId,
+      instituteId,
       status: "Shared",
       generationState: "Generated",
       certificateUrl: { $ne: "" },
@@ -213,13 +233,14 @@ export const getMySharedCertificates = async (
           "sharedAt",
         ].join(" ")
       )
+      .populate({ path: "course_id", select: "_id", match: { instituteId } })
       .sort({
         sharedAt: -1,
         issueDate: -1,
       })
       .lean();
 
-    const safeCertificates = certificates.map((item) => ({
+    const safeCertificates = certificates.filter((item) => item.course_id).map((item) => ({
       id: String(item._id),
       certificateNo: item.certificateNo,
       certificateType: item.certificateType,
