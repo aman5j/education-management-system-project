@@ -403,7 +403,8 @@ export const addStudentSupportMessage = async (req, res, next) => {
 
     const ticket = await getTicketForStudent(
       req.params.id,
-      student._id
+      student._id,
+      req.institute?.instituteId
     );
 
     if (!ticket) {

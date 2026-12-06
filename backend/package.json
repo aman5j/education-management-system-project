@@ -7,6 +7,7 @@
   "scripts": {
   "dev": "nodemon src/server.js",
   "start": "node src/server.js",
+  "test:student-portal-isolation": "node --test test/studentPortalIsolation.integration.test.js",
   "seed": "node src/seed/seedUsers.js",
   "seed:categories": "node src/seed/seedCategories.js",
   "seed:platform-admin": "node src/seed/seedPlatformAdmin.js",

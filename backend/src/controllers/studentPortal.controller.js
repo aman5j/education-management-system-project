@@ -479,9 +479,17 @@ export const resetStudentLoginPassword = async (req, res, next) => {
       );
     }
 
+    const student = await Student.findOne({ _id: studentId, instituteId })
+      .select("_id")
+      .lean();
+
+    if (!student) {
+      return fail(res, 404, "Student record not found.");
+    }
+
     const account = await User.findOne({
       role: "student",
-      studentRecord: studentId,
+      studentRecord: student._id,
       instituteId,
     }).select("+refreshTokenHash");
 

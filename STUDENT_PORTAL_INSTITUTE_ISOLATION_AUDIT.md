@@ -44,6 +44,21 @@ The repository uses one application MongoDB connection architecture. This audit 
 
 No database migration or index operation was run as part of this task.
 
-## Verification boundary
+## Final verification addendum (2026-12-06)
 
-No production database, real institute records, or credentials were used. The repository does not currently provide a two-institute Student Portal integration fixture or test runner. Static source review cannot establish runtime cross-tenant behavior; see the regression report for required follow-up.
+The isolated two-institute integration suite found two ownership gaps that were not evident from query inventory alone:
+
+1. Student support replies called the ticket ownership helper without `instituteId`. The call now supplies the trusted institute context.
+2. Admin password reset scoped the User by institute but did not verify that the target Student record also belonged to that institute. It now confirms the Student first, before looking up/updating the account.
+
+Both fixes were verified by the passing two-institute HTTP suite; the prior correct same-institute support reply and password-reset paths also pass.
+
+The read-only audit script was run against local MongoDB database `education_management` at `127.0.0.1`. It changed zero records. Results: `users` 2/2 with 0 missing; `students` 2/2 with 0 missing; `studentadmissions` 2/2 with 0 missing; `payments` 2/2 with 0 missing; `courses` 3/3 with 0 missing; `batches` 3/3 with 0 missing; `subjects` 0/0; `exams` 1/1 with 0 missing; `certificates` 1/1 with 0 missing. `attendance`, `halltickets`, `examresults`, `examaccessrequests`, support collections, leaves, notes, assignments, and related collections were absent from this local database. `institutesettings` was also absent. The exact per-collection output is in the final report.
+
+These counts describe only the selected local `education_management` database. No remote or production URI was read, and these counts cannot be generalized to a deployment database. The existing local `ems_platform` database was not inspected.
+
+The HTTP suite confirmed the Student Portal certificate listing and admin share ownership. The Student PDF handler in `certificatePdf.controller.js` is not mounted by any route; requests to `/api/student-portal/certificates/:id/pdf` return 404 for both same-institute and foreign IDs. The existing UI instead consumes the stored `/uploads/certificates/...` asset URL, also used by public verification. A tenant-private PDF endpoint/public certificate policy decision remains open; this task did not change that workflow.
+
+## Initial verification boundary (superseded by final verification addendum)
+
+At initial audit time, no production database, real institute records, or credentials were used, and no two-institute Student Portal fixture existed. The final verification addendum records the subsequently created isolated fixture and the local read-only count audit.
