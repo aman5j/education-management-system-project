@@ -3,6 +3,7 @@ import crypto from "crypto";
 
 import WebsiteBannerSettings from "../models/WebsiteBannerSettings.js";
 import WebsiteBannerImage from "../models/WebsiteBannerImage.js";
+import { isWebsiteEditorImageReferenced } from "../utils/websiteEditorImageReferences.js";
 
 const MAX_SLIDES = 10;
 
@@ -205,11 +206,14 @@ export const uploadWebsiteBannerSlide = async (req, res, next) => {
     await settings.save();
 
     // Remove the replaced binary only after settings are saved.
-    if (oldImageVersion) {
-        await WebsiteBannerImage.deleteOne({
-      instituteId: req.institute?.instituteId,
-            version: oldImageVersion,
-        }).catch(() => {});
+    if (
+      oldImageVersion &&
+      !(await isWebsiteEditorImageReferenced(req.institute?.instituteId, oldImageVersion))
+    ) {
+      await WebsiteBannerImage.deleteOne({
+        instituteId: req.institute?.instituteId,
+        version: oldImageVersion,
+      }).catch(() => {});
     }
 
     return res.status(200).json({
@@ -251,10 +255,14 @@ export const deleteWebsiteBannerSlide = async (req, res, next) => {
     settings.updatedBy = req.user._id;
     await settings.save();
 
-    await WebsiteBannerImage.deleteOne({
-      instituteId: req.institute?.instituteId,
-      version: slide.imageVersion,
-    });
+    if (
+      !(await isWebsiteEditorImageReferenced(req.institute?.instituteId, slide.imageVersion))
+    ) {
+      await WebsiteBannerImage.deleteOne({
+        instituteId: req.institute?.instituteId,
+        version: slide.imageVersion,
+      });
+    }
 
     return res.status(200).json({
       success: true,

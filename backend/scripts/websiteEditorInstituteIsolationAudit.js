@@ -1,10 +1,7 @@
 import mongoose from "mongoose";
 
 const uri = process.env.EMS_WEBSITE_EDITOR_AUDIT_URI;
-const allowedPrefixes = [
-  "ems_website_editor_audit_",
-  "ems_website_editor_security_test_",
-];
+const allowedPrefix = "ems_website_editor_audit_";
 const settingsModels = [
   "WebsiteHeaderSettings",
   "WebsiteMenuSettings",
@@ -47,8 +44,8 @@ const validateUri = (value) => {
   if (!["127.0.0.1", "localhost", "::1"].includes(host)) {
     throw new Error("Only a local MongoDB server is allowed.");
   }
-  if (!allowedPrefixes.some((prefix) => databaseName.startsWith(prefix))) {
-    throw new Error(`Database must start with one of: ${allowedPrefixes.join(", ")}.`);
+  if (!databaseName.startsWith(allowedPrefix)) {
+    throw new Error(`Database must start with: ${allowedPrefix}.`);
   }
   if (process.env.NODE_ENV === "production") {
     throw new Error("NODE_ENV=production is not allowed.");
@@ -72,7 +69,7 @@ try {
   const databaseName = validateUri(uri);
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
   const actualName = mongoose.connection.name;
-  if (actualName !== databaseName || !allowedPrefixes.some((prefix) => actualName.startsWith(prefix))) {
+  if (actualName !== databaseName || !actualName.startsWith(allowedPrefix)) {
     throw new Error(`Connected database identity mismatch: ${actualName || "<empty>"}`);
   }
   console.log(`Database: ${actualName}`);
@@ -148,8 +145,11 @@ try {
   const imageKeys = new Set(imageDocs.map((doc) => `${String(doc.instituteId || "<missing>")}::${String(doc.version)}`));
   const unresolvedReferences = [...referenceCounts.keys()].filter((key) => !imageKeys.has(key));
   const unreferencedImages = imageDocs.filter((doc) => !referenceCounts.has(`${String(doc.instituteId || "<missing>")}::${String(doc.version)}`));
+  const sharedImageReferences = [...referenceCounts].filter(([, count]) => count > 1);
   console.log(JSON.stringify({
     imageReferenceCountsBySettingsCollection: Object.fromEntries([...referenceSet].map(([name, refs]) => [name, refs.size])),
+    sharedImageReferenceCount: sharedImageReferences.length,
+    sharedImageReferences: sharedImageReferences.map(([key, referenceCount]) => ({ key, referenceCount })),
     referencesWithNoMatchingSameInstituteImage: unresolvedReferences,
     unreferencedImagesDoNotImplySafeDeletion: unreferencedImages.map(({ instituteId, version }) => ({ instituteId: String(instituteId || "<missing>"), version })),
   }));

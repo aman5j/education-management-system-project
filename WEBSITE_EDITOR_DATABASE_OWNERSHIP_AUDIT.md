@@ -47,3 +47,9 @@ Every settings index observed in this test DB was the expected unique `{institut
 
 No row was assigned ownership, deleted, or modified. An unreferenced image is reported for review only and must not be deleted based solely on this audit.
 
+## Phase 6.2B safety update
+
+The audit guard now accepts only an explicitly supplied URI whose host is local and whose database begins `ems_website_editor_audit_`. The prior `ems_website_editor_security_test_*` allowance was removed. Running without `EMS_WEBSITE_EDITOR_AUDIT_URI` refused before connecting; a local URI with the test prefix was also refused before connecting. The audit still never falls back to `MONGO_URI` and performs no writes or index changes. Its image summary now reports image versions referenced from multiple settings collections for manual review.
+
+No separately supplied approved snapshot was available in this task, so the audit command was not run against any database. In particular, `education_management_system`, its ownership counts, deployed index definitions, and image references remain **BLOCKED / NOT AUDITED**. The Website Editor integration database is intentionally not an allowed ownership-audit target and its test results do not establish database ownership health.
+

@@ -106,3 +106,15 @@ The audit script refuses non-local hosts and database names outside `ems_website
 ## Required next step
 
 Keep status **PARTIAL** until the read-only inventory is run against an explicitly approved, isolated snapshot of the shared database and section-specific image workflows receive their additional negative tests. Do not migrate, delete or assign ownership to legacy records based on assumptions.
+
+## Phase 6.2B and master task update
+
+Date: 2026-12-06. Local source inspected: `be1918660dccd173390e23ed038df923b6056de6` on `main`, exactly matching the task's previously verified commit. The worktree was clean before edits. Current GitHub verification remains BLOCKED: `git ls-remote` failed with `Failed to connect to github.com port 443`; cached `origin/main` still resolves to the same local commit. No pull or other ref-changing operation was run.
+
+Completed local HTTP regression coverage for all 16 modules and all eight image-backed modules. The current Website Editor run passed **16/16 tests**; Student Portal passed **11/11**. Additional coverage includes Banner reorder/replacement/deletion, public tenant display, foreign Batch status exclusion, InstituteSettings display for Contact/Footer, and each image module's own/foreign upload, retrieval, save, replacement, rejected foreign update, removal, and public display paths. Modules without image deletion routes are tested for reference removal; their uploaded binaries remain available because no cleanup operation exists.
+
+Confirmed cleanup defect fixed: Banner replacement/deletion and Category Highlights cleanup previously removed an image after checking only the initiating section. Both now query all eight image-backed settings collections for same-institute references before deleting; every delete still filters by trusted institute ID and image version. The regression test verifies a Category Highlights image remains available while Certificate Section references it. Existing foreign-image rejection remains intact.
+
+The ownership audit now accepts only an explicit local `ems_website_editor_audit_*` database; the former test-database exception was removed. It reports cross-collection shared image references. Missing URI and wrong-prefix guard checks both refused to connect. No approved snapshot was supplied, so the shared database audit and deployed index verification remain BLOCKED. The generated Website Editor test database for the final run was `ems_website_editor_security_test_1796545955140_889ea249`; it was not used for the ownership audit.
+
+Checks: frontend build PASS (existing large-chunk advisory); frontend lint PASS with existing warnings; backend lint BLOCKED (ESLint 9 has no `eslint.config.*`); changed JavaScript syntax checks PASS; `git diff --check` PASS. Duplicate-key screenshot remains UNRESOLVED without the originating request/index evidence. Overall status remains **PARTIAL** because current remote HEAD and shared-database ownership/index state could not be verified.

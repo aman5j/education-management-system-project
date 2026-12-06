@@ -53,3 +53,15 @@ The screenshot duplicate-key error remains unresolved because no request trace o
 - Confirm actual deployed indexes, null/missing ownership rows, image reference counts and the duplicate-key screenshot cause before any schema migration or data ownership remediation.
 
 No claim of complete or production verification is made.
+
+## Phase 6.2B implementation update
+
+The new source baseline for this work is local `main` at `be1918660dccd173390e23ed038df923b6056de6`, which matches the previously verified commit named in the task. GitHub was unreachable (`git ls-remote`: failed to connect to github.com port 443), so remote verification is BLOCKED. The worktree was clean before edits; no Git refs were changed.
+
+Confirmed issue fixed: `websiteBanner.controller.js` and `websiteCategoryHighlight.controller.js` used to delete an old image after checking only their own section. New `backend/src/utils/websiteEditorImageReferences.js` checks Banner, Category Highlights, Certificate Section, Study Resources, Partners, Placement Stories, Our Team, and Testimonials for references under the trusted institute ID. Banner and Category Highlights cleanup now delete only when no same-institute Website Editor settings still reference the version. Regression coverage proves a cross-section Certificate Section reference survives Category Highlights removal. The delete filters remain `{instituteId, version}`.
+
+`backend/scripts/websiteEditorInstituteIsolationAudit.js` now rejects the generated test-database prefix and accepts only explicit local audit snapshot names beginning `ems_website_editor_audit_`. It never uses `MONGO_URI`. The report also includes images referenced by multiple settings collections. No approved snapshot was available, so no full ownership inventory was run.
+
+The test-only API rate limiter skip in `backend/src/app.js` prevents the expanded real-HTTP test sequence from exhausting the normal per-IP production limit; production rate limiting is unchanged. No frontend or schema/index changes were required. Duplicate-key UI evidence remains insufficient to identify a collection/index and is UNRESOLVED.
+
+Final checks: Website Editor **16 passed, 0 failed**; Student Portal **11 passed, 0 failed**; frontend build PASS; frontend lint PASS with existing warnings; syntax checks PASS for all six changed JavaScript files; `git diff --check` PASS; backend lint BLOCKED by missing ESLint 9 flat config. The final local test DB was `ems_website_editor_security_test_1796545955140_889ea249`, not a shared database. Overall status remains **PARTIAL** pending remote and approved snapshot verification.

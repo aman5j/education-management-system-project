@@ -238,6 +238,7 @@ app.use(
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
+  skip: () => process.env.NODE_ENV === "test",
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: {

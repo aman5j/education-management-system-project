@@ -2,6 +2,7 @@ import crypto from "crypto";
 
 import WebsiteCategoryHighlightSettings from "../models/WebsiteCategoryHighlightSettings.js";
 import WebsiteBannerImage from "../models/WebsiteBannerImage.js";
+import { isWebsiteEditorImageReferenced } from "../utils/websiteEditorImageReferences.js";
 
 const MAX_ITEMS = 8;
 
@@ -254,15 +255,23 @@ export const updateWebsiteCategoryHighlights = async (
     );
 
     if (obsoleteVersions.length) {
-      await WebsiteBannerImage.deleteMany({
-      instituteId: req.institute?.instituteId,
-        version: { $in: obsoleteVersions },
-      }).catch((error) => {
-        console.error(
-          "Unable to clean up old category highlight icons:",
-          error
-        );
-      });
+      try {
+        const unreferencedVersions = [];
+        for (const version of obsoleteVersions) {
+          if (!(await isWebsiteEditorImageReferenced(req.institute?.instituteId, version))) {
+            unreferencedVersions.push(version);
+          }
+        }
+
+        if (unreferencedVersions.length) {
+          await WebsiteBannerImage.deleteMany({
+            instituteId: req.institute?.instituteId,
+            version: { $in: unreferencedVersions },
+          });
+        }
+      } catch (error) {
+        console.error("Unable to clean up old category highlight icons:", error);
+      }
     }
 
     return res.status(200).json({
