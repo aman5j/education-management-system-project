@@ -1,4 +1,3 @@
-
 import React, {
   Fragment,
   useCallback,
@@ -14,10 +13,12 @@ import {
   FiCheckCircle,
   FiClock,
   FiDownload,
+  FiEdit3,
   FiFileText,
+  FiInbox,
+  FiLayers,
   FiRefreshCw,
   FiSearch,
-  FiUser,
   FiUsers,
   FiX,
 } from "react-icons/fi";
@@ -37,15 +38,34 @@ import notification, {
 
 import "./AssignmentSubmissions.css";
 
-const STATUS_OPTIONS = [
-  "Pending",
-  "Submitted",
-  "Late",
-  "UnderEvaluation",
-  "Evaluated",
+/* ------------------------------------------------------------------ */
+/* CONSTANTS                                                           */
+/* ------------------------------------------------------------------ */
+
+// "value" is what the API expects. "label" is what the admin sees.
+const STATUS_FILTERS = [
+  { value: "", label: "All students" },
+  { value: "Pending", label: "Not submitted" },
+  { value: "Submitted", label: "Submitted" },
+  { value: "Late", label: "Submitted late" },
+  { value: "UnderEvaluation", label: "Being checked" },
+  { value: "Evaluated", label: "Graded" },
 ];
 
+const STATUS_LABELS = {
+  Pending: "Not submitted",
+  Submitted: "Submitted",
+  Late: "Submitted late",
+  UnderEvaluation: "Being checked",
+  Evaluated: "Graded",
+};
+
 const DEFAULT_LIMIT = 10;
+const SKELETON_ROWS = 5;
+
+/* ------------------------------------------------------------------ */
+/* HELPERS                                                             */
+/* ------------------------------------------------------------------ */
 
 const getRoot = (response) =>
   response?.data?.data ?? response?.data ?? {};
@@ -93,7 +113,7 @@ const saveBlob = (blob, filename) => {
   anchor.click();
   anchor.remove();
 
-  // Allow the browser to begin the download before releasing the URL.
+  // Let the browser start the download before releasing the URL.
   window.setTimeout(() => {
     window.URL.revokeObjectURL(url);
   }, 1000);
@@ -102,42 +122,67 @@ const saveBlob = (blob, filename) => {
 const getStudentName = (student) => {
   if (!student) return "Unknown student";
 
-  return [
-    student.firstName,
-    student.surname,
-  ]
-    .filter(Boolean)
-    .join(" ") || "Unknown student";
+  return (
+    [student.firstName, student.surname].filter(Boolean).join(" ") ||
+    "Unknown student"
+  );
+};
+
+const getInitials = (student) => {
+  const first = student?.firstName?.[0] || "";
+  const last = student?.surname?.[0] || "";
+
+  return (first + last).toUpperCase() || "?";
 };
 
 const getBatchName = (submission) =>
   submission?.admission_id?.batch_id?.batch_name || "—";
 
-const getStatusLabel = (status) => {
-  if (status === "UnderEvaluation") return "Under evaluation";
-  return status || "Pending";
-};
+const getStatusLabel = (status) =>
+  STATUS_LABELS[status] || status || "Not submitted";
 
 const getFileId = (file) => file?.id || file?._id || "";
+
+// Friendly deadline text, e.g. "3 days left" or "Deadline passed".
+const getDueInfo = (dueAt) => {
+  if (!dueAt) return null;
+
+  const due = new Date(dueAt).getTime();
+
+  if (Number.isNaN(due)) return null;
+
+  const diff = due - Date.now();
+
+  if (diff < 0) return { text: "Deadline passed", tone: "closed" };
+
+  const hours = Math.floor(diff / (1000 * 60 * 60));
+
+  if (hours < 1) return { text: "Due within the hour", tone: "soon" };
+  if (hours < 24) return { text: `${hours} hours left`, tone: "soon" };
+
+  const days = Math.floor(hours / 24);
+
+  return {
+    text: `${days} ${days === 1 ? "day" : "days"} left`,
+    tone: days <= 2 ? "soon" : "open",
+  };
+};
+
+/* ------------------------------------------------------------------ */
+/* COMPONENT                                                           */
+/* ------------------------------------------------------------------ */
 
 export default function AssignmentSubmissions() {
   const { id } = useParams();
   const navigate = useNavigate();
 
-  // --------------------------------------------------
-  // MAIN DATA
-  // --------------------------------------------------
-
+  // Main data
   const [assignment, setAssignment] = useState(null);
   const [submissions, setSubmissions] = useState([]);
 
-  // --------------------------------------------------
-  // FILTERS AND PAGINATION
-  // --------------------------------------------------
-
+  // Filters and pagination
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
-
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(DEFAULT_LIMIT);
 
@@ -148,25 +193,22 @@ export default function AssignmentSubmissions() {
     totalPages: 0,
   });
 
-  // --------------------------------------------------
-  // HISTORY
-  // --------------------------------------------------
-
+  // Version history
   const [historyOpen, setHistoryOpen] = useState("");
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
-  // --------------------------------------------------
-  // LOADING AND ACTION STATES
-  // --------------------------------------------------
-
+  // Loading and action states
   const [assignmentLoading, setAssignmentLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState("");
 
-  // --------------------------------------------------
-  // LOAD ASSIGNMENT DETAILS
-  // --------------------------------------------------
+  const closeHistory = useCallback(() => {
+    setHistoryOpen("");
+    setHistory([]);
+  }, []);
+
+  /* ---------------- LOAD ASSIGNMENT ---------------- */
 
   const loadAssignment = useCallback(async () => {
     if (!id) return;
@@ -175,9 +217,7 @@ export default function AssignmentSubmissions() {
 
     try {
       const response = await getAssignment(id);
-      const root = getRoot(response);
-
-      setAssignment(root);
+      setAssignment(getRoot(response));
     } catch (error) {
       notification.error(getApiErrorMessage(error));
       setAssignment(null);
@@ -186,9 +226,7 @@ export default function AssignmentSubmissions() {
     }
   }, [id]);
 
-  // --------------------------------------------------
-  // LOAD STUDENT SUBMISSIONS
-  // --------------------------------------------------
+  /* ---------------- LOAD SUBMISSIONS ---------------- */
 
   const loadSubmissions = useCallback(async () => {
     if (!id) return;
@@ -196,10 +234,7 @@ export default function AssignmentSubmissions() {
     setLoading(true);
 
     try {
-      const params = {
-        page,
-        limit,
-      };
+      const params = { page, limit };
 
       if (statusFilter) {
         params.status = statusFilter;
@@ -208,11 +243,9 @@ export default function AssignmentSubmissions() {
       const response = await getAssignmentSubmissions(id, params);
       const root = getRoot(response);
 
-      const items = Array.isArray(root.submissions)
-        ? root.submissions
-        : [];
-
-      setSubmissions(items);
+      setSubmissions(
+        Array.isArray(root.submissions) ? root.submissions : []
+      );
 
       setPagination({
         page: Number(root.pagination?.page) || page,
@@ -221,16 +254,15 @@ export default function AssignmentSubmissions() {
         totalPages: Number(root.pagination?.totalPages) || 0,
       });
 
-      // Close history when the current page changes.
-      setHistoryOpen("");
-      setHistory([]);
+      // Version history belongs to the previous page, so close it.
+      closeHistory();
     } catch (error) {
       notification.error(getApiErrorMessage(error));
       setSubmissions([]);
     } finally {
       setLoading(false);
     }
-  }, [id, page, limit, statusFilter]);
+  }, [id, page, limit, statusFilter, closeHistory]);
 
   useEffect(() => {
     loadAssignment();
@@ -240,19 +272,7 @@ export default function AssignmentSubmissions() {
     loadSubmissions();
   }, [loadSubmissions]);
 
-  // --------------------------------------------------
-  // RESET PAGE WHEN FILTERS CHANGE
-  // --------------------------------------------------
-
-  useEffect(() => {
-    setPage(1);
-    setHistoryOpen("");
-    setHistory([]);
-  }, [statusFilter, search]);
-
-  // --------------------------------------------------
-  // PAGE-LEVEL STATUS COUNTS
-  // --------------------------------------------------
+  /* ---------------- PAGE-LEVEL COUNTS ---------------- */
 
   const counts = useMemo(() => {
     const result = {
@@ -272,11 +292,10 @@ export default function AssignmentSubmissions() {
     return result;
   }, [submissions]);
 
-  // --------------------------------------------------
-  // CLIENT-SIDE SEARCH
-  // Search applies to the currently loaded page only.
-  // Global search requires backend support.
-  // --------------------------------------------------
+  /* ---------------- CLIENT-SIDE SEARCH ----------------
+     Searches only the students loaded on the current page.
+     Searching all pages needs backend support.
+  ------------------------------------------------------ */
 
   const filteredSubmissions = useMemo(() => {
     const value = search.trim().toLowerCase();
@@ -286,37 +305,35 @@ export default function AssignmentSubmissions() {
     return submissions.filter((item) => {
       const student = item.student_id || {};
 
-      const name = getStudentName(student).toLowerCase();
-      const rollNo = String(student.rollNo || "").toLowerCase();
-      const email = String(student.email || "").toLowerCase();
-      const batch = getBatchName(item).toLowerCase();
-
       return (
-        name.includes(value) ||
-        rollNo.includes(value) ||
-        email.includes(value) ||
-        batch.includes(value)
+        getStudentName(student).toLowerCase().includes(value) ||
+        String(student.rollNo || "").toLowerCase().includes(value) ||
+        String(student.email || "").toLowerCase().includes(value) ||
+        getBatchName(item).toLowerCase().includes(value)
       );
     });
   }, [submissions, search]);
 
-  // --------------------------------------------------
-  // REFRESH
-  // --------------------------------------------------
+  /* ---------------- HANDLERS ---------------- */
 
   const handleRefresh = async () => {
-    setHistoryOpen("");
-    setHistory([]);
+    closeHistory();
 
-    await Promise.all([
-      loadAssignment(),
-      loadSubmissions(),
-    ]);
+    await Promise.all([loadAssignment(), loadSubmissions()]);
   };
 
-  // --------------------------------------------------
-  // PAGINATION
-  // --------------------------------------------------
+  const handleStatusChange = (value) => {
+    if (value === statusFilter) return;
+
+    setStatusFilter(value);
+    setPage(1);
+    closeHistory();
+  };
+
+  const handleSearchChange = (value) => {
+    setSearch(value);
+    closeHistory();
+  };
 
   const handlePageChange = (nextPage) => {
     setPage(Math.max(1, nextPage));
@@ -325,20 +342,14 @@ export default function AssignmentSubmissions() {
   const handleLimitChange = (nextLimit) => {
     setLimit(nextLimit);
     setPage(1);
-    setHistoryOpen("");
-    setHistory([]);
+    closeHistory();
   };
-
-  // --------------------------------------------------
-  // SUBMISSION VERSION HISTORY
-  // --------------------------------------------------
 
   const handleHistory = async (submission) => {
     if (!submission?._id) return;
 
     if (historyOpen === submission._id) {
-      setHistoryOpen("");
-      setHistory([]);
+      closeHistory();
       return;
     }
 
@@ -363,16 +374,12 @@ export default function AssignmentSubmissions() {
     }
   };
 
-  // --------------------------------------------------
-  // ENABLE / DISABLE INDIVIDUAL RESUBMISSION
-  // --------------------------------------------------
-
   const handleResubmission = async (submission, enabled) => {
     if (!submission?._id) return;
 
     if (!assignment?.allowResubmission && enabled) {
       notification.warning(
-        "Enable resubmission in the assignment settings first."
+        "Turn on resubmission in the assignment settings first."
       );
       return;
     }
@@ -381,14 +388,12 @@ export default function AssignmentSubmissions() {
 
     const confirmed = await notification.confirm({
       title: enabled
-        ? "Enable resubmission?"
-        : "Disable resubmission?",
+        ? "Let this student resubmit?"
+        : "Stop this student from resubmitting?",
       text: enabled
-        ? `Allow ${studentName} to submit another version of this assignment?`
-        : `Prevent ${studentName} from submitting another version?`,
-      confirmText: enabled
-        ? "Yes"
-        : "Yes",
+        ? `${studentName} will be able to upload a new version of this assignment.`
+        : `${studentName} will no longer be able to upload a new version.`,
+      confirmText: enabled ? "Yes, allow" : "Yes, stop",
       cancelText: "Cancel",
       icon: "question",
       confirmButtonColor: enabled ? "#2563eb" : "#d97706",
@@ -399,16 +404,12 @@ export default function AssignmentSubmissions() {
     setActionId(submission._id);
 
     try {
-      await setStudentResubmission(
-        id,
-        submission._id,
-        enabled
-      );
+      await setStudentResubmission(id, submission._id, enabled);
 
       notification.success(
         enabled
-          ? "Resubmission enabled for this student."
-          : "Resubmission disabled for this student."
+          ? "Resubmission allowed for this student."
+          : "Resubmission stopped for this student."
       );
 
       await loadSubmissions();
@@ -418,10 +419,6 @@ export default function AssignmentSubmissions() {
       setActionId("");
     }
   };
-
-  // --------------------------------------------------
-  // DOWNLOAD SUBMISSION FILE
-  // --------------------------------------------------
 
   const handleDownload = async (submissionId, file) => {
     const fileId = getFileId(file);
@@ -441,12 +438,9 @@ export default function AssignmentSubmissions() {
         fileId
       );
 
-      saveBlob(
-        response.data,
-        file.originalName || "submission-file"
-      );
+      saveBlob(response.data, file.originalName || "submission-file");
 
-      notification.success("File download started.");
+      notification.success("Download started.");
     } catch (error) {
       notification.error(getApiErrorMessage(error));
     } finally {
@@ -454,11 +448,7 @@ export default function AssignmentSubmissions() {
     }
   };
 
-  // --------------------------------------------------
-  // EVALUATION NAVIGATION
   // Existing evaluation route is preserved.
-  // --------------------------------------------------
-
   const handleEvaluate = (submission) => {
     if (!submission?._id) return;
 
@@ -467,14 +457,13 @@ export default function AssignmentSubmissions() {
     );
   };
 
-  // --------------------------------------------------
-  // LOADING / NOT FOUND
-  // --------------------------------------------------
+  /* ---------------- LOADING / NOT FOUND ---------------- */
 
   if (assignmentLoading && !assignment) {
     return (
       <div className="assignment-submissions-page">
-        <div className="as-empty">
+        <div className="as-page-loading" role="status">
+          <span className="as-loader" />
           Loading assignment details...
         </div>
       </div>
@@ -484,31 +473,26 @@ export default function AssignmentSubmissions() {
   if (!assignment) {
     return (
       <div className="assignment-submissions-page">
-        <div className="as-header">
-          <div>
-            <button
+        <div class="page-header"><div><h1>Assignment Submissions</h1></div>
+         <button
               type="button"
-              className="as-back-button"
+              className="themebtn"
               onClick={() => navigate("/admin/assignments")}
             >
               <FiArrowLeft />
-              Back to Assignments
+              Back to assignments
             </button>
-
-            <h1>Assignment Submissions</h1>
-          </div>
         </div>
 
-        <div className="as-alert as-alert-error">
-          Assignment not found or you do not have permission to view it.
+        <div className="as-alert as-alert-error" role="alert">
+          We couldn't find this assignment, or you don't have permission
+          to view it. Go back to the assignment list and try again.
         </div>
       </div>
     );
   }
 
-  // --------------------------------------------------
-  // SUMMARY VALUES
-  // --------------------------------------------------
+  /* ---------------- SUMMARY VALUES ---------------- */
 
   const totalEligible = pagination.total || 0;
 
@@ -516,180 +500,208 @@ export default function AssignmentSubmissions() {
     (item) => Number(item.submissionCount || 0) > 0
   ).length;
 
+  const dueInfo = getDueInfo(assignment.dueAt);
+  const isFiltering = Boolean(search.trim()) || Boolean(statusFilter);
+
+  /* ---------------- RENDER ---------------- */
+
   return (
     <div className="assignment-submissions-page">
       {/* HEADER */}
 
       <div className="as-header">
-        <div>
-          <button
-            type="button"
-            className="as-back-button"
-            onClick={() => navigate("/admin/assignments")}
-          >
-            <FiArrowLeft />
-            Back to Assignments
-          </button>
+      </div>
 
-          <span className="as-eyebrow">
-            ACADEMIC MANAGEMENT
-          </span>
+       <div class="page-header"><div><h1>Assignment Submissions</h1> 
+       <p>See who has submitted, review their work and grade it.</p>
+       </div>
 
-          <h1>Assignment Submissions</h1>
+          <div className="admission-report-actions">
+             <button
+              type="button"
+              className="themebtn"
+              onClick={() => navigate("/admin/assignments")}
+            >
+              <FiArrowLeft />
+              Back to assignments
+            </button>
 
-          <p>
-            Review eligible students, submitted files and version history.
-          </p>
-        </div>
-
-        <button
+             <button
           type="button"
-          className="as-refresh-button"
+          className="themebtn themebtnline"
           onClick={handleRefresh}
           disabled={loading || assignmentLoading}
         >
           <FiRefreshCw className={loading ? "as-spin" : ""} />
-          Refresh
+          {loading ? "Refreshing..." : "Refresh list"}
         </button>
-      </div>
+          </div>
+
+        </div>
+
 
       {/* ASSIGNMENT DETAILS */}
 
-      <section className="as-assignment-card">
+      <section className="as-assignment-card common-card">
         <div className="as-assignment-main">
-          <div className="as-assignment-icon">
-            <FiBookOpen />
-          </div>
+         
 
-          <div>
-            <span className="as-assignment-status">
-              {assignment.status || "—"}
-            </span>
+          <div className="as-assignment-text">
+            <div className="as-assignment-tags">
+              <span className="as-assignment-status">
+                {assignment.status || "—"}
+              </span>
+
+              {dueInfo && (
+                <span className={`as-due as-due-${dueInfo.tone}`}>
+                  <FiClock />
+                  {dueInfo.text}
+                </span>
+              )}
+            </div>
 
             <h2>{assignment.title || "Untitled assignment"}</h2>
 
             <p>
               {assignment.description ||
-                "No assignment description provided."}
+                "No description was added for this assignment."}
             </p>
           </div>
         </div>
 
-        <div className="as-assignment-meta">
+        <dl className="as-assignment-meta">
           <div>
-            <FiBookOpen />
-            <span>Course</span>
-            <strong>{assignment.course?.title || "—"}</strong>
+            <dt>
+              <FiBookOpen /> Course
+            </dt>
+            <dd>{assignment.course?.title || "—"}</dd>
           </div>
 
           <div>
-            <FiFileText />
-            <span>Subject</span>
-            <strong>
-              {assignment.subject?.name || "General assignment"}
-            </strong>
+            <dt>
+              <FiFileText /> Subject
+            </dt>
+            <dd>{assignment.subject?.name || "General assignment"}</dd>
           </div>
 
           <div>
-            <FiUsers />
-            <span>Target</span>
-            <strong>
+            <dt>
+              <FiUsers /> Given to
+            </dt>
+            <dd>
               {assignment.batches?.length
                 ? assignment.batches
                     .map((batch) => batch.name)
                     .filter(Boolean)
                     .join(", ")
                 : "All eligible batches"}
-            </strong>
+            </dd>
           </div>
 
           <div>
-            <FiCalendar />
-            <span>Due date</span>
-            <strong>{formatDate(assignment.dueAt)}</strong>
+            <dt>
+              <FiCalendar /> Due date
+            </dt>
+            <dd>{formatDate(assignment.dueAt)}</dd>
           </div>
 
           <div>
-            <FiCheckCircle />
-            <span>Total marks</span>
-            <strong>{assignment.total_marks ?? "—"}</strong>
+            <dt>
+              <FiCheckCircle /> Total marks
+            </dt>
+            <dd>{assignment.total_marks ?? "—"}</dd>
           </div>
-        </div>
+        </dl>
       </section>
 
-      {/* SUMMARY CARDS */}
+      {/* SUMMARY */}
 
-      <section className="as-stats">
-        <div className="as-stat-card">
-          <span>Eligible students</span>
+      <section className="as-stats" aria-label="Submission summary">
+        <div className="as-stat-card as-stat-total">
+          <span>Students in this assignment</span>
           <strong>{totalEligible}</strong>
         </div>
 
-        <div className="as-stat-card">
-          <span>Submitted on this page</span>
+        <div className="as-stat-card as-stat-submitted">
+          <span>Submitted (this page)</span>
           <strong>{submittedCount}</strong>
         </div>
 
-        <div className="as-stat-card">
-          <span>Pending on this page</span>
+        <div className="as-stat-card as-stat-pending">
+          <span>Not submitted (this page)</span>
           <strong>{counts.Pending}</strong>
         </div>
 
-        <div className="as-stat-card">
-          <span>Late on this page</span>
+        <div className="as-stat-card as-stat-late">
+          <span>Submitted late (this page)</span>
           <strong>{counts.Late}</strong>
         </div>
       </section>
 
-      {/* SUBMISSIONS TABLE */}
-
-      <section className="as-panel">
-        <div className="as-toolbar">
-          <div>
-            <h2>Student submissions</h2>
-            <p>
-              Eligible students are listed even if they have not submitted.
-            </p>
-          </div>
-
-          <div className="as-controls">
-            <div className="as-search">
-              <FiSearch />
-
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search student, roll no, batch..."
-                aria-label="Search submissions on this page"
-              />
-
-              {search && (
-                <button
-                  type="button"
-                  title="Clear search"
-                  onClick={() => setSearch("")}
-                >
-                  <FiX />
-                </button>
-              )}
-            </div>
-
-            <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              aria-label="Filter by submission status"
+        <div
+          className="student-profile__tabs"
+          role="group"
+          aria-label="Filter by submission status"
+        >
+          {STATUS_FILTERS.map((option) => (
+            <button
+              key={option.value || "all"}
+              type="button"
+              className={
+                statusFilter === option.value
+                  ? "active"
+                  : ""
+              }
+              aria-pressed={statusFilter === option.value}
+              onClick={() => handleStatusChange(option.value)}
             >
-              <option value="">All statuses</option>
-
-              {STATUS_OPTIONS.map((status) => (
-                <option key={status} value={status}>
-                  {getStatusLabel(status)}
-                </option>
-              ))}
-            </select>
-          </div>
+              {option.label}
+            </button>
+          ))}
         </div>
+
+      {/* SUBMISSIONS */}
+
+      <section className="common-card">
+        <div className="panel-header">
+          <div>
+            <h3>Students</h3>
+            <p>Every student is listed, even if they haven't submitted yet.</p>
+          </div>
+
+           <div>
+             <div className="input-search">
+            <FiSearch />
+
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => handleSearchChange(event.target.value)}
+              placeholder="Search by name, roll no. or batch"
+              aria-label="Search students on this page"
+            />
+
+            
+          </div>
+           </div>
+
+
+        </div>
+
+
+
+
+
+        {/* STATUS FILTER */}
+
+      
+
+        {search && (
+          <p className="as-search-note">
+            Showing matches from this page only. Use the page buttons below
+            to search other students.
+          </p>
+        )}
 
         <div className="as-table-wrap">
           <table className="as-table">
@@ -697,27 +709,60 @@ export default function AssignmentSubmissions() {
               <tr>
                 <th>Student</th>
                 <th>Batch</th>
-                <th>Submission date</th>
+                <th>Submitted on</th>
                 <th>Versions</th>
                 <th>Status</th>
-                <th>Resubmission</th>
+                <th>Allow resubmit</th>
                 <th>Actions</th>
               </tr>
             </thead>
 
             <tbody>
               {loading ? (
-                <tr>
-                  <td colSpan="7" className="as-empty">
-                    Loading student submissions...
-                  </td>
-                </tr>
+                Array.from({ length: SKELETON_ROWS }).map((_, index) => (
+                  <tr key={`skeleton-${index}`} aria-hidden="true">
+                    {Array.from({ length: 7 }).map((__, cell) => (
+                      <td key={cell}>
+                        <span className="as-skeleton" />
+                      </td>
+                    ))}
+                  </tr>
+                ))
               ) : filteredSubmissions.length === 0 ? (
                 <tr>
-                  <td colSpan="7" className="as-empty">
-                    {search
-                      ? "No students match your search on this page."
-                      : "No eligible students found for this filter."}
+                  <td colSpan="7">
+                    <div className="as-empty">
+                      <FiInbox />
+
+                      <strong>
+                        {search
+                          ? "No students match your search"
+                          : statusFilter
+                          ? "No students with this status"
+                          : "No students found"}
+                      </strong>
+
+                      <p>
+                        {search
+                          ? "Check the spelling, or try a roll number or batch name."
+                          : statusFilter
+                          ? "Try a different status to see other students."
+                          : "Students will appear here once they are added to this assignment."}
+                      </p>
+
+                      {isFiltering && (
+                        <button
+                          type="button"
+                          className="as-empty-action"
+                          onClick={() => {
+                            setSearch("");
+                            handleStatusChange("");
+                          }}
+                        >
+                          Show all students
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ) : (
@@ -731,32 +776,34 @@ export default function AssignmentSubmissions() {
                     item.resubmissionEnabled
                   );
 
-                  const latestVersion = item.latestVersion_id;
-                  const latestFile = latestVersion?.files?.[0];
+                  const latestFile = item.latestVersion_id?.files?.[0];
+                  const latestFileId = getFileId(latestFile);
 
-                  const isBusy =
-                    actionId === item._id ||
-                    actionId === getFileId(latestFile);
+                  const isRowBusy = actionId === item._id;
+                  const isDownloading =
+                    Boolean(latestFileId) && actionId === latestFileId;
+
+                  const isHistoryOpen = historyOpen === item._id;
 
                   return (
                     <Fragment key={item._id}>
-                      <tr>
+                      <tr className={isHistoryOpen ? "as-row-open" : ""}>
                         {/* STUDENT */}
 
                         <td>
                           <div className="as-student-cell">
-                            <div className="as-avatar">
-                              <FiUser />
+                            <div className="as-avatar" aria-hidden="true">
+                              {getInitials(student)}
                             </div>
 
                             <div>
                               <strong>{getStudentName(student)}</strong>
 
-                              <span>
-                                Roll No: {student.rollNo || "—"}
-                              </span>
+                              <span>Roll no. {student.rollNo || "—"}</span>
 
-                              <small>{student.email || ""}</small>
+                              {student.email && (
+                                <small>{student.email}</small>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -765,19 +812,27 @@ export default function AssignmentSubmissions() {
 
                         <td>{getBatchName(item)}</td>
 
-                        {/* SUBMISSION DATE */}
+                        {/* SUBMITTED ON */}
 
                         <td>
-                          {formatDate(item.lastSubmittedAt)}
+                          {hasSubmitted ? (
+                            <>
+                              {formatDate(item.lastSubmittedAt)}
 
-                          {item.isLate && (
-                            <span className="as-late-label">
-                              Late submission
+                              {item.isLate && (
+                                <span className="as-late-label">
+                                  Late
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="as-muted">
+                              Not submitted yet
                             </span>
                           )}
                         </td>
 
-                        {/* VERSION COUNT */}
+                        {/* VERSIONS */}
 
                         <td>
                           <strong>{item.submissionCount || 0}</strong>
@@ -795,16 +850,24 @@ export default function AssignmentSubmissions() {
                           </span>
                         </td>
 
-                        {/* RESUBMISSION */}
+                        {/* ALLOW RESUBMIT */}
 
                         <td>
                           {hasSubmitted ? (
-                            <label className="as-switch">
+                            <label
+                              className="as-switch"
+                              title={
+                                assignment.allowResubmission
+                                  ? "Let this student upload a new version"
+                                  : "Turn on resubmission in the assignment settings first"
+                              }
+                            >
                               <input
                                 type="checkbox"
+                                role="switch"
                                 checked={isResubmissionEnabled}
                                 disabled={
-                                  isBusy ||
+                                  isRowBusy ||
                                   !assignment.allowResubmission
                                 }
                                 onChange={(event) =>
@@ -818,85 +881,101 @@ export default function AssignmentSubmissions() {
                               <span />
 
                               <small>
-                                {isResubmissionEnabled
-                                  ? "Enabled"
-                                  : "Disabled"}
+                                {isResubmissionEnabled ? "Allowed" : "Off"}
                               </small>
                             </label>
                           ) : (
-                            <span className="as-muted">
-                              Not applicable
-                            </span>
+                            <span className="as-muted">—</span>
                           )}
                         </td>
 
                         {/* ACTIONS */}
 
                         <td>
-                          <div className="as-actions">
-                            {hasSubmitted && (
+                          {hasSubmitted ? (
+                            <div className="as-actions">
                               <button
                                 type="button"
-                                title="Evaluate student submission"
+                                className="as-btn-primary"
+                                title="Open the work and give marks"
                                 onClick={() => handleEvaluate(item)}
                               >
-                                <FiCheckCircle />
-                                Evaluate
+                                {item.status === "Evaluated" ? (
+                                  <>
+                                    <FiEdit3 />
+                                    Update grade
+                                  </>
+                                ) : (
+                                  <>
+                                    <FiCheckCircle />
+                                    Review &amp; grade
+                                  </>
+                                )}
                               </button>
-                            )}
 
-                            {hasSubmitted && (
                               <button
                                 type="button"
-                                title="View version history"
+                                title="See every version this student has uploaded"
+                                aria-expanded={isHistoryOpen}
                                 onClick={() => handleHistory(item)}
-                                disabled={historyLoading}
+                                disabled={historyLoading && !isHistoryOpen}
                               >
-                                <FiClock />
-                                History
+                                <FiLayers />
+                                {isHistoryOpen
+                                  ? "Hide versions"
+                                  : "All versions"}
                               </button>
-                            )}
 
-                            {latestFile && (
-                              <button
-                                type="button"
-                                title="Download latest submission"
-                                onClick={() =>
-                                  handleDownload(item._id, latestFile)
-                                }
-                                disabled={isBusy}
-                              >
-                                <FiDownload />
-                                Latest file
-                              </button>
-                            )}
-                          </div>
+                              {latestFile && (
+                                <button
+                                  type="button"
+                                  title="Download the most recent file"
+                                  onClick={() =>
+                                    handleDownload(item._id, latestFile)
+                                  }
+                                  disabled={isDownloading}
+                                >
+                                  <FiDownload />
+                                  {isDownloading
+                                    ? "Downloading..."
+                                    : "Download"}
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="as-muted">
+                              Nothing to review yet
+                            </span>
+                          )}
                         </td>
                       </tr>
 
                       {/* VERSION HISTORY */}
 
-                      {historyOpen === item._id && (
+                      {isHistoryOpen && (
                         <tr className="as-history-row">
                           <td colSpan="7">
                             <div className="as-history-panel">
                               <div className="as-history-heading">
                                 <div>
-                                  <h3>Submission version history</h3>
+                                  <h3>
+                                    All versions by {getStudentName(student)}
+                                  </h3>
 
                                   <p>
-                                    {getStudentName(student)} ·{" "}
-                                    {item.submissionCount || 0} version(s)
+                                    {item.submissionCount || 0}{" "}
+                                    {Number(item.submissionCount) === 1
+                                      ? "version"
+                                      : "versions"}{" "}
+                                    uploaded. The newest is shown first.
                                   </p>
                                 </div>
 
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setHistoryOpen("");
-                                    setHistory([]);
-                                  }}
-                                  title="Close history"
+                                  onClick={closeHistory}
+                                  title="Close"
+                                  aria-label="Close versions"
                                 >
                                   <FiX />
                                 </button>
@@ -904,25 +983,31 @@ export default function AssignmentSubmissions() {
 
                               {historyLoading ? (
                                 <p className="as-muted">
-                                  Loading version history...
+                                  Loading versions...
                                 </p>
                               ) : history.length === 0 ? (
                                 <p className="as-muted">
-                                  No version history found.
+                                  No earlier versions found.
                                 </p>
                               ) : (
                                 <div className="as-version-list">
-                                  {history.map((version) => (
+                                  {history.map((version, index) => (
                                     <div
                                       className="as-version-card"
-                                      key={version.id}
+                                      key={version.id || version._id || index}
                                     >
                                       <div className="as-version-top">
                                         <strong>
                                           Version {version.versionNumber}
                                         </strong>
 
-                                        <span>
+                                        {index === 0 && (
+                                          <span className="as-latest-label">
+                                            Latest
+                                          </span>
+                                        )}
+
+                                        <span className="as-version-date">
                                           {formatDate(version.submittedAt)}
                                         </span>
 
@@ -934,12 +1019,14 @@ export default function AssignmentSubmissions() {
                                       </div>
 
                                       {version.comment && (
-                                        <p>{version.comment}</p>
+                                        <p className="as-version-comment">
+                                          “{version.comment}”
+                                        </p>
                                       )}
 
                                       <div className="as-version-files">
                                         {(version.files || []).map((file) => (
-                                          <div key={file.id}>
+                                          <div key={getFileId(file)}>
                                             <FiFileText />
 
                                             <span>
@@ -952,15 +1039,17 @@ export default function AssignmentSubmissions() {
                                             <button
                                               type="button"
                                               onClick={() =>
-                                                handleDownload(
-                                                  item._id,
-                                                  file
-                                                )
+                                                handleDownload(item._id, file)
                                               }
                                               disabled={
-                                                actionId === file.id
+                                                actionId === getFileId(file)
                                               }
-                                              title="Download file"
+                                              title={`Download ${
+                                                file.originalName || "file"
+                                              }`}
+                                              aria-label={`Download ${
+                                                file.originalName || "file"
+                                              }`}
                                             >
                                               <FiDownload />
                                             </button>
@@ -983,14 +1072,12 @@ export default function AssignmentSubmissions() {
           </table>
         </div>
 
-        {/* SHARED PAGINATION */}
-
         <Pagination
           page={page}
           totalPages={pagination.totalPages}
           total={pagination.total}
           itemCount={filteredSubmissions.length}
-          itemLabel="eligible students"
+          itemLabel="students"
           limit={limit}
           loading={loading}
           onPageChange={handlePageChange}
@@ -998,13 +1085,13 @@ export default function AssignmentSubmissions() {
         />
       </section>
 
-      {/* RESUBMISSION POLICY INFORMATION */}
+      {/* RESUBMISSION NOTE */}
 
       {!assignment.allowResubmission && (
         <div className="as-information">
-          Individual resubmission cannot be enabled while the assignment-level
-          resubmission setting is disabled. Enable it in the assignment
-          settings before using individual student overrides.
+          <strong>Resubmission is turned off for this assignment.</strong>{" "}
+          To let individual students upload a new version, first turn on
+          resubmission in the assignment settings.
         </div>
       )}
     </div>
