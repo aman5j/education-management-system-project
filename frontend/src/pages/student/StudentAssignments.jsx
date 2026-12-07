@@ -10,7 +10,6 @@ import {
   FiInbox,
   FiRefreshCw,
   FiSearch,
-  FiX,
 } from "react-icons/fi";
 
 import studentAssignmentService from "../../services/studentAssignmentService";
@@ -48,6 +47,10 @@ const toTime = (value) => {
 
 const getSubmissionCount = (item) =>
   Number(item.submission?.submissionCount) || 0;
+
+// Newest assignment = latest "assigned" time (falls back to createdAt)
+const getAddedTime = (item) =>
+  toTime(item.assignedAt) ?? toTime(item.createdAt) ?? 0;
 
 const getDueState = (item) => {
   const due = toTime(item.dueAt);
@@ -152,9 +155,16 @@ export default function StudentAssignments() {
             submissionCount,
             dueState: getDueState(item),
             dueTime: toTime(item.dueAt) ?? Number.POSITIVE_INFINITY,
+            addedTime: getAddedTime(item),
           };
         })
-        .sort((a, b) => a.dueTime - b.dueTime),
+        // Latest added assignment first
+        .sort((a, b) => {
+          if (b.addedTime !== a.addedTime) return b.addedTime - a.addedTime;
+
+          const idDiff = Number(b.item.id) - Number(a.item.id);
+          return Number.isNaN(idDiff) ? 0 : idDiff;
+        }),
     [assignments]
   );
 
@@ -188,6 +198,8 @@ export default function StudentAssignments() {
     });
   }, [enriched, search, courseFilter, statusFilter]);
 
+  // Groups are created in the order entries arrive, so the group that
+  // holds the newest assignment appears first.
   const groupedByDay = useMemo(() => {
     const groups = new Map();
     const todayKey = dayKey(Date.now());
@@ -197,10 +209,12 @@ export default function StudentAssignments() {
       const key = hasDate ? dayKey(entry.dueTime) : "no-date";
 
       if (!groups.has(key)) {
-        const fullDate = new Date(entry.dueTime).toLocaleDateString(
-          "en-IN",
-          FULL_DATE_OPTIONS
-        );
+        const fullDate = hasDate
+          ? new Date(entry.dueTime).toLocaleDateString(
+              "en-IN",
+              FULL_DATE_OPTIONS
+            )
+          : "";
         const relative = hasDate ? getRelativeLabel(entry.dueTime) : null;
 
         groups.set(key, {
@@ -449,7 +463,6 @@ export default function StudentAssignments() {
     <div className="sa-page">
       <header className="page-header">
         <div>
-         
           <h1>My Assignments</h1>
           <p>
             Review instructions, deadlines, and reference files for your active
@@ -473,113 +486,106 @@ export default function StudentAssignments() {
       </header>
 
       <section className="sa-summarys" aria-label="Assignment summary">
-
-       
-        <article class="dashboard-stat-card card-success">
-            <div class="stat-card-top">
-               <div class="stat-icon stat-icon-success"> <FiFileText /></div>
+        <article className="dashboard-stat-card card-success">
+          <div className="stat-card-top">
+            <div className="stat-icon stat-icon-success">
+              <FiFileText />
             </div>
-            <div class="stat-card-body">
-              <span class="stat-card-title">Total </span>
-              <strong class="stat-card-value">{stats.total}</strong>
-            </div>
+          </div>
+          <div className="stat-card-body">
+            <span className="stat-card-title">Total </span>
+            <strong className="stat-card-value">{stats.total}</strong>
+          </div>
         </article>
 
-
-       
-          <article class="dashboard-stat-card card-purple">
-            <div class="stat-card-top">
-               <div class="stat-icon stat-icon-purple"><FiCheckCircle /></div>
+        <article className="dashboard-stat-card card-purple">
+          <div className="stat-card-top">
+            <div className="stat-icon stat-icon-purple">
+              <FiCheckCircle />
             </div>
-            <div class="stat-card-body">
-              <span class="stat-card-title">Submitted </span>
-              <strong class="stat-card-value">{stats.submitted}</strong>
-            </div>
+          </div>
+          <div className="stat-card-body">
+            <span className="stat-card-title">Submitted </span>
+            <strong className="stat-card-value">{stats.submitted}</strong>
+          </div>
         </article>
 
-       
-          <article class="dashboard-stat-card card-danger">
-            <div class="stat-card-top">
-               <div class="stat-icon stat-icon-danger"><FiFileText /></div>
+        <article className="dashboard-stat-card card-danger">
+          <div className="stat-card-top">
+            <div className="stat-icon stat-icon-danger">
+              <FiFileText />
             </div>
-            <div class="stat-card-body">
-              <span class="stat-card-title">Not submitted </span>
-              <strong class="stat-card-value">{stats.pending}</strong>
-            </div>
+          </div>
+          <div className="stat-card-body">
+            <span className="stat-card-title">Not submitted </span>
+            <strong className="stat-card-value">{stats.pending}</strong>
+          </div>
         </article>
 
-         <article class="dashboard-stat-card card-success">
-            <div class="stat-card-top">
-               <div class="stat-icon stat-icon-success"> <FiAlertCircle /></div>
+        <article className="dashboard-stat-card card-success">
+          <div className="stat-card-top">
+            <div className="stat-icon stat-icon-success">
+              <FiAlertCircle />
             </div>
-            <div class="stat-card-body">
-              <span class="stat-card-title">Completion </span>
-              <strong class="stat-card-value">{stats.completion}%</strong>
-            </div>
+          </div>
+          <div className="stat-card-body">
+            <span className="stat-card-title">Completion </span>
+            <strong className="stat-card-value">{stats.completion}%</strong>
+          </div>
         </article>
-
-
-
-      
       </section>
 
       <section className="common-card">
         <div className="panel-header">
           <div>
             <h3>Assignment list</h3>
-            <p>Grouped by due date, nearest first.</p>
-          </div>
-          {/* <span className="sa-count" aria-live="polite">
-            {filteredAssignments.length} of {assignments.length}
-          </span> */}
-           <div className="sa-toolbar">
-          <div className="input-search">
-            <FiSearch aria-hidden="true" />
-            <input
-              type="search"
-              placeholder="Search by title, course, or subject"
-              aria-label="Search assignments"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-           
-          </div>
- <div className="input-search">
-          <select
-            className="sa-select"
-            value={courseFilter}
-            onChange={(event) => setCourseFilter(event.target.value)}
-            aria-label="Filter by course"
-          >
-            <option value="all">All courses</option>
-            {courses.map((course) => (
-              <option key={course.id} value={course.id}>
-                {course.title}
-              </option>
-            ))}
-          </select>
+            <p>Newest assignment first.</p>
           </div>
 
-         <div className="input-search">
-           <select
-            className="sa-select"
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
-            aria-label="Filter by status"
-          >
-            <option value="all">All statuses</option>
-            <option value="pending">Not submitted</option>
-            <option value="submitted">Submitted</option>
-            <option value="upcoming">Upcoming deadline</option>
-            <option value="past">Past deadline</option>
-          </select>
-         </div>
+          <div className="sa-toolbar">
+            <div className="input-search">
+              <FiSearch aria-hidden="true" />
+              <input
+                type="search"
+                placeholder="Search by title, course, or subject"
+                aria-label="Search assignments"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
 
-         
+            <div className="input-search">
+              <select
+                className="sa-select"
+                value={courseFilter}
+                onChange={(event) => setCourseFilter(event.target.value)}
+                aria-label="Filter by course"
+              >
+                <option value="all">All courses</option>
+                {courses.map((course) => (
+                  <option key={course.id} value={course.id}>
+                    {course.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="input-search">
+              <select
+                className="sa-select"
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+                aria-label="Filter by status"
+              >
+                <option value="all">All statuses</option>
+                <option value="pending">Not submitted</option>
+                <option value="submitted">Submitted</option>
+                <option value="upcoming">Upcoming deadline</option>
+                <option value="past">Past deadline</option>
+              </select>
+            </div>
+          </div>
         </div>
-        </div>
-
-       
 
         {renderBody()}
       </section>
