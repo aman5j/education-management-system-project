@@ -1031,47 +1031,34 @@ export const getCertificateById = async (
 |--------------------------------------------------------------------------
 */
 
-export const verifyCertificatePublic = async (
-  req,
-  res,
-  next
-) => {
+
+export const verifyCertificatePublic = async (req, res, next) => {
   try {
-    const instituteId = req.institute?.instituteId;
-    const code = String(
-      req.params.verificationCode || ""
-    )
+    const code = String(req.params.verificationCode || "")
       .trim()
       .toUpperCase();
 
     if (!/^[A-F0-9]{40}$/.test(code)) {
-      return fail(
-        res,
-        400,
-        "Invalid verification code."
-      );
+      return fail(res, 400, "Invalid verification code.");
     }
 
+    // verificationCode is generated uniquely by the backend.
+    // Resolve the certificate's institute from this trusted database record,
+    // not from a client-supplied instituteId or an institute session cookie.
     const certificate = await Certificate.findOne({
       verificationCode: code,
-      instituteId,
       generationState: "Generated",
-      status: {
-        $ne: "Revoked",
-      },
-      certificateUrl: {
-        $ne: "",
-      },
+      status: { $ne: "Revoked" },
+      certificateUrl: { $ne: "" },
     })
       .select(
-        "certificateNo certificateType studentNameSnapshot rollNoSnapshot courseNameSnapshot courseDurationSnapshot totalMarksSnapshot obtainedMarksSnapshot percentageSnapshot gradeSnapshot passStatusSnapshot issueDate status certificateUrl"
+        "instituteId certificateNo certificateType studentNameSnapshot rollNoSnapshot courseNameSnapshot courseDurationSnapshot totalMarksSnapshot obtainedMarksSnapshot percentageSnapshot gradeSnapshot passStatusSnapshot issueDate status certificateUrl"
       )
       .lean();
 
     if (!certificate) {
-      return res.status(404).json({
+      return res.status(200).json({
         success: true,
-
         data: {
           valid: false,
           message:
@@ -1080,63 +1067,45 @@ export const verifyCertificatePublic = async (
       });
     }
 
+    if (!certificate.instituteId) {
+      return res.status(404).json({
+        success: true,
+        data: {
+          valid: false,
+          message: "Certificate institute record could not be verified.",
+        },
+      });
+    }
+
     const settings = await InstituteSettings.findOne({
       key: "default",
-      instituteId,
+      instituteId: certificate.instituteId,
     })
       .select("instituteName")
       .lean();
 
     return res.status(200).json({
       success: true,
-
       data: {
         valid: true,
-
-        certificateNo:
-          certificate.certificateNo,
-
-        certificateType:
-          certificate.certificateType,
-
-        studentName:
-          certificate.studentNameSnapshot,
-
-        rollNo:
-          certificate.rollNoSnapshot,
-
-        courseName:
-          certificate.courseNameSnapshot,
-
-        courseDuration:
-          certificate.courseDurationSnapshot,
-
-        totalMarks:
-          certificate.totalMarksSnapshot,
-
-        obtainedMarks:
-          certificate.obtainedMarksSnapshot,
-
-        percentage:
-          certificate.percentageSnapshot,
-
-        grade:
-          certificate.gradeSnapshot,
-
-        result:
-          certificate.passStatusSnapshot,
-
-        issueDate:
-          certificate.issueDate,
-
-        instituteName:
-          settings?.instituteName || "",
-
-        pdfUrl:
-          certificate.certificateUrl,
+        certificateNo: certificate.certificateNo,
+        certificateType: certificate.certificateType,
+        studentName: certificate.studentNameSnapshot,
+        rollNo: certificate.rollNoSnapshot,
+        courseName: certificate.courseNameSnapshot,
+        courseDuration: certificate.courseDurationSnapshot,
+        totalMarks: certificate.totalMarksSnapshot,
+        obtainedMarks: certificate.obtainedMarksSnapshot,
+        percentage: certificate.percentageSnapshot,
+        grade: certificate.gradeSnapshot,
+        result: certificate.passStatusSnapshot,
+        issueDate: certificate.issueDate,
+        instituteName: settings?.instituteName || "",
+        pdfUrl: certificate.certificateUrl,
       },
     });
   } catch (error) {
     next(error);
   }
 };
+

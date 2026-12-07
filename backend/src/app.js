@@ -314,6 +314,14 @@ app.use("/api/platform", platformRoutes);
 // --------------------------------------------------
 app.use(resolveInstitute);
 
+// Public certificate QR verification.
+// The verification code identifies the certificate and its institute.
+// This route must work without an institute session cookie.
+app.use(
+  "/api/public/certificates",
+  publicCertificateRoutes
+);
+
 // --------------------------------------------------
 // INSTITUTE MODULE ROUTES
 // --------------------------------------------------
@@ -444,10 +452,10 @@ app.use(
   certificateDesignRoutes
 );
 
-app.use(
-  "/api/public/certificates",
-  publicCertificateRoutes
-);
+// app.use(
+//   "/api/public/certificates",
+//   publicCertificateRoutes
+// );
 
 
 app.use(
