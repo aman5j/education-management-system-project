@@ -262,6 +262,14 @@ grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }
 
+.student-profile .student-document-card{
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+}
+.student-document-card__footer{
+  width: 100%;
+}
 @media (max-width: 650px) {
   .student-profile {
     padding: 18px 14px 24px;

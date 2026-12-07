@@ -402,7 +402,7 @@ export default function StudentAssignmentDetails() {
 
   if (loading) {
     return (
-      <div className="sad-page">
+      <div className="sad-page common-card">
         <div className="sad-state">
           <FiRefreshCw className="sad-spin" />
           <h3>Opening your assignment</h3>
@@ -516,23 +516,49 @@ export default function StudentAssignmentDetails() {
 
   return (
     <div className="sad-page">
-      <button
+     
+
+      {/* Title */}
+     
+      <div className="page-header">
+        <div>
+          <h1>Assignment Details</h1>
+          {/* <p>
+          {[assignment.course?.title, assignment.subject?.name]
+            .filter(Boolean)
+            .join(" • ") || "Assignment"}
+        </p> */}
+        </div>
+         <button
         type="button"
-        className="sad-back"
+        className="themebtn themebtnline"
         onClick={() => navigate("/student/assignments")}
       >
         <FiArrowLeft /> Back to assignments
       </button>
 
-      {/* Title */}
-      <header className="sad-header">
-        <h1>{assignment.title}</h1>
-        <p>
-          {[assignment.course?.title, assignment.subject?.name]
-            .filter(Boolean)
-            .join(" • ") || "Assignment"}
-        </p>
-      </header>
+      </div>
+
+      
+
+      {/* 3 simple steps */}
+      <ol className="sad-steps" aria-label="Assignment progress">
+        {steps.map((step, index) => (
+          <li
+            key={step.label}
+            className={`sad-step sad-step-${step.state}`}
+            aria-current={step.state === "current" ? "step" : undefined}
+          >
+            <span className="sad-step-dot">
+              {step.state === "done" ? <FiCheck /> : index + 1}
+            </span>
+            <span className="sad-step-label">{step.label}</span>
+          </li>
+        ))}
+      </ol>
+
+
+
 
       {/* What to do now */}
       <section
@@ -556,31 +582,16 @@ export default function StudentAssignmentDetails() {
           </button>
         )}
       </section>
-
-      {/* 3 simple steps */}
-      <ol className="sad-steps" aria-label="Assignment progress">
-        {steps.map((step, index) => (
-          <li
-            key={step.label}
-            className={`sad-step sad-step-${step.state}`}
-            aria-current={step.state === "current" ? "step" : undefined}
-          >
-            <span className="sad-step-dot">
-              {step.state === "done" ? <FiCheck /> : index + 1}
-            </span>
-            <span className="sad-step-label">{step.label}</span>
-          </li>
-        ))}
-      </ol>
-
+      
       {/* ------------------------- STEP 1: READ ------------------------- */}
-      <section className="sad-card">
-        <div className="sad-card-title">
-          <span className="sad-badge">1</span>
-          <h2>Read the task</h2>
+      <section className="sad-card common-card">
+        <div className="panel-header">
+          
+          <h3><span className="sad-badge">1</span> Read the task</h3>
         </div>
 
-        <div className="sad-facts">
+        <div className="cardbody">
+           <div className="sad-facts">
           <div className="sad-fact">
             <FiCalendar />
             <div>
@@ -624,6 +635,16 @@ export default function StudentAssignmentDetails() {
 
         <div className="sad-block">
           <h3>What you need to do</h3>
+
+           <header className="sad-header">
+        <h1>{assignment.title}</h1>
+        <p>
+          {[assignment.course?.title, assignment.subject?.name]
+            .filter(Boolean)
+            .join(" • ") || "Assignment"}
+        </p>
+      </header>
+
           <p className="sad-text">
             {assignment.description || "No description provided."}
           </p>
@@ -686,22 +707,26 @@ export default function StudentAssignmentDetails() {
             </p>
           )}
         </div>
+        </div>
       </section>
 
       {/* ------------------------ STEP 2: UPLOAD ------------------------ */}
-      <section className="sad-card" ref={submitRef}>
-        <div className="sad-card-title">
-          <span className="sad-badge">2</span>
-          <h2>{submitted ? "Upload a new version" : "Upload your work"}</h2>
+      <section className="sad-card common-card" ref={submitRef}>
+        <div className="panel-header">
+          
+         <h3>
+           <h3> <span className="sad-badge">2</span> {submitted ? "Upload a new version" : "Upload your work"}</h3>
 
           {submitted && (
             <span className="sad-pill sad-pill-success">
               Version {submission.submissionCount} submitted
             </span>
           )}
+         </h3>
         </div>
 
-        {lateBlocked ? (
+       <div className="cardbody">
+         {lateBlocked ? (
           <div className="sad-notice sad-notice-danger">
             <FiAlertCircle />
             <div>
@@ -820,7 +845,7 @@ export default function StudentAssignmentDetails() {
 
             <button
               type="submit"
-              className="sad-btn sad-btn-primary sad-btn-block"
+              className="sad-btn themebtn fullwidth"
               disabled={submitting || !selectedFiles.length}
             >
               {submitting ? (
@@ -937,20 +962,22 @@ export default function StudentAssignmentDetails() {
             </div>
           )}
         </div>
+       </div>
       </section>
 
       {/* ------------------------ STEP 3: RESULT ------------------------ */}
-      <section className="sad-card" ref={resultRef}>
-        <div className="sad-card-title">
-          <span className="sad-badge">3</span>
-          <h2>Your result</h2>
+      <section className="sad-card common-card" ref={resultRef}>
+        <div className="panel-header">
+          
+          <h3><span className="sad-badge">3</span> Your result</h3>
 
           {evaluation && (
             <span className="sad-pill sad-pill-success">Published</span>
           )}
         </div>
 
-        {!evaluation ? (
+          <div className="cardbody">
+             {!evaluation ? (
           <div className="sad-notice sad-notice-neutral">
             <FiClock />
             <div>
@@ -1003,6 +1030,7 @@ export default function StudentAssignmentDetails() {
             </div>
           </>
         )}
+          </div>
       </section>
     </div>
   );
