@@ -226,6 +226,7 @@ export default function CertificateDataPreview({
 }) {
   const canvasElementRef = useRef(null);
   const previewCanvasRef = useRef(null);
+  const canvasScrollRef = useRef(null);
 
   const [open, setOpen] = useState(false);
   const [eligibleResults, setEligibleResults] = useState([]);
@@ -343,8 +344,48 @@ export default function CertificateDataPreview({
           return;
         }
 
+
+
         renderedCanvas = result.canvas;
         previewCanvasRef.current = result.canvas;
+
+        // Keep the original document dimensions, but scale its
+        // displayed width to fit the preview window.
+        const fitPreview = () => {
+          const container = canvasScrollRef.current;
+          const currentCanvas = previewCanvasRef.current;
+
+          if (!container || !currentCanvas) return;
+
+          const availableWidth = Math.max(
+            240,
+            container.clientWidth - 48
+          );
+
+          const scale = Math.min(
+            1,
+            availableWidth / result.width
+          );
+
+          currentCanvas.setZoom(scale);
+
+          currentCanvas.setDimensions(
+            {
+              width: Math.round(result.width * scale),
+              height: Math.round(result.height * scale),
+            },
+            { cssOnly: true }
+          );
+
+          currentCanvas.requestRenderAll();
+        };
+
+        fitPreview();
+
+        const resizeObserver = new ResizeObserver(fitPreview);
+        resizeObserver.observe(canvasScrollRef.current);
+
+        renderedCanvas.__previewResizeObserver = resizeObserver;
       } catch (error) {
         notification.error(
           error?.message ||
@@ -361,6 +402,7 @@ export default function CertificateDataPreview({
       active = false;
 
       if (renderedCanvas) {
+        renderedCanvas.__previewResizeObserver?.disconnect();
         renderedCanvas.dispose();
 
         if (previewCanvasRef.current === renderedCanvas) {
@@ -547,7 +589,10 @@ export default function CertificateDataPreview({
               </div>
             )}
 
-            <div className="cdp-canvas-scroll">
+            <div
+              className="cdp-canvas-scroll"
+              ref={canvasScrollRef}
+            >
               {loadingPreview && (
                 <div className="cdp-loading">
                   Rendering certificate preview...

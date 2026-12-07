@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Canvas, IText, Rect, Circle, Line, FabricImage } from "fabric";
@@ -46,6 +45,14 @@ export default function CertificateDesignEditor() {
 
   const [design, setDesign] = useState(null);
   const [size, setSize] = useState(LANDSCAPE);
+  // !!!!!!! START CUSTOM SIZE STATE !!!!!!!
+  const [customWidth, setCustomWidth] = useState(
+    String(size.width)
+  );
+  const [customHeight, setCustomHeight] = useState(
+    String(size.height)
+  );
+  // !!!!!!! END CUSTOM SIZE STATE !!!!!!!
   const [zoom, setZoom] = useState(0.65);
   const [selected, setSelected] = useState(null);
   const [history, setHistory] = useState({
@@ -307,26 +314,26 @@ export default function CertificateDesignEditor() {
   };
 
   // Insert a dynamic certificate field as editable Fabric text.
-    const addDynamicField = (token, field) => {
+  const addDynamicField = (token, field) => {
     if (!token || typeof token !== "string") return;
 
     const c = canvasRef.current;
 
     if (!c) {
-        notification.warning("Certificate canvas is not ready.");
-        return;
+      notification.warning("Certificate canvas is not ready.");
+      return;
     }
 
     const obj = new IText(token, {
-        left: size.width / 2,
-        top: size.height / 2,
-        originX: "center",
-        originY: "center",
-        fontSize: 25,
-        fontFamily: "Arial",
-        fill: "#172033",
-        textAlign: "center",
-        editable: true,
+      left: size.width / 2,
+      top: size.height / 2,
+      originX: "center",
+      originY: "center",
+      fontSize: 25,
+      fontFamily: "Arial",
+      fill: "#172033",
+      textAlign: "center",
+      editable: true,
     });
 
     obj.set("dynamicField", true);
@@ -334,7 +341,7 @@ export default function CertificateDesignEditor() {
     obj.set("dynamicFieldLabel", field?.label || token);
 
     add(obj);
-    };
+  };
 
   // Add rectangle
   const addRect = () => {
@@ -592,36 +599,87 @@ export default function CertificateDesignEditor() {
     }
   };
 
-  // Change orientation
-  const changeOrientation = (value) => {
-    const next =
-      value === "portrait" ? PORTRAIT : LANDSCAPE;
+  // !!!!!!! START CANVAS SIZE & PRESET HELPERS !!!!!!!
+  const applyCanvasSize = (next) => {
+    const width = Number(next.width);
+    const height = Number(next.height);
+
+    if (
+      !Number.isInteger(width) ||
+      !Number.isInteger(height) ||
+      width < 100 ||
+      height < 100 ||
+      width > 5000 ||
+      height > 5000
+    ) {
+      notification.warning(
+        "Width and height must be between 100 and 5000 pixels."
+      );
+      return;
+    }
 
     const c = canvasRef.current;
 
     if (c) {
-      const sx = next.width / size.width;
-      const sy = next.height / size.height;
+      const sx = width / size.width;
+      const sy = height / size.height;
 
-      c.getObjects().forEach((o) => {
-        o.set({
-          left: (o.left || 0) * sx,
-          top: (o.top || 0) * sy,
-          scaleX: (o.scaleX || 1) * sx,
-          scaleY: (o.scaleY || 1) * sy,
+      c.getObjects().forEach((object) => {
+        object.set({
+          left: (object.left || 0) * sx,
+          top: (object.top || 0) * sy,
+          scaleX: (object.scaleX || 1) * sx,
+          scaleY: (object.scaleY || 1) * sy,
         });
 
-        o.setCoords();
+        object.setCoords();
       });
 
       c.requestRenderAll();
     }
 
-    setSize(next);
+    const nextSize = { width, height };
+
+    setSize(nextSize);
+    setCustomWidth(String(width));
+    setCustomHeight(String(height));
 
     saveSnapshot();
   };
 
+  const changeOrientation = (orientation) => {
+    const next =
+      orientation === "portrait"
+        ? { width: size.height, height: size.width }
+        : { width: size.height, height: size.width };
+
+    applyCanvasSize(next);
+  };
+
+  const applyPreset = (value) => {
+    const presets = {
+      a4_landscape: { width: 1123, height: 794 },
+      a4_portrait: { width: 794, height: 1123 },
+      a5_landscape: { width: 794, height: 559 },
+      a5_portrait: { width: 559, height: 794 },
+      letter_landscape: { width: 1056, height: 816 },
+      letter_portrait: { width: 816, height: 1056 },
+      legal_landscape: { width: 1344, height: 816 },
+      legal_portrait: { width: 816, height: 1344 },
+    };
+
+    if (presets[value]) {
+      applyCanvasSize(presets[value]);
+    }
+  };
+
+  const applyCustomSize = () => {
+    applyCanvasSize({
+      width: Number(customWidth),
+      height: Number(customHeight),
+    });
+  };
+  // !!!!!!! END CANVAS SIZE & PRESET HELPERS !!!!!!!
 
   // Save design
   const save = async () => {
@@ -696,7 +754,6 @@ export default function CertificateDesignEditor() {
     }
   };
 
-
   // Download PNG preview
   const download = () => {
     const c = canvasRef.current;
@@ -755,7 +812,7 @@ export default function CertificateDesignEditor() {
 
           <div className="cde-actions">
             <CertificateDataPreview design={design} />
-            
+
             <button onClick={download}>
               <FiDownload />
               PNG Preview
@@ -821,28 +878,81 @@ export default function CertificateDesignEditor() {
 
           <h3>Canvas</h3>
 
+          {/* !!!!!!! START PAPER SIZE & CUSTOM DIMENSIONS CONTROLS !!!!!!! */}
           <label>
-            Orientation
+            Paper size
 
             <select
-              value={
-                size.width > size.height
-                  ? "landscape"
-                  : "portrait"
-              }
-              onChange={(e) =>
-                changeOrientation(e.target.value)
-              }
+              value=""
+              onChange={(event) => applyPreset(event.target.value)}
             >
-              <option value="landscape">
-                Landscape
+              <option value="" disabled>
+                Choose a paper size
               </option>
 
-              <option value="portrait">
-                Portrait
-              </option>
+              <optgroup label="A4">
+                <option value="a4_landscape">A4 Landscape</option>
+                <option value="a4_portrait">A4 Portrait</option>
+              </optgroup>
+
+              <optgroup label="A5">
+                <option value="a5_landscape">A5 Landscape</option>
+                <option value="a5_portrait">A5 Portrait</option>
+              </optgroup>
+
+              <optgroup label="US Letter">
+                <option value="letter_landscape">Letter Landscape</option>
+                <option value="letter_portrait">Letter Portrait</option>
+              </optgroup>
+
+              <optgroup label="US Legal">
+                <option value="legal_landscape">Legal Landscape</option>
+                <option value="legal_portrait">Legal Portrait</option>
+              </optgroup>
             </select>
           </label>
+
+          <div className="cde-custom-size">
+            <strong>Custom dimensions</strong>
+
+            <label>
+              Width (px)
+              <input
+                type="number"
+                min="100"
+                max="5000"
+                value={customWidth}
+                onChange={(event) =>
+                  setCustomWidth(event.target.value)
+                }
+              />
+            </label>
+
+            <label>
+              Height (px)
+              <input
+                type="number"
+                min="100"
+                max="5000"
+                value={customHeight}
+                onChange={(event) =>
+                  setCustomHeight(event.target.value)
+                }
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={applyCustomSize}
+            >
+              Apply custom size
+            </button>
+          </div>
+
+          <p className="cde-tip">
+            Current size: {size.width} × {size.height} px
+          </p>
+          {/* !!!!!!! END PAPER SIZE & CUSTOM DIMENSIONS CONTROLS !!!!!!! */}
 
           <label>
             Zoom: {Math.round(zoom * 100)}%
