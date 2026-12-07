@@ -1,11 +1,11 @@
-
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   useLocation,
   useNavigate,
+  useSearchParams,
   Navigate,
 } from "react-router-dom";
-import { FiPlus } from "react-icons/fi";
+import { FiPlus, FiRefreshCw } from "react-icons/fi";
 
 import { useAuth } from "../../../context/AuthContext";
 import { hasPermission } from "../../../utils/permissions";
@@ -30,9 +30,23 @@ const INITIAL_FILTERS = {
   status: "",
 };
 
+const DEFAULT_PAGE = 1;
+const DEFAULT_LIMIT = 10;
+const MAX_LIMIT = 100;
+const SEARCH_DEBOUNCE_MS = 400;
+
+const toPositiveInt = (value, fallback, max = Infinity) => {
+  const number = parseInt(value, 10);
+
+  if (!Number.isFinite(number) || number < 1) return fallback;
+
+  return Math.min(number, max);
+};
+
 export default function SubjectManagement() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const basePath = location.pathname.startsWith("/staff")
     ? "/staff"
@@ -54,10 +68,24 @@ export default function SubjectManagement() {
   );
 
   const [subjects, setSubjects] = useState([]);
-  const [filters, setFilters] = useState(INITIAL_FILTERS);
 
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(10);
+  // Filters, page and limit start from the URL, so a refresh or the
+  // browser Back button (e.g. returning from the Question Bank) keeps
+  // the admin exactly where they were.
+  const [filters, setFilters] = useState(() => ({
+    search: searchParams.get("search") || INITIAL_FILTERS.search,
+    status: searchParams.get("status") || INITIAL_FILTERS.status,
+  }));
+
+  const [searchInput, setSearchInput] = useState(filters.search);
+
+  const [page, setPage] = useState(() =>
+    toPositiveInt(searchParams.get("page"), DEFAULT_PAGE)
+  );
+
+  const [limit, setLimit] = useState(() =>
+    toPositiveInt(searchParams.get("limit"), DEFAULT_LIMIT, MAX_LIMIT)
+  );
 
   const [pagination, setPagination] = useState({
     total: 0,
@@ -65,7 +93,48 @@ export default function SubjectManagement() {
   });
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+
+  const listRef = useRef(null);
+
+  // --------------------------------------------------
+  // KEEP URL IN SYNC (shareable / refresh-safe)
+  // --------------------------------------------------
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+
+    if (filters.search) next.set("search", filters.search);
+    if (filters.status) next.set("status", filters.status);
+    if (page !== DEFAULT_PAGE) next.set("page", String(page));
+    if (limit !== DEFAULT_LIMIT) next.set("limit", String(limit));
+
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [filters, page, limit, searchParams, setSearchParams]);
+
+  // --------------------------------------------------
+  // DEBOUNCED SEARCH (no API call on every key press)
+  // --------------------------------------------------
+
+  useEffect(() => {
+    const value = searchInput.trim();
+
+    if (value === filters.search) return undefined;
+
+    const timer = setTimeout(() => {
+      setFilters((previous) => ({ ...previous, search: value }));
+      setPage(DEFAULT_PAGE);
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => clearTimeout(timer);
+  }, [searchInput, filters.search]);
+
+  // --------------------------------------------------
+  // LOAD SUBJECTS
+  // --------------------------------------------------
 
   useEffect(() => {
     if (authLoading) return undefined;
@@ -82,12 +151,13 @@ export default function SubjectManagement() {
     const loadSubjects = async () => {
       try {
         setLoading(true);
+        setLoadError("");
 
         const response = await getSubjects(
           {
             page,
             limit,
-            search: filters.search.trim(),
+            search: filters.search,
             status: filters.status,
             sortBy: "subjectName",
             sortOrder: "asc",
@@ -99,15 +169,18 @@ export default function SubjectManagement() {
 
         const payload = response?.data;
 
-        setSubjects(
-          Array.isArray(payload?.data) ? payload.data : []
-        );
+        const total = Number(payload?.pagination?.total) || 0;
+        const totalPages =
+          Number(payload?.pagination?.totalPages) || 0;
 
-        setPagination({
-          total: Number(payload?.pagination?.total) || 0,
-          totalPages:
-            Number(payload?.pagination?.totalPages) || 0,
-        });
+        setSubjects(Array.isArray(payload?.data) ? payload.data : []);
+        setPagination({ total, totalPages });
+
+        // The current page no longer exists (e.g. after deleting or
+        // filtering), so move to the last available page.
+        if (totalPages > 0 && page > totalPages) {
+          setPage(totalPages);
+        }
       } catch (error) {
         if (
           error.code === "ERR_CANCELED" ||
@@ -116,8 +189,12 @@ export default function SubjectManagement() {
           return;
         }
 
+        const message = getApiErrorMessage(error);
+
         setSubjects([]);
-        notification.error(getApiErrorMessage(error));
+        setPagination({ total: 0, totalPages: 0 });
+        setLoadError(message);
+        notification.error(message);
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
@@ -140,23 +217,56 @@ export default function SubjectManagement() {
     refreshKey,
   ]);
 
+  // --------------------------------------------------
+  // HANDLERS
+  // --------------------------------------------------
+
+  const scrollToList = useCallback(() => {
+    listRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }, []);
+
   const handleFilterChange = useCallback((name, value) => {
+    if (name === "search") {
+      setSearchInput(value);
+      return;
+    }
+
     setFilters((previous) => ({
       ...previous,
       [name]: value,
     }));
 
-    setPage(1);
+    setPage(DEFAULT_PAGE);
   }, []);
 
   const handleReset = useCallback(() => {
+    setSearchInput("");
     setFilters({ ...INITIAL_FILTERS });
-    setPage(1);
+    setPage(DEFAULT_PAGE);
   }, []);
 
-  const handleLimitChange = useCallback((nextLimit) => {
-    setLimit(nextLimit);
-    setPage(1);
+  const handleLimitChange = useCallback(
+    (nextLimit) => {
+      setLimit(toPositiveInt(nextLimit, DEFAULT_LIMIT, MAX_LIMIT));
+      setPage(DEFAULT_PAGE);
+      scrollToList();
+    },
+    [scrollToList]
+  );
+
+  const handlePageChange = useCallback(
+    (nextPage) => {
+      setPage(nextPage);
+      scrollToList();
+    },
+    [scrollToList]
+  );
+
+  const handleRefresh = useCallback(() => {
+    setRefreshKey((previous) => previous + 1);
   }, []);
 
   const handleDelete = useCallback(
@@ -200,6 +310,10 @@ export default function SubjectManagement() {
     [subjects.length, page, canDelete]
   );
 
+  // --------------------------------------------------
+  // PERMISSION STATES
+  // --------------------------------------------------
+
   if (authLoading) {
     return (
       <div className="subject-page">
@@ -222,32 +336,83 @@ export default function SubjectManagement() {
     );
   }
 
+  // --------------------------------------------------
+  // PAGE UI
+  // --------------------------------------------------
+
+  const hasActiveFilters = Boolean(
+    searchInput.trim() || filters.status
+  );
+
   return (
     <div className="subject-page">
       <div className="page-header">
         <div>
           <h1>Subject Management</h1>
+
+          <p className="subject-subtitle">
+            {loading && !subjects.length
+              ? "Loading subjects..."
+              : `${pagination.total} subject${
+                  pagination.total === 1 ? "" : "s"
+                }${hasActiveFilters ? " found" : " in total"}`}
+          </p>
         </div>
 
-        {canCreate && (
+        <div className="subject-header-actions">
           <button
             type="button"
-            className="themebtn"
-            onClick={() => navigate(`${basePath}/subjects/add`)}
+            className="themebtn themebtnline"
+            onClick={handleRefresh}
+            disabled={loading}
+            title="Refresh list"
+            aria-label="Refresh subjects"
           >
-            <FiPlus aria-hidden="true" />
-            Add Subject
+            <FiRefreshCw
+              aria-hidden="true"
+              className={loading ? "subject-spin" : ""}
+            />
+            Refresh
           </button>
-        )}
+
+          {canCreate && (
+            <button
+              type="button"
+              className="themebtn"
+              onClick={() => navigate(`${basePath}/subjects/add`)}
+            >
+              <FiPlus aria-hidden="true" />
+              Add Subject
+            </button>
+          )}
+        </div>
       </div>
 
       <SubjectFilters
-        filters={filters}
+        filters={{ ...filters, search: searchInput }}
         onChange={handleFilterChange}
         onReset={handleReset}
       />
 
-      <div className="common-card">
+      {loadError && !loading && (
+        <div
+          className="subject-alert subject-alert-error subject-alert-retry"
+          role="alert"
+        >
+          <span>{loadError}</span>
+
+          <button
+            type="button"
+            className="subject-retry"
+            onClick={handleRefresh}
+          >
+            <FiRefreshCw aria-hidden="true" />
+            Try again
+          </button>
+        </div>
+      )}
+
+      <div className="common-card" ref={listRef}>
         <SubjectTable
           subjects={subjects}
           loading={loading}
@@ -272,7 +437,7 @@ export default function SubjectManagement() {
           }}
         />
 
-        {!loading && (
+        {!loading && pagination.total > 0 && (
           <Pagination
             page={page}
             totalPages={pagination.totalPages}
@@ -281,7 +446,7 @@ export default function SubjectManagement() {
             itemLabel="subjects"
             limit={limit}
             loading={loading}
-            onPageChange={setPage}
+            onPageChange={handlePageChange}
             onLimitChange={handleLimitChange}
           />
         )}
