@@ -9,7 +9,7 @@ import {
   FiGrid,
   FiList,
   FiRefreshCw,
-  FiSearch,
+  FiSearch,gene
   FiX,
   FiAlertCircle,
   FiExternalLink,
