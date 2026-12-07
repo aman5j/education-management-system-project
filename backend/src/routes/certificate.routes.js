@@ -1,3 +1,4 @@
+
 import express from "express";
 
 import {
@@ -10,6 +11,10 @@ import {
   generateCertificate,
   getCertificateById,
 } from "../controllers/certificate.controller.js";
+
+import {
+  reserveCertificateGeneration,
+} from "../controllers/certificateGeneration.controller.js";
 
 import {
   shareCertificate,
@@ -35,7 +40,14 @@ router.get(
   getEligibleCertificateResults
 );
 
-// Generate PDF certificate.
+// Reserve browser-based PDF generation.
+// This does not mark the certificate as Generated.
+router.post(
+  "/reserve/:resultId",
+  reserveCertificateGeneration
+);
+
+// Existing PDF generation route remains active during migration.
 router.post(
   "/generate/:resultId",
   generateCertificate
@@ -47,7 +59,7 @@ router.patch(
   shareCertificate
 );
 
-
+// Existing QR refresh route remains active during migration.
 router.post(
   "/:id/refresh-qr",
   refreshCertificateQr
