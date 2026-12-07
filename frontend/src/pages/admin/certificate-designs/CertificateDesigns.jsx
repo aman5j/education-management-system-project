@@ -1,5 +1,7 @@
 
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+
 import {
   FiAward,
   FiCopy,
@@ -30,6 +32,7 @@ const unwrap = (response) =>
   response?.data?.data ?? response?.data ?? response;
 
 const CertificateDesigns = () => {
+  const navigate = useNavigate();
   const [designs, setDesigns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -400,6 +403,15 @@ const CertificateDesigns = () => {
                     {design.status === "Active"
                       ? "Move to Draft"
                       : "Activate"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(`/admin/certificate-designs/${design.id}/editor`)
+                    }
+                  >
+                    Open Editor
                   </button>
                 </div>
 

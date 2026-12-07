@@ -100,8 +100,11 @@ const validateDesignPayload = (body, creating = false) => {
       errors.push("Design configuration must be an object.");
     } else {
       try {
-        if (Buffer.byteLength(JSON.stringify(config), "utf8") > 100000) {
-          errors.push("Design configuration cannot exceed 100 KB.");
+        if (
+            Buffer.byteLength(JSON.stringify(config), "utf8") >
+            8 * 1024 * 1024
+        ) {
+            errors.push("Design configuration cannot exceed 8 MB.");
         }
       } catch {
         errors.push("Design configuration is invalid.");

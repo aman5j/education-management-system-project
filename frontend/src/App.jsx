@@ -149,6 +149,7 @@ import ExamAnswerSheet from "./pages/admin/exams/ExamAnswerSheet";
 
 import Certificates from "./pages/admin/certificates/Certificates";
 import CertificateDesigns from "./pages/admin/certificate-designs/CertificateDesigns";
+import CertificateDesignEditor from "./pages/admin/certificate-designs/CertificateDesignEditor";
 
 
 // !!!!!!!!_REMOVE_START_!!!!!!!!
@@ -601,6 +602,15 @@ const App = () => {
           element={
             <PermissionRoute permission="certificates.view">
               <CertificateDesigns />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
+          path="certificate-designs/:id/editor"
+          element={
+            <PermissionRoute permission="certificates.view">
+              <CertificateDesignEditor />
             </PermissionRoute>
           }
         />
