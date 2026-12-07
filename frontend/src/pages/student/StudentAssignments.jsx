@@ -1,15 +1,16 @@
-
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  FiAlertCircle,
   FiBookOpen,
-  FiCalendar,
   FiCheckCircle,
-  FiClock,
+  FiChevronDown,
+  FiChevronRight,
   FiFileText,
+  FiInbox,
   FiRefreshCw,
   FiSearch,
-  FiTarget,
+  FiX,
 } from "react-icons/fi";
 
 import studentAssignmentService from "../../services/studentAssignmentService";
@@ -19,31 +20,73 @@ import notification, {
 
 import "./StudentAssignments.css";
 
-const formatDate = (value) => {
-  if (!value) return "—";
+const DUE_LABELS = {
+  upcoming: "Upcoming",
+  late: "Late allowed",
+  overdue: "Overdue",
+  unknown: "No deadline",
+};
 
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
+const DUE_TONES = {
+  upcoming: "info",
+  late: "warning",
+  overdue: "danger",
+  unknown: "neutral",
+};
 
-  return date.toLocaleString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
+const FULL_DATE_OPTIONS = {
+  weekday: "long",
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+};
+
+const toTime = (value) => {
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? null : time;
+};
+
+const getSubmissionCount = (item) =>
+  Number(item.submission?.submissionCount) || 0;
+
+const getDueState = (item) => {
+  const due = toTime(item.dueAt);
+
+  if (due === null) return "unknown";
+  if (Date.now() <= due) return "upcoming";
+
+  return item.allowLateSubmission ? "late" : "overdue";
+};
+
+const isPastDeadline = (state) =>
+  state === "late" || state === "overdue";
+
+const dayKey = (time) => {
+  const date = new Date(time);
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+};
+
+const formatTime = (value) => {
+  const time = toTime(value);
+  if (time === null) return "—";
+
+  return new Date(time).toLocaleTimeString("en-IN", {
     hour: "2-digit",
     minute: "2-digit",
   });
 };
 
-const getDueState = (assignment) => {
-  const due = new Date(assignment.dueAt);
+const getRelativeLabel = (time) => {
+  const today = new Date();
+  const tomorrow = new Date();
+  tomorrow.setDate(today.getDate() + 1);
 
-  if (Number.isNaN(due.getTime())) return "Unknown";
+  const key = dayKey(time);
 
-  if (Date.now() > due.getTime()) {
-    return assignment.allowLateSubmission ? "Late allowed" : "Overdue";
-  }
+  if (key === dayKey(today.getTime())) return "Today";
+  if (key === dayKey(tomorrow.getTime())) return "Tomorrow";
 
-  return "Upcoming";
+  return null;
 };
 
 export default function StudentAssignments() {
@@ -57,6 +100,7 @@ export default function StudentAssignments() {
   const [search, setSearch] = useState("");
   const [courseFilter, setCourseFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set());
 
   const loadAssignments = useCallback(async (refresh = false) => {
     if (refresh) {
@@ -68,9 +112,7 @@ export default function StudentAssignments() {
     setHasLoadError(false);
 
     try {
-      const response =
-        await studentAssignmentService.getAssignments();
-
+      const response = await studentAssignmentService.getAssignments();
       const list = response?.data?.data;
       setAssignments(Array.isArray(list) ? list : []);
     } catch (err) {
@@ -92,163 +134,435 @@ export default function StudentAssignments() {
 
     assignments.forEach((item) => {
       if (item.course?.id) {
-        map.set(
-          String(item.course.id),
-          item.course.title || "Course"
-        );
+        map.set(String(item.course.id), item.course.title || "Course");
       }
     });
 
-    return [...map.entries()].map(([id, title]) => ({
-      id,
-      title,
-    }));
+    return [...map.entries()].map(([id, title]) => ({ id, title }));
   }, [assignments]);
+
+  const enriched = useMemo(
+    () =>
+      assignments
+        .map((item) => {
+          const submissionCount = getSubmissionCount(item);
+
+          return {
+            item,
+            submissionCount,
+            dueState: getDueState(item),
+            dueTime: toTime(item.dueAt) ?? Number.POSITIVE_INFINITY,
+          };
+        })
+        .sort((a, b) => a.dueTime - b.dueTime),
+    [assignments]
+  );
 
   const filteredAssignments = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return assignments.filter((item) => {
-      const matchesSearch =
-        !query ||
-        [
-          item.title,
-          item.description,
-          item.course?.title,
-          item.subject?.name,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase()
-          .includes(query);
+    return enriched.filter(({ item, submissionCount, dueState }) => {
+      const haystack = [
+        item.title,
+        item.description,
+        item.course?.title,
+        item.subject?.name,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      const matchesSearch = !query || haystack.includes(query);
 
       const matchesCourse =
-        courseFilter === "all" ||
-        String(item.course?.id) === courseFilter;
-
-      const dueState = getDueState(item);
+        courseFilter === "all" || String(item.course?.id) === courseFilter;
 
       const matchesStatus =
         statusFilter === "all" ||
-        (
-          statusFilter === "submitted" &&
-          Number(item.submission?.submissionCount) > 0
-        ) ||
-        (
-          statusFilter === "pending" &&
-          !Number(item.submission?.submissionCount)
-        ) ||
-        (
-          statusFilter === "upcoming" &&
-          dueState === "Upcoming"
-        ) ||
-        (
-          statusFilter === "overdue" &&
-          dueState === "Overdue"
-        );
+        (statusFilter === "submitted" && submissionCount > 0) ||
+        (statusFilter === "pending" && submissionCount === 0) ||
+        (statusFilter === "upcoming" && dueState === "upcoming") ||
+        (statusFilter === "past" && isPastDeadline(dueState));
 
       return matchesSearch && matchesCourse && matchesStatus;
     });
-  }, [assignments, search, courseFilter, statusFilter]);
+  }, [enriched, search, courseFilter, statusFilter]);
 
-  const submittedCount = assignments.filter(
-    (item) => Number(item.submission?.submissionCount) > 0
-  ).length;
+  const groupedByDay = useMemo(() => {
+    const groups = new Map();
+    const todayKey = dayKey(Date.now());
 
-  const pendingCount = assignments.length - submittedCount;
+    filteredAssignments.forEach((entry) => {
+      const hasDate = Number.isFinite(entry.dueTime);
+      const key = hasDate ? dayKey(entry.dueTime) : "no-date";
+
+      if (!groups.has(key)) {
+        const fullDate = new Date(entry.dueTime).toLocaleDateString(
+          "en-IN",
+          FULL_DATE_OPTIONS
+        );
+        const relative = hasDate ? getRelativeLabel(entry.dueTime) : null;
+
+        groups.set(key, {
+          key,
+          label: hasDate ? relative || fullDate : "No deadline",
+          detail: hasDate && relative ? fullDate : null,
+          isToday: key === todayKey,
+          entries: [],
+        });
+      }
+
+      groups.get(key).entries.push(entry);
+    });
+
+    return [...groups.values()].map((group) => ({
+      ...group,
+      pending: group.entries.filter((e) => e.submissionCount === 0).length,
+      pastPending: group.entries.filter(
+        (e) => e.submissionCount === 0 && isPastDeadline(e.dueState)
+      ).length,
+    }));
+  }, [filteredAssignments]);
+
+  const stats = useMemo(() => {
+    const total = assignments.length;
+    const submitted = enriched.filter((e) => e.submissionCount > 0).length;
+    const pastDue = enriched.filter(
+      (e) => e.submissionCount === 0 && isPastDeadline(e.dueState)
+    ).length;
+
+    return {
+      total,
+      submitted,
+      pending: total - submitted,
+      pastDue,
+      completion: total ? Math.round((submitted / total) * 100) : 0,
+    };
+  }, [assignments, enriched]);
+
+  const hasActiveFilters =
+    search.trim() !== "" || courseFilter !== "all" || statusFilter !== "all";
+
+  const clearFilters = () => {
+    setSearch("");
+    setCourseFilter("all");
+    setStatusFilter("all");
+  };
+
+  const toggleGroup = (key) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+
+      return next;
+    });
+  };
+
+  const renderSkeletons = () => (
+    <div className="sa-groups" aria-hidden="true">
+      {[0, 1].map((group) => (
+        <div className="sa-group" key={group}>
+          <div className="sa-skeleton sa-skeleton--heading" />
+          <div className="sa-rows sa-rows--skeleton">
+            {[0, 1, 2].map((row) => (
+              <div className="sa-skeleton-row" key={row}>
+                <div className="sa-skeleton sa-skeleton--icon" />
+                <div className="sa-skeleton-row__text">
+                  <div className="sa-skeleton sa-skeleton--title" />
+                  <div className="sa-skeleton sa-skeleton--line" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  const renderError = () => (
+    <div className="sa-state sa-state--error" role="alert">
+      <FiAlertCircle className="sa-state__icon" />
+      <h3>Assignments could not be loaded</h3>
+      <p>Check your connection and try again.</p>
+      <button
+        type="button"
+        className="sa-btn sa-btn--primary"
+        onClick={() => loadAssignments()}
+      >
+        Try again
+      </button>
+    </div>
+  );
+
+  const renderEmpty = () => {
+    const hasAssignments = assignments.length > 0;
+
+    return (
+      <div className="sa-state">
+        <FiInbox className="sa-state__icon" />
+        <h3>
+          {hasAssignments ? "No matching assignments" : "No assignments yet"}
+        </h3>
+        <p>
+          {hasAssignments
+            ? "Try adjusting your search or filters."
+            : "Published assignments for your active courses will appear here."}
+        </p>
+        {hasAssignments && hasActiveFilters && (
+          <button
+            type="button"
+            className="sa-btn sa-btn--ghost"
+            onClick={clearFilters}
+          >
+            Clear filters
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderRow = ({ item, submissionCount, dueState }) => {
+    const submitted = submissionCount > 0;
+    const tone = submitted ? "submitted" : DUE_TONES[dueState];
+
+    const badge = submitted
+      ? { label: "Submitted", tone: "success" }
+      : { label: DUE_LABELS[dueState], tone: DUE_TONES[dueState] };
+
+    const Icon = submitted
+      ? FiCheckCircle
+      : isPastDeadline(dueState)
+      ? FiAlertCircle
+      : FiFileText;
+
+    return (
+      <li key={item.id}>
+        <button
+          type="button"
+          className={`sa-row sa-row--${tone}`}
+          onClick={() => navigate(`/student/assignments/${item.id}`)}
+        >
+          <span className="sa-row__icon" aria-hidden="true">
+            <Icon />
+          </span>
+
+          <span className="sa-row__main">
+            <span className="sa-row__title">{item.title}</span>
+            <span className="sa-row__context">
+              <FiBookOpen aria-hidden="true" />
+              <span>{item.course?.title || "Course"}</span>
+              {item.subject?.name && (
+                <>
+                  <span className="sa-dot" aria-hidden="true">•</span>
+                  <span>{item.subject.name}</span>
+                </>
+              )}
+            </span>
+          </span>
+
+          <span className="sa-row__meta">
+            <span className="sa-row__time">
+              <strong>{formatTime(item.dueAt)}</strong>
+              <small>Due time</small>
+            </span>
+
+            <span className="sa-row__marks">
+              <strong>{Number(item.total_marks) || 0}</strong>
+              <small>Marks</small>
+            </span>
+
+            <span className={`sa-badge sa-badge--${badge.tone}`}>
+              {badge.label}
+            </span>
+          </span>
+
+          <FiChevronRight className="sa-row__chevron" aria-hidden="true" />
+        </button>
+      </li>
+    );
+  };
+
+  const renderGroup = (group) => {
+    const isCollapsed = collapsedGroups.has(group.key);
+
+    return (
+      <section
+        key={group.key}
+        className={`sa-group ${group.isToday ? "sa-group--today" : ""}`}
+      >
+        <button
+          type="button"
+          className="sa-group__header"
+          onClick={() => toggleGroup(group.key)}
+          aria-expanded={!isCollapsed}
+        >
+          <span className="sa-group__title">
+            <FiChevronDown
+              className={`sa-group__chevron ${
+                isCollapsed ? "is-collapsed" : ""
+              }`}
+              aria-hidden="true"
+            />
+            <strong>{group.label}</strong>
+            {group.detail && <small>{group.detail}</small>}
+          </span>
+
+          <span className="sa-group__info">
+            {group.pastPending > 0 && (
+              <span className="sa-group__pending">
+                {group.pastPending} past deadline
+              </span>
+            )}
+            {group.pending > 0 && group.pastPending === 0 && (
+              <span className="sa-group__pending">{group.pending} pending</span>
+            )}
+            <span className="sa-group__count">
+              {group.entries.length}{" "}
+              {group.entries.length === 1 ? "assignment" : "assignments"}
+            </span>
+          </span>
+        </button>
+
+        {!isCollapsed && (
+          <ul className="sa-rows">{group.entries.map(renderRow)}</ul>
+        )}
+      </section>
+    );
+  };
+
+  const renderBody = () => {
+    if (loading) return renderSkeletons();
+    if (hasLoadError) return renderError();
+    if (filteredAssignments.length === 0) return renderEmpty();
+
+    return (
+      <div className="sa-groups">{groupedByDay.map(renderGroup)}</div>
+    );
+  };
 
   return (
     <div className="sa-page">
-      <div className="sa-header">
+      <header className="page-header">
         <div>
-          <span className="sa-eyebrow">STUDENT LEARNING</span>
+         
           <h1>My Assignments</h1>
           <p>
-            View your assignments, instructions, deadlines and reference files.
+            Review instructions, deadlines, and reference files for your active
+            courses.
           </p>
         </div>
 
         <button
           type="button"
-          className="sa-refresh"
+          className="themebtn"
           onClick={() => loadAssignments(true)}
-          disabled={refreshing}
+          disabled={refreshing || loading}
+          aria-busy={refreshing}
         >
-          <FiRefreshCw className={refreshing ? "sa-spin" : ""} />
+          <FiRefreshCw
+            className={refreshing ? "sa-spin" : ""}
+            aria-hidden="true"
+          />
           Refresh
         </button>
-      </div>
+      </header>
 
-      <div className="sa-stats">
-        <div className="sa-stat-card">
-          <span className="sa-stat-icon sa-stat-blue">
-            <FiFileText />
-          </span>
+      <section className="sa-summarys" aria-label="Assignment summary">
+
+       
+        <article class="dashboard-stat-card card-success">
+            <div class="stat-card-top">
+               <div class="stat-icon stat-icon-success"> <FiFileText /></div>
+            </div>
+            <div class="stat-card-body">
+              <span class="stat-card-title">Total </span>
+              <strong class="stat-card-value">{stats.total}</strong>
+            </div>
+        </article>
+
+
+       
+          <article class="dashboard-stat-card card-purple">
+            <div class="stat-card-top">
+               <div class="stat-icon stat-icon-purple"><FiCheckCircle /></div>
+            </div>
+            <div class="stat-card-body">
+              <span class="stat-card-title">Submitted </span>
+              <strong class="stat-card-value">{stats.submitted}</strong>
+            </div>
+        </article>
+
+       
+          <article class="dashboard-stat-card card-danger">
+            <div class="stat-card-top">
+               <div class="stat-icon stat-icon-danger"><FiFileText /></div>
+            </div>
+            <div class="stat-card-body">
+              <span class="stat-card-title">Not submitted </span>
+              <strong class="stat-card-value">{stats.pending}</strong>
+            </div>
+        </article>
+
+         <article class="dashboard-stat-card card-success">
+            <div class="stat-card-top">
+               <div class="stat-icon stat-icon-success"> <FiAlertCircle /></div>
+            </div>
+            <div class="stat-card-body">
+              <span class="stat-card-title">Completion </span>
+              <strong class="stat-card-value">{stats.completion}%</strong>
+            </div>
+        </article>
+
+
+
+      
+      </section>
+
+      <section className="common-card">
+        <div className="panel-header">
           <div>
-            <small>Total assignments</small>
-            <strong>{assignments.length}</strong>
+            <h3>Assignment list</h3>
+            <p>Grouped by due date, nearest first.</p>
           </div>
-        </div>
-
-        <div className="sa-stat-card">
-          <span className="sa-stat-icon sa-stat-green">
-            <FiCheckCircle />
-          </span>
-          <div>
-            <small>Submitted</small>
-            <strong>{submittedCount}</strong>
-          </div>
-        </div>
-
-        <div className="sa-stat-card">
-          <span className="sa-stat-icon sa-stat-orange">
-            <FiClock />
-          </span>
-          <div>
-            <small>Not submitted</small>
-            <strong>{pendingCount}</strong>
-          </div>
-        </div>
-      </div>
-
-      <section className="sa-panel">
-        <div className="sa-panel-heading">
-          <div>
-            <h2>Assignment list</h2>
-            <p>Assignments published for your active course admissions.</p>
-          </div>
-
-          <span className="sa-count">
-            {filteredAssignments.length} found
-          </span>
-        </div>
-
-        <div className="sa-filters">
-          <div className="sa-search">
-            <FiSearch />
+          {/* <span className="sa-count" aria-live="polite">
+            {filteredAssignments.length} of {assignments.length}
+          </span> */}
+           <div className="sa-toolbar">
+          <div className="input-search">
+            <FiSearch aria-hidden="true" />
             <input
               type="search"
-              placeholder="Search assignments..."
+              placeholder="Search by title, course, or subject"
+              aria-label="Search assignments"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
+           
           </div>
-
+ <div className="input-search">
           <select
+            className="sa-select"
             value={courseFilter}
             onChange={(event) => setCourseFilter(event.target.value)}
             aria-label="Filter by course"
           >
             <option value="all">All courses</option>
-
             {courses.map((course) => (
               <option key={course.id} value={course.id}>
                 {course.title}
               </option>
             ))}
           </select>
+          </div>
 
-          <select
+         <div className="input-search">
+           <select
+            className="sa-select"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
             aria-label="Filter by status"
@@ -257,138 +571,17 @@ export default function StudentAssignments() {
             <option value="pending">Not submitted</option>
             <option value="submitted">Submitted</option>
             <option value="upcoming">Upcoming deadline</option>
-            <option value="overdue">Overdue</option>
+            <option value="past">Past deadline</option>
           </select>
+         </div>
+
+         
+        </div>
         </div>
 
-        {loading ? (
-          <div className="sa-state">
-            <FiRefreshCw className="sa-spin" />
-            <h3>Loading assignments</h3>
-            <p>Please wait while we load your assignments.</p>
-          </div>
-        ) : hasLoadError ? (
-          <div className="sa-state sa-state-error">
-            <h3>Assignments could not be loaded</h3>
-            <p>Please try loading your assignments again.</p>
+       
 
-            <button
-              onClick={() => loadAssignments()}
-              type="button"
-            >
-              Try again
-            </button>
-          </div>
-        ) : filteredAssignments.length === 0 ? (
-          <div className="sa-state">
-            <FiBookOpen />
-
-            <h3>
-              {assignments.length
-                ? "No matching assignments"
-                : "No assignments available"}
-            </h3>
-
-            <p>
-              {assignments.length
-                ? "Try changing your search or filters."
-                : "Published assignments for your active courses will appear here."}
-            </p>
-          </div>
-        ) : (
-          <div className="sa-list">
-            {filteredAssignments.map((item) => {
-              const submitted =
-                Number(item.submission?.submissionCount) > 0;
-
-              const dueState = getDueState(item);
-
-              return (
-                <article
-                  className="sa-assignment-card"
-                  key={item.id}
-                >
-                  <div className="sa-card-main">
-                    <div className="sa-card-icon">
-                      <FiFileText />
-                    </div>
-
-                    <div className="sa-card-content">
-                      <div className="sa-card-title-row">
-                        <h3>{item.title}</h3>
-
-                        <span
-                          className={`sa-status ${
-                            submitted
-                              ? "sa-status-submitted"
-                              : "sa-status-pending"
-                          }`}
-                        >
-                          {submitted ? "Submitted" : "Not submitted"}
-                        </span>
-                      </div>
-
-                      <p className="sa-description">
-                        {item.description || "No description provided."}
-                      </p>
-
-                      <div className="sa-meta">
-                        <span>
-                          <FiBookOpen />
-                          {item.course?.title || "Course"}
-                        </span>
-
-                        {item.subject?.name && (
-                          <span>
-                            <FiTarget />
-                            {item.subject.name}
-                          </span>
-                        )}
-
-                        <span>
-                          <FiCalendar />
-                          Due: {formatDate(item.dueAt)}
-                        </span>
-
-                        <span>
-                          <FiFileText />
-                          {Number(item.total_marks || 0)} marks
-                        </span>
-                      </div>
-
-                      <div className="sa-card-bottom">
-                        <span
-                          className={`sa-due-state sa-due-${dueState
-                            .toLowerCase()
-                            .replace(/\s+/g, "-")}`}
-                        >
-                          {dueState}
-                        </span>
-
-                        {submitted && (
-                          <span className="sa-version">
-                            {item.submission.submissionCount} submission
-                            {item.submission.submissionCount > 1 ? "s" : ""}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="sa-view-button"
-                    onClick={() =>
-                      navigate(`/student/assignments/${item.id}`)
-                    }
-                  >
-                    View details
-                  </button>
-                </article>
-              );
-            })}
-          </div>
-        )}
+        {renderBody()}
       </section>
     </div>
   );
