@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Canvas, IText, Rect, Circle, Line, FabricImage } from "fabric";
 import DynamicCertificateFields from "./DynamicCertificateFields";
+import CertificateDataPreview from "./CertificateDataPreview";
 import {
   FiArrowLeft,
   FiType,
@@ -724,6 +725,8 @@ export default function CertificateDesignEditor() {
           </div>
 
           <div className="cde-actions">
+            <CertificateDataPreview design={design} />
+            
             <button onClick={download}>
               <FiDownload />
               PNG Preview
