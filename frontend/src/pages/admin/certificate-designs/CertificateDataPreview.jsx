@@ -1,12 +1,17 @@
-
-import { useEffect, useRef, useState } from "react";
-import { FabricImage, StaticCanvas } from "fabric";
+import { useCallback, useEffect, useRef, useState } from "react";
 import certificateService from "../../../services/certificateService";
 import certificateDesignService from "../../../services/certificateDesignService";
 import api from "../../../services/api";
 import notification, {
   getApiErrorMessage,
 } from "../../../utils/notification";
+import {
+  canvasToPngBlob,
+  downloadBlob,
+  explainExportError,
+  renderCertificate,
+  slugify,
+} from "./certificateCanvasUtils";
 import "./CertificateDataPreview.css";
 
 const unwrap = (response) =>
@@ -22,252 +27,53 @@ const getApiOrigin = () => {
   return window.location.origin;
 };
 
-const getAssetUrl = (value) => {
-  if (!value || typeof value !== "string") return "";
+const QUALITY_OPTIONS = [
+  { value: 1, label: "Standard (1×)" },
+  { value: 2, label: "High (2×)" },
+  { value: 3, label: "Print (3×)" },
+];
 
-  const path = value.trim();
-
-  if (/^https?:\/\//i.test(path)) return path;
-
-  if (path.startsWith("data:")) return path;
-
-  const origin = getApiOrigin();
-
-  return `${origin}${path.startsWith("/") ? "" : "/"}${path}`;
-};
-
-const formatPreviewDate = (value) => {
-  if (!value) return "";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) return String(value);
-
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-    timeZone: "Asia/Kolkata",
-  }).format(date);
-};
-
-const resolveTokenValue = (tokenValues, token) => {
-  const value = tokenValues?.[token];
-
-  if (value === undefined || value === null) return "";
-
-  if (token === "{{certificate.issueDate}}") {
-    return formatPreviewDate(value);
-  }
-
-  if (typeof value === "number") return String(value);
-
-  return String(value);
-};
-
-const isImageToken = (token) =>
-  [
-    "{{institute.logo}}",
-    "{{institute.controllerSignature}}",
-    "{{institute.ownerSignature}}",
-    "{{student.photo}}",
-    "{{student.signature}}",
-  ].includes(token);
-
-const getImageDimensions = (object, token) => {
-  const defaults = {
-    "{{institute.logo}}": { width: 150, height: 90 },
-    "{{institute.controllerSignature}}": {
-      width: 160,
-      height: 65,
-    },
-    "{{institute.ownerSignature}}": {
-      width: 160,
-      height: 65,
-    },
-    "{{student.photo}}": { width: 110, height: 130 },
-    "{{student.signature}}": { width: 150, height: 65 },
-  };
-
-  return {
-    width: Math.max(
-      Number(object.width) || 0,
-      defaults[token]?.width || 120
-    ),
-    height: Math.max(
-      Number(object.height) || 0,
-      defaults[token]?.height || 70
-    ),
-  };
-};
-
-const renderDynamicDesign = async ({
-  canvasElement,
-  design,
-  tokenValues,
-  previewData,
-}) => {
-  const width = Number(
-    design?.canvas?.width || 1123
-  );
-
-  const height = Number(
-    design?.canvas?.height || 794
-  );
-
-  const canvas = new StaticCanvas(canvasElement, {
-    width,
-    height,
-    backgroundColor:
-      design?.designConfiguration?.backgroundColor || "#ffffff",
-    renderOnAddRemove: false,
-  });
-
-  try {
-    const savedFabric = design?.designConfiguration?.fabric;
-
-    if (!savedFabric) {
-      throw new Error(
-        "This design does not contain a saved Fabric layout."
-      );
-    }
-
-    const normalizedFabric = JSON.parse(
-      JSON.stringify(savedFabric)
-    );
-
-    // Older saved designs may contain the editor's zoom.
-    // Always render the actual page using its original coordinates.
-    normalizedFabric.viewportTransform = [
-      1, 0, 0, 1, 0, 0,
-    ];
-
-    await canvas.loadFromJSON(normalizedFabric);
-
-    canvas.setViewportTransform([
-      1, 0, 0, 1, 0, 0,
-    ]);
-
-    canvas.setDimensions({ width, height });
-
-    const objects = [...canvas.getObjects()];
-
-    for (const object of objects) {
-      if (typeof object.text !== "string") continue;
-
-      const originalText = object.text.trim();
-
-      const matchedToken = originalText.match(
-        /^\{\{[a-zA-Z0-9_.]+\}\}$/
-      )?.[0];
-
-      if (matchedToken && isImageToken(matchedToken)) {
-        const imagePath = resolveTokenValue(
-          tokenValues,
-          matchedToken
-        );
-
-        if (!imagePath) {
-          canvas.remove(object);
-          continue;
-        }
-
-        const imageUrl = getAssetUrl(imagePath);
-
-        try {
-          const image = await FabricImage.fromURL(
-            imageUrl,
-            { crossOrigin: "anonymous" }
-          );
-
-          const dimensions = getImageDimensions(
-            object,
-            matchedToken
-          );
-
-          const scale = Math.min(
-            dimensions.width / image.width,
-            dimensions.height / image.height
-          );
-
-          image.set({
-            left: object.left,
-            top: object.top,
-            originX: object.originX,
-            originY: object.originY,
-            scaleX: scale,
-            scaleY: scale,
-            angle: object.angle || 0,
-            opacity: object.opacity ?? 1,
-          });
-
-          canvas.remove(object);
-          canvas.add(image);
-        } catch {
-          object.set({
-            text: "Image unavailable",
-            fill: "#b91c1c",
-          });
-        }
-
-        continue;
-      }
-
-      const replacedText = object.text.replace(
-        /\{\{[a-zA-Z0-9_.]+\}\}/g,
-        (token) => resolveTokenValue(tokenValues, token)
-      );
-
-      object.set("text", replacedText);
-    }
-
-    canvas.requestRenderAll();
-
-    return {
-      canvas,
-      width,
-      height,
-      previewData,
-    };
-  } catch (error) {
-    canvas.dispose();
-    throw error;
-  }
-};
-
-export default function CertificateDataPreview({
-  design,
-}) {
-  const canvasElementRef = useRef(null);
-  const previewCanvasRef = useRef(null);
-  const canvasScrollRef = useRef(null);
+/**
+ * Props:
+ *  - design:    the last saved design
+ *  - getDesign: optional function returning the CURRENT editor layout, so the
+ *               preview works before saving and always matches the canvas.
+ */
+export default function CertificateDataPreview({ design, getDesign }) {
+  const hostRef = useRef(null);
+  const scrollRef = useRef(null);
+  const fabricRef = useRef(null);
+  const fitRef = useRef(null);
+  const actualSizeRef = useRef(false);
 
   const [open, setOpen] = useState(false);
+  const [activeDesign, setActiveDesign] = useState(null);
   const [eligibleResults, setEligibleResults] = useState([]);
   const [selectedResultId, setSelectedResultId] = useState("");
   const [loadingResults, setLoadingResults] = useState(false);
-  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [loadingData, setLoadingData] = useState(false);
+  const [rendering, setRendering] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [previewData, setPreviewData] = useState(null);
+  const [warnings, setWarnings] = useState([]);
+  const [renderError, setRenderError] = useState("");
+  const [quality, setQuality] = useState(2);
+  const [actualSize, setActualSize] = useState(false);
 
-  const hasSavedLayout = Boolean(
-    design?.designConfiguration?.fabric
-  );
+  const canOpen = Boolean(getDesign || design?.designConfiguration?.fabric);
+  const busy = loadingResults || loadingData || rendering;
 
-  const loadEligibleResults = async () => {
+  const loadEligibleResults = useCallback(async () => {
     try {
       setLoadingResults(true);
 
-      const response =
-        await certificateService.getEligibleResults({
-          page: 1,
-          limit: 100,
-        });
+      const response = await certificateService.getEligibleResults({
+        page: 1,
+        limit: 100,
+      });
 
       const data = unwrap(response);
-
-      const results = Array.isArray(data?.results)
-        ? data.results
-        : [];
+      const results = Array.isArray(data?.results) ? data.results : [];
 
       setEligibleResults(results);
 
@@ -281,32 +87,49 @@ export default function CertificateDataPreview({
     } finally {
       setLoadingResults(false);
     }
-  };
+  }, []);
 
   const openPreview = async () => {
-    setOpen(true);
+    const source = typeof getDesign === "function" ? getDesign() : design;
+
+    if (!source?.designConfiguration?.fabric) {
+      notification.warning("Add something to the certificate first.");
+      return;
+    }
+
+    // Freeze the layout for this preview session.
+    setActiveDesign(source);
     setPreviewData(null);
     setSelectedResultId("");
+    setWarnings([]);
+    setRenderError("");
+    setOpen(true);
 
     await loadEligibleResults();
   };
 
+  const closePreview = () => {
+    setOpen(false);
+    setPreviewData(null);
+    setSelectedResultId("");
+    setWarnings([]);
+    setRenderError("");
+  };
+
   const loadPreview = async () => {
     if (!selectedResultId) {
-      notification.warning(
-        "Please select a student result first."
-      );
+      notification.warning("Please select a student result first.");
       return;
     }
 
     try {
-      setLoadingPreview(true);
+      setLoadingData(true);
       setPreviewData(null);
+      setRenderError("");
 
-      const response =
-        await certificateDesignService.getPreviewData(
-          selectedResultId
-        );
+      const response = await certificateDesignService.getPreviewData(
+        selectedResultId
+      );
 
       const data = unwrap(response);
 
@@ -320,191 +143,150 @@ export default function CertificateDataPreview({
     } catch (error) {
       notification.error(getApiErrorMessage(error));
     } finally {
-      setLoadingPreview(false);
+      setLoadingData(false);
     }
   };
 
+  // Close with the Escape key.
   useEffect(() => {
-    let active = true;
-    let renderedCanvas = null;
+    if (!open) return undefined;
 
-    const render = async () => {
-      if (
-        !open ||
-        !previewData ||
-        !canvasElementRef.current ||
-        !design
-      ) {
-        return;
-      }
+    const onKey = (event) => {
+      if (event.key === "Escape") closePreview();
+    };
+
+    window.addEventListener("keydown", onKey);
+
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  // Render the certificate. The <canvas> is created by code (not by React)
+  // so Fabric and React never fight over the same DOM node.
+  useEffect(() => {
+    if (!open || !previewData || !activeDesign || !hostRef.current) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    let observer = null;
+    const host = hostRef.current;
+
+    (async () => {
+      setRendering(true);
+      setWarnings([]);
+      setRenderError("");
 
       try {
-        setLoadingPreview(true);
+        const element = document.createElement("canvas");
 
-        if (previewCanvasRef.current) {
-          previewCanvasRef.current.dispose();
-          previewCanvasRef.current = null;
-        }
+        host.replaceChildren(element);
 
-        const result = await renderDynamicDesign({
-          canvasElement: canvasElementRef.current,
-          design,
+        const result = await renderCertificate({
+          canvasElement: element,
+          design: activeDesign,
           tokenValues: previewData.tokenValues,
-          previewData,
+          apiOrigin: getApiOrigin(),
+          retina: true,
         });
 
-        if (!active) {
+        if (cancelled) {
           result.canvas.dispose();
           return;
         }
 
+        fabricRef.current = result.canvas;
+        setWarnings(result.warnings);
 
+        // Only the CSS size changes; the drawing stays at the real size.
+        fitRef.current = (showActual) => {
+          const container = scrollRef.current;
 
-        renderedCanvas = result.canvas;
-        previewCanvasRef.current = result.canvas;
+          if (!container) return;
 
-        // Keep the original document dimensions, but scale its
-        // displayed width to fit the preview window.
-        const fitPreview = () => {
-          const container = canvasScrollRef.current;
-          const currentCanvas = previewCanvasRef.current;
+          const available = Math.max(240, container.clientWidth - 48);
 
-          if (!container || !currentCanvas) return;
+          const scale = showActual
+            ? 1
+            : Math.min(1, available / result.width);
 
-          const availableWidth = Math.max(
-            240,
-            container.clientWidth - 48
-          );
-
-          const scale = Math.min(
-            1,
-            availableWidth / result.width
-          );
-
-          currentCanvas.setZoom(scale);
-
-          currentCanvas.setDimensions(
-            {
-              width: Math.round(result.width * scale),
-              height: Math.round(result.height * scale),
-            },
-            { cssOnly: true }
-          );
-
-          currentCanvas.requestRenderAll();
+          element.style.width = `${Math.round(result.width * scale)}px`;
+          element.style.height = `${Math.round(result.height * scale)}px`;
         };
 
-        fitPreview();
+        fitRef.current(actualSizeRef.current);
 
-        const resizeObserver = new ResizeObserver(fitPreview);
-        resizeObserver.observe(canvasScrollRef.current);
-
-        renderedCanvas.__previewResizeObserver = resizeObserver;
-      } catch (error) {
-        notification.error(
-          error?.message ||
-            "Unable to render the dynamic certificate preview."
+        observer = new ResizeObserver(() =>
+          fitRef.current?.(actualSizeRef.current)
         );
-      } finally {
-        if (active) setLoadingPreview(false);
-      }
-    };
+        observer.observe(scrollRef.current);
+      } catch (error) {
+        console.error("Certificate preview failed:", error);
 
-    render();
+        if (!cancelled) {
+          setRenderError(
+            error?.message || "Unable to render the certificate preview."
+          );
+        }
+      } finally {
+        if (!cancelled) setRendering(false);
+      }
+    })();
 
     return () => {
-      active = false;
+      cancelled = true;
+      observer?.disconnect();
+      fitRef.current = null;
 
-      if (renderedCanvas) {
-        renderedCanvas.__previewResizeObserver?.disconnect();
-        renderedCanvas.dispose();
-
-        if (previewCanvasRef.current === renderedCanvas) {
-          previewCanvasRef.current = null;
-        }
+      if (fabricRef.current) {
+        fabricRef.current.dispose();
+        fabricRef.current = null;
       }
+
+      host.replaceChildren();
     };
-  }, [open, previewData, design]);
+  }, [open, previewData, activeDesign]);
 
-  const closePreview = () => {
-    setOpen(false);
-    setPreviewData(null);
-    setSelectedResultId("");
-
-    if (previewCanvasRef.current) {
-      previewCanvasRef.current.dispose();
-      previewCanvasRef.current = null;
-    }
-  };
+  // Switch between "fit to window" and "actual size".
+  useEffect(() => {
+    actualSizeRef.current = actualSize;
+    fitRef.current?.(actualSize);
+  }, [actualSize]);
 
   const downloadPng = async () => {
-    if (!previewData?.tokenValues || !design) {
-      notification.warning("Render the preview first.");
+    const canvas = fabricRef.current;
+
+    if (!canvas || exporting) {
+      notification.warning("Load a student preview first.");
       return;
     }
 
-    let exportCanvas = null;
+    setExporting(true);
 
     try {
-      const exportElement = document.createElement("canvas");
+      const blob = await canvasToPngBlob(canvas, quality);
 
-      const result = await renderDynamicDesign({
-        canvasElement: exportElement,
-        design,
-        tokenValues: previewData.tokenValues,
-        previewData,
-      });
+      const student =
+        previewData?.values?.student?.rollNo ||
+        previewData?.values?.student?.name ||
+        "student";
 
-      exportCanvas = result.canvas;
-
-      // Export at the original document dimensions,
-      // not the modal's display dimensions.
-      exportCanvas.setViewportTransform([
-        1, 0, 0, 1, 0, 0,
-      ]);
-
-      exportCanvas.setDimensions({
-        width: result.width,
-        height: result.height,
-      });
-
-      exportCanvas.requestRenderAll();
-
-      const dataUrl = exportCanvas.toDataURL({
-        format: "png",
-        multiplier: 1,
-        enableRetinaScaling: false,
-      });
-
-      const link = document.createElement("a");
-
-      link.href = dataUrl;
-      link.download = `${
-        (design?.name || "certificate").replace(
-          /[^a-z0-9-_]/gi,
-          "_"
-        )
-      }-actual-data-preview.png`;
-
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-
-      notification.success(
-        "Full-size certificate preview downloaded."
+      downloadBlob(
+        blob,
+        `${slugify(activeDesign?.name || design?.name)}-${slugify(
+          student
+        )}-preview.png`
       );
+
+      notification.success("Certificate preview downloaded.");
     } catch (error) {
-      console.error("Actual certificate PNG export failed:", error);
-
-      notification.error(
-        "Unable to download the full-size preview. Check the certificate images and try again."
-      );
+      console.error("Preview PNG export failed:", error);
+      notification.error(explainExportError(error));
     } finally {
-      if (exportCanvas) {
-        await exportCanvas.dispose();
-      }
+      setExporting(false);
     }
   };
+
+  const showCanvas = Boolean(previewData) && !rendering && !renderError;
 
   return (
     <>
@@ -512,16 +294,10 @@ export default function CertificateDataPreview({
         type="button"
         className="cdp-open-button"
         onClick={openPreview}
-        disabled={!hasSavedLayout}
-        title={
-          hasSavedLayout
-            ? "Preview this design with actual student data"
-            : "Save your certificate layout before previewing"
-        }
+        disabled={!canOpen}
+        title="Preview this design with a real student's data"
       >
-        {hasSavedLayout
-          ? "Preview with Student Data"
-          : "Save Design to Enable Preview"}
+        Preview with Student Data
       </button>
 
       {open && (
@@ -529,9 +305,7 @@ export default function CertificateDataPreview({
           className="cdp-overlay"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closePreview();
-            }
+            if (event.target === event.currentTarget) closePreview();
           }}
         >
           <section
@@ -542,17 +316,10 @@ export default function CertificateDataPreview({
           >
             <header className="cdp-header">
               <div>
-                <span className="cdp-eyebrow">
-                  DYNAMIC CERTIFICATE PREVIEW
-                </span>
-
-                <h2 id="cdp-title">
-                  Preview with actual student data
-                </h2>
-
+                <h2 id="cdp-title">Preview with student data</h2>
                 <p>
-                  This is a preview only. It does not issue a
-                  certificate or create a valid verification QR.
+                  Preview only. No certificate is issued and the QR code is
+                  not valid. Your design is not changed.
                 </p>
               </div>
 
@@ -567,29 +334,24 @@ export default function CertificateDataPreview({
             </header>
 
             <div className="cdp-controls">
-              <label htmlFor="cdp-student">
-                Select eligible student
-              </label>
+              <label htmlFor="cdp-student">Student</label>
 
               <select
                 id="cdp-student"
                 value={selectedResultId}
-                onChange={(event) =>
-                  setSelectedResultId(event.target.value)
-                }
-                disabled={loadingResults || loadingPreview}
+                onChange={(event) => setSelectedResultId(event.target.value)}
+                disabled={busy}
               >
                 <option value="">
                   {loadingResults
-                    ? "Loading eligible students..."
-                    : "Choose a student"}
+                    ? "Loading students..."
+                    : eligibleResults.length
+                      ? "Choose a student"
+                      : "No eligible students"}
                 </option>
 
                 {eligibleResults.map((item) => (
-                  <option
-                    key={item.resultId}
-                    value={item.resultId}
-                  >
+                  <option key={item.resultId} value={item.resultId}>
                     {item.student?.name || "Student"} — Roll No.{" "}
                     {item.student?.rollNo || "—"} —{" "}
                     {item.course?.name || "Course"}
@@ -601,24 +363,18 @@ export default function CertificateDataPreview({
                 type="button"
                 className="cdp-primary"
                 onClick={loadPreview}
-                disabled={
-                  !selectedResultId ||
-                  loadingResults ||
-                  loadingPreview
-                }
+                disabled={!selectedResultId || busy}
               >
-                {loadingPreview
-                  ? "Loading..."
-                  : "Load Actual Preview"}
+                {loadingData || rendering ? "Loading..." : "Show preview"}
               </button>
 
               <button
                 type="button"
                 className="cdp-secondary"
                 onClick={loadEligibleResults}
-                disabled={loadingResults || loadingPreview}
+                disabled={busy}
               >
-                Refresh Students
+                Refresh list
               </button>
             </div>
 
@@ -629,54 +385,74 @@ export default function CertificateDataPreview({
                 </strong>
 
                 <span>
-                  Roll No.{" "}
-                  {previewData.values?.student?.rollNo || "—"}
+                  Roll No. {previewData.values?.student?.rollNo || "—"}
                 </span>
 
-                <span>
-                  {previewData.values?.course?.name || "Course"}
-                </span>
+                <span>{previewData.values?.course?.name || "Course"}</span>
 
-                <span className="cdp-preview-label">
-                  PREVIEW ONLY
-                </span>
+                <span className="cdp-preview-label">PREVIEW ONLY</span>
+
+                <button
+                  type="button"
+                  className="cdp-link-button"
+                  onClick={() => setActualSize((value) => !value)}
+                  disabled={!showCanvas}
+                >
+                  {actualSize ? "Fit to window" : "Actual size"}
+                </button>
               </div>
             )}
 
-            <div
-              className="cdp-canvas-scroll"
-              ref={canvasScrollRef}
-            >
-              {loadingPreview && (
-                <div className="cdp-loading">
-                  Rendering certificate preview...
+            {warnings.length > 0 && (
+              <ul className="cdp-warnings" role="status">
+                {warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            )}
+
+            <div className="cdp-canvas-scroll" ref={scrollRef}>
+              {(loadingData || rendering) && (
+                <div className="cdp-loading">Preparing certificate...</div>
+              )}
+
+              {renderError && (
+                <div className="cdp-empty cdp-error">
+                  <div>
+                    <strong>The preview could not be drawn.</strong>
+                    <p>{renderError}</p>
+                  </div>
                 </div>
               )}
 
-              {!previewData && !loadingPreview && (
+              {!previewData && !loadingData && !renderError && (
                 <div className="cdp-empty">
-                  Select an eligible student and click
-                  "Load Actual Preview".
+                  Choose a student, then select "Show preview".
                 </div>
               )}
 
               <div
                 className="cdp-canvas-wrap"
-                style={{
-                  display:
-                    previewData && !loadingPreview
-                      ? "block"
-                      : "none",
-                }}
+                style={{ display: showCanvas ? "block" : "none" }}
               >
-                <canvas ref={canvasElementRef} />
+                <div ref={hostRef} className="cdp-canvas-host" />
               </div>
             </div>
 
             <footer className="cdp-footer">
-              <span>
-                The saved design is not modified by this preview.
-              </span>
+              <label className="cdp-quality">
+                PNG quality
+                <select
+                  value={quality}
+                  onChange={(event) => setQuality(Number(event.target.value))}
+                >
+                  {QUALITY_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
               <div>
                 <button
@@ -691,9 +467,9 @@ export default function CertificateDataPreview({
                   type="button"
                   className="cdp-primary"
                   onClick={downloadPng}
-                  disabled={!previewData || loadingPreview}
+                  disabled={!showCanvas || exporting}
                 >
-                  Download Preview PNG
+                  {exporting ? "Preparing PNG..." : "Download PNG"}
                 </button>
               </div>
             </footer>

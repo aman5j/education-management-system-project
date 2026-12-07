@@ -1,4 +1,3 @@
-
 .dcf-panel {
   width: 100%;
   margin-top: 20px;
@@ -303,4 +302,77 @@
   .dcf-panel {
     margin-top: 15px;
   }
+}
+
+/* ---- Collapsible groups (added) ---- */
+.dcf-panel {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.dcf-group-title {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dcf-group-title:hover {
+  background: #eff6ff;
+}
+
+.dcf-group-title span {
+  flex: 1;
+}
+
+.dcf-group-title .dcf-chevron {
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+.dcf-groups {
+  gap: 10px;
+}
+
+.dcf-field-info strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dcf-badge {
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.dcf-branding-toggle {
+  width: 100%;
+  margin-bottom: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dcf-branding-toggle span {
+  display: flex;
+  flex-direction: column;
+}
+
+.dcf-branding-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 8px 0;
 }
