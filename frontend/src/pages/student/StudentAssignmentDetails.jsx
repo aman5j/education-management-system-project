@@ -1,19 +1,20 @@
-
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
+  FiAlertCircle,
   FiArrowLeft,
-  FiBookOpen,
+  FiAward,
   FiCalendar,
+  FiCheck,
+  FiCheckCircle,
+  FiChevronDown,
+  FiClock,
   FiDownload,
   FiFileText,
+  FiInfo,
   FiRefreshCw,
-  FiTarget,
-  FiClock,
-  FiCheckCircle,
   FiUploadCloud,
   FiX,
-  FiAlertCircle,
 } from "react-icons/fi";
 
 import studentAssignmentService from "../../services/studentAssignmentService";
@@ -21,7 +22,11 @@ import notification, {
   getApiErrorMessage,
 } from "../../utils/notification";
 
-import "./StudentAssignments.css";
+import "./StudentAssignmentDetails.css";
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
 
 const formatDate = (value) => {
   if (!value) return "—";
@@ -31,7 +36,7 @@ const formatDate = (value) => {
 
   return date.toLocaleString("en-IN", {
     day: "2-digit",
-    month: "long",
+    month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
@@ -48,6 +53,31 @@ const formatSize = (bytes) => {
   }
 
   return `${(size / (1024 * 1024)).toFixed(2)} MB`;
+};
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+const getTimeLeft = (dueAt) => {
+  if (!dueAt) return null;
+
+  const due = new Date(dueAt);
+  if (Number.isNaN(due.getTime())) return null;
+
+  const diff = due.getTime() - Date.now();
+  const minutes = Math.floor(Math.abs(diff) / 60000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+
+  let text;
+  if (days >= 1) text = plural(days, "day");
+  else if (hours >= 1) text = plural(hours, "hour");
+  else text = plural(Math.max(minutes, 1), "minute");
+
+  return {
+    text,
+    overdue: diff < 0,
+    urgent: diff >= 0 && diff < 24 * 60 * 60 * 1000,
+  };
 };
 
 const MAX_FILES = 10;
@@ -69,6 +99,8 @@ const getFileExtension = (name) => {
   return index >= 0 ? name.slice(index).toLowerCase() : "";
 };
 
+const fileKey = (file) => `${file.name}-${file.size}-${file.lastModified}`;
+
 const saveBlob = (blob, filename) => {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -83,9 +115,16 @@ const saveBlob = (blob, filename) => {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
+
 export default function StudentAssignmentDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
+
+  const submitRef = useRef(null);
+  const resultRef = useRef(null);
 
   const [assignment, setAssignment] = useState(null);
   const [submission, setSubmission] = useState(null);
@@ -94,11 +133,15 @@ export default function StudentAssignmentDetails() {
 
   const [loading, setLoading] = useState(true);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const [downloading, setDownloading] = useState("");
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+
+  /* ---------------------------- Data loading ---------------------------- */
 
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -159,6 +202,8 @@ export default function StudentAssignmentDetails() {
     }
   }, [loading, assignment, loadHistory]);
 
+  /* --------------------------- Derived values --------------------------- */
+
   const submitted = Number(submission?.submissionCount) > 0;
 
   const dueDate = useMemo(
@@ -181,6 +226,21 @@ export default function StudentAssignmentDetails() {
 
   const submissionBlocked =
     lateBlocked || (submitted && !canResubmit);
+
+  const timeLeft = getTimeLeft(assignment?.dueAt);
+
+  const totalMarks = Number(assignment?.total_marks || 0);
+  const marksObtained = Number(evaluation?.marksObtained || 0);
+  const percentage =
+    totalMarks > 0
+      ? Math.min(100, Math.max(0, (marksObtained / totalMarks) * 100))
+      : 0;
+
+  /* ------------------------------ Actions ------------------------------- */
+
+  const scrollTo = (ref) => {
+    ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const downloadFile = async (file, type, versionId = null) => {
     const key = `${type}-${file.id}`;
@@ -206,10 +266,7 @@ export default function StudentAssignmentDetails() {
         throw new Error("The requested file is empty or unavailable.");
       }
 
-      saveBlob(
-        blob,
-        file.originalName || "assignment-file"
-      );
+      saveBlob(blob, file.originalName || "assignment-file");
 
       notification.success("File downloaded successfully.");
     } catch (err) {
@@ -219,42 +276,64 @@ export default function StudentAssignmentDetails() {
     }
   };
 
-  const handleFileSelection = (event) => {
-    const incoming = Array.from(event.target.files || []);
+  const addFiles = (incoming) => {
+    if (!incoming.length || submitting) return;
 
-    if (!incoming.length) return;
+    const problems = [];
+    const accepted = [];
 
-    if (incoming.length > MAX_FILES) {
-      notification.error(
-        `You can select a maximum of ${MAX_FILES} files.`
-      );
-
-      event.target.value = "";
-      return;
-    }
-
-    const invalid = incoming.find((file) => {
+    incoming.forEach((file) => {
       const extension = getFileExtension(file.name);
 
-      return (
-        !ALLOWED_EXTENSIONS.includes(extension) ||
-        file.size > MAX_FILE_SIZE
-      );
+      if (!ALLOWED_EXTENSIONS.includes(extension)) {
+        problems.push(`${file.name} is not an allowed file type.`);
+      } else if (file.size > MAX_FILE_SIZE) {
+        problems.push(`${file.name} is bigger than 20 MB.`);
+      } else {
+        accepted.push(file);
+      }
     });
 
-    if (invalid) {
-      notification.error(
-        invalid.size > MAX_FILE_SIZE
-          ? `${invalid.name} exceeds the 20 MB file limit.`
-          : `${invalid.name} has an unsupported file format.`
-      );
+    const known = new Set(selectedFiles.map(fileKey));
+    const merged = [...selectedFiles];
 
-      event.target.value = "";
-      return;
+    accepted.forEach((file) => {
+      const key = fileKey(file);
+
+      if (!known.has(key)) {
+        known.add(key);
+        merged.push(file);
+      }
+    });
+
+    if (merged.length > MAX_FILES) {
+      problems.push(
+        `You can upload up to ${MAX_FILES} files. Extra files were not added.`
+      );
     }
 
-    setSelectedFiles(incoming);
+    setSelectedFiles(merged.slice(0, MAX_FILES));
+
+    if (problems.length) {
+      notification.error(
+        problems.length > 1
+          ? `${problems[0]} (and ${problems.length - 1} more problem${
+              problems.length > 2 ? "s" : ""
+            })`
+          : problems[0]
+      );
+    }
+  };
+
+  const handleFileInput = (event) => {
+    addFiles(Array.from(event.target.files || []));
     event.target.value = "";
+  };
+
+  const handleDrop = (event) => {
+    event.preventDefault();
+    setDragOver(false);
+    addFiles(Array.from(event.dataTransfer?.files || []));
   };
 
   const removeSelectedFile = (index) => {
@@ -267,7 +346,7 @@ export default function StudentAssignmentDetails() {
     event.preventDefault();
 
     if (!selectedFiles.length) {
-      notification.error("Please select at least one file.");
+      notification.error("Please choose at least one file.");
       return;
     }
 
@@ -282,7 +361,7 @@ export default function StudentAssignmentDetails() {
       notification.error(
         lateBlocked
           ? "The deadline has passed and late submissions are not allowed."
-          : "Resubmission has not been enabled by your administrator."
+          : "Your teacher has not allowed a new submission yet."
       );
       return;
     }
@@ -302,8 +381,7 @@ export default function StudentAssignmentDetails() {
         await studentAssignmentService.submitAssignment(id, formData);
 
       notification.success(
-        response?.data?.message ||
-          "Assignment submitted successfully."
+        response?.data?.message || "Assignment submitted successfully."
       );
 
       setSelectedFiles([]);
@@ -311,6 +389,8 @@ export default function StudentAssignmentDetails() {
 
       await loadAssignment();
       await loadHistory();
+
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       notification.error(getApiErrorMessage(err));
     } finally {
@@ -318,13 +398,15 @@ export default function StudentAssignmentDetails() {
     }
   };
 
+  /* ------------------------------ Loading ------------------------------- */
+
   if (loading) {
     return (
-      <div className="sa-page">
-        <div className="sa-state">
-          <FiRefreshCw className="sa-spin" />
-          <h3>Loading assignment</h3>
-          <p>Please wait.</p>
+      <div className="sad-page">
+        <div className="sad-state">
+          <FiRefreshCw className="sad-spin" />
+          <h3>Opening your assignment</h3>
+          <p>Please wait a moment.</p>
         </div>
       </div>
     );
@@ -332,542 +414,587 @@ export default function StudentAssignmentDetails() {
 
   if (!assignment) {
     return (
-      <div className="sa-page">
+      <div className="sad-page">
         <button
           type="button"
-          className="sa-back-button"
+          className="sad-back"
           onClick={() => navigate("/student/assignments")}
         >
           <FiArrowLeft /> Back to assignments
         </button>
 
-        <div className="sa-state sa-state-error">
-          <h3>Unable to open assignment</h3>
+        <div className="sad-state sad-state-error">
+          <FiAlertCircle />
+          <h3>We could not open this assignment</h3>
           <p>
-            Assignment details are currently unavailable.
-            Please try again or return to the assignments list.
+            Check your internet connection and try again, or go back to the
+            assignments list.
           </p>
 
-          <button type="button" onClick={loadAssignment}>
-            Try again
+          <button
+            type="button"
+            className="sad-btn sad-btn-primary"
+            onClick={loadAssignment}
+          >
+            <FiRefreshCw /> Try again
           </button>
         </div>
       </div>
     );
   }
 
+  /* --------------------------- Status banner ---------------------------- */
+
+  let banner;
+
+  if (evaluation) {
+    banner = {
+      tone: "success",
+      icon: <FiAward />,
+      title: "Your result is ready",
+      text: `You scored ${marksObtained} out of ${totalMarks}.`,
+      action: { label: "See my result", onClick: () => scrollTo(resultRef) },
+    };
+  } else if (submitted) {
+    banner = {
+      tone: "success",
+      icon: <FiCheckCircle />,
+      title: "Your work is submitted",
+      text: canResubmit
+        ? "Your teacher has allowed you to upload a new version, if you want to."
+        : "Your teacher will check it. The result will show on this page.",
+      action: canResubmit
+        ? { label: "Upload new version", onClick: () => scrollTo(submitRef) }
+        : null,
+    };
+  } else if (lateBlocked) {
+    banner = {
+      tone: "danger",
+      icon: <FiAlertCircle />,
+      title: "The deadline is over",
+      text: "This assignment is no longer accepting submissions.",
+      action: null,
+    };
+  } else if (isPastDue) {
+    banner = {
+      tone: "warning",
+      icon: <FiAlertCircle />,
+      title: "Deadline is over, but you can still submit",
+      text: "Your work will be marked as late.",
+      action: { label: "Upload my work", onClick: () => scrollTo(submitRef) },
+    };
+  } else {
+    banner = {
+      tone: timeLeft?.urgent ? "warning" : "info",
+      icon: <FiClock />,
+      title: timeLeft
+        ? `${timeLeft.text} left to submit`
+        : "Submit your work",
+      text: `Last date: ${formatDate(assignment.dueAt)}`,
+      action: { label: "Upload my work", onClick: () => scrollTo(submitRef) },
+    };
+  }
+
+  /* ----------------------------- Step tracker --------------------------- */
+
+  const steps = [
+    {
+      label: "Read the task",
+      state: "done",
+    },
+    {
+      label: "Upload your work",
+      state: submitted ? "done" : "current",
+    },
+    {
+      label: "See your result",
+      state: evaluation ? "done" : submitted ? "current" : "upcoming",
+    },
+  ];
+
+  /* ------------------------------- Render ------------------------------- */
+
   return (
-    <div className="sa-page">
+    <div className="sad-page">
       <button
         type="button"
-        className="sa-back-button"
+        className="sad-back"
         onClick={() => navigate("/student/assignments")}
       >
         <FiArrowLeft /> Back to assignments
       </button>
 
-      <div className="sa-detail-header">
-        <div>
-          <span className="sa-eyebrow">ASSIGNMENT DETAILS</span>
-          <h1>{assignment.title}</h1>
-          <p>
-            Review instructions, download reference files and submit your work.
-          </p>
+      {/* Title */}
+      <header className="sad-header">
+        <h1>{assignment.title}</h1>
+        <p>
+          {[assignment.course?.title, assignment.subject?.name]
+            .filter(Boolean)
+            .join(" • ") || "Assignment"}
+        </p>
+      </header>
+
+      {/* What to do now */}
+      <section
+        className={`sad-banner sad-banner-${banner.tone}`}
+        aria-live="polite"
+      >
+        <span className="sad-banner-icon">{banner.icon}</span>
+
+        <div className="sad-banner-text">
+          <strong>{banner.title}</strong>
+          <span>{banner.text}</span>
         </div>
 
-        <span
-          className={`sa-status ${
-            submitted
-              ? "sa-status-submitted"
-              : "sa-status-pending"
-          }`}
-        >
-          {submitted ? "Submitted" : "Not submitted"}
-        </span>
-      </div>
+        {banner.action && (
+          <button
+            type="button"
+            className="sad-btn sad-btn-light"
+            onClick={banner.action.onClick}
+          >
+            {banner.action.label}
+          </button>
+        )}
+      </section>
 
-      <div className="sa-detail-grid">
-        <section className="sa-panel sa-detail-main">
-          <h2>Assignment information</h2>
+      {/* 3 simple steps */}
+      <ol className="sad-steps" aria-label="Assignment progress">
+        {steps.map((step, index) => (
+          <li
+            key={step.label}
+            className={`sad-step sad-step-${step.state}`}
+            aria-current={step.state === "current" ? "step" : undefined}
+          >
+            <span className="sad-step-dot">
+              {step.state === "done" ? <FiCheck /> : index + 1}
+            </span>
+            <span className="sad-step-label">{step.label}</span>
+          </li>
+        ))}
+      </ol>
 
-          <div className="sa-detail-description">
-            {assignment.description || "No description provided."}
-          </div>
+      {/* ------------------------- STEP 1: READ ------------------------- */}
+      <section className="sad-card">
+        <div className="sad-card-title">
+          <span className="sad-badge">1</span>
+          <h2>Read the task</h2>
+        </div>
 
-          <div className="sa-detail-section">
-            <h3>Instructions</h3>
-
-            <div className="sa-instructions">
-              {assignment.instructions ||
-                "No additional instructions provided."}
-            </div>
-          </div>
-
-          <div className="sa-detail-section">
-            <h3>Reference attachments</h3>
-
-            {assignment.attachments?.length ? (
-              <div className="sa-files">
-                {assignment.attachments.map((file) => (
-                  <div className="sa-file-row" key={file.id}>
-                    <div className="sa-file-info">
-                      <span className="sa-file-icon">
-                        <FiFileText />
-                      </span>
-
-                      <div>
-                        <strong>{file.originalName}</strong>
-                        <small>{formatSize(file.fileSize)}</small>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      className="sa-download-button"
-                      disabled={downloading === `reference-${file.id}`}
-                      onClick={() => downloadFile(file, "reference")}
-                    >
-                      {downloading === `reference-${file.id}` ? (
-                        <FiRefreshCw className="sa-spin" />
-                      ) : (
-                        <FiDownload />
-                      )}
-                      Download
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="sa-empty-files">
-                No reference attachments are available.
-              </div>
-            )}
-          </div>
-        </section>
-
-        <aside className="sa-panel sa-detail-side">
-          <h2>Assignment summary</h2>
-
-          <div className="sa-summary-item">
-            <FiBookOpen />
-            <div>
-              <small>Course</small>
-              <strong>{assignment.course?.title || "—"}</strong>
-            </div>
-          </div>
-
-          <div className="sa-summary-item">
-            <FiTarget />
-            <div>
-              <small>Subject</small>
-              <strong>
-                {assignment.subject?.name || "General assignment"}
-              </strong>
-            </div>
-          </div>
-
-          <div className="sa-summary-item">
+        <div className="sad-facts">
+          <div className="sad-fact">
             <FiCalendar />
             <div>
-              <small>Assigned on</small>
-              <strong>{formatDate(assignment.assignedAt)}</strong>
-            </div>
-          </div>
-
-          <div className="sa-summary-item">
-            <FiClock />
-            <div>
-              <small>Due date</small>
+              <small>Last date</small>
               <strong>{formatDate(assignment.dueAt)}</strong>
             </div>
           </div>
 
-          <div className="sa-summary-item">
+          <div className="sad-fact">
             <FiFileText />
             <div>
               <small>Total marks</small>
-              <strong>{Number(assignment.total_marks || 0)}</strong>
+              <strong>{totalMarks}</strong>
             </div>
           </div>
 
-          <div className="sa-summary-item">
-            <FiCheckCircle />
+          <div className="sad-fact">
+            <FiClock />
             <div>
               <small>Late submission</small>
               <strong>
-                {assignment.allowLateSubmission ? "Allowed" : "Not allowed"}
-              </strong>
-            </div>
-          </div>
-
-          <div className="sa-summary-item">
-            <FiRefreshCw />
-            <div>
-              <small>Resubmission</small>
-              <strong>
-                {assignment.allowResubmission
-                  ? "Admin controlled"
+                {assignment.allowLateSubmission
+                  ? "Allowed (marked late)"
                   : "Not allowed"}
               </strong>
             </div>
           </div>
 
-          {assignment.batches?.length > 0 && (
-            <div className="sa-summary-batches">
-              <small>Target batches</small>
-
-              <div>
-                {assignment.batches.map((batch) => (
-                  <span key={batch.id}>{batch.name}</span>
-                ))}
-              </div>
+          <div className="sad-fact">
+            <FiRefreshCw />
+            <div>
+              <small>Submit again</small>
+              <strong>
+                {assignment.allowResubmission
+                  ? "Only if your teacher allows"
+                  : "Not allowed"}
+              </strong>
             </div>
-          )}
-
-          {assignment.batches?.length === 0 && (
-            <div className="sa-summary-note">
-              This assignment is available to eligible active admissions
-              across the selected course.
-            </div>
-          )}
-        </aside>
-      </div>
-
-      {/* SUBMISSION FORM */}
-      <section className="sa-panel sa-submit-panel">
-        <div className="sa-section-heading">
-          <div>
-            <h2>
-              {submitted ? "Resubmit assignment" : "Submit assignment"}
-            </h2>
-            <p>
-              Upload your completed work. Previous versions are retained.
-            </p>
           </div>
+        </div>
+
+        <div className="sad-block">
+          <h3>What you need to do</h3>
+          <p className="sad-text">
+            {assignment.description || "No description provided."}
+          </p>
+        </div>
+
+        <div className="sad-block">
+          <h3>Instructions</h3>
+          <p className="sad-text">
+            {assignment.instructions ||
+              "No additional instructions provided."}
+          </p>
+        </div>
+
+        {assignment.batches?.length > 0 && (
+          <div className="sad-block">
+            <h3>For batches</h3>
+            <div className="sad-chips">
+              {assignment.batches.map((batch) => (
+                <span key={batch.id}>{batch.name}</span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="sad-block">
+          <h3>Files from your teacher</h3>
+
+          {assignment.attachments?.length ? (
+            <div className="sad-file-list">
+              {assignment.attachments.map((file) => (
+                <div className="sad-file" key={file.id}>
+                  <span className="sad-file-icon">
+                    <FiFileText />
+                  </span>
+
+                  <div className="sad-file-name">
+                    <strong>{file.originalName}</strong>
+                    <small>{formatSize(file.fileSize)}</small>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="sad-btn sad-btn-outline"
+                    disabled={downloading === `reference-${file.id}`}
+                    onClick={() => downloadFile(file, "reference")}
+                  >
+                    {downloading === `reference-${file.id}` ? (
+                      <FiRefreshCw className="sad-spin" />
+                    ) : (
+                      <FiDownload />
+                    )}
+                    Download
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="sad-muted">
+              Your teacher has not added any files for this assignment.
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* ------------------------ STEP 2: UPLOAD ------------------------ */}
+      <section className="sad-card" ref={submitRef}>
+        <div className="sad-card-title">
+          <span className="sad-badge">2</span>
+          <h2>{submitted ? "Upload a new version" : "Upload your work"}</h2>
 
           {submitted && (
-            <span className="sa-version">
-              Current version: {submission.submissionCount}
+            <span className="sad-pill sad-pill-success">
+              Version {submission.submissionCount} submitted
             </span>
           )}
         </div>
 
         {lateBlocked ? (
-          <div className="sa-notice sa-notice-danger">
+          <div className="sad-notice sad-notice-danger">
             <FiAlertCircle />
             <div>
-              <strong>Submission deadline has passed</strong>
-              <p>Late submissions are not allowed for this assignment.</p>
+              <strong>The deadline is over</strong>
+              <p>
+                {submitted
+                  ? "You cannot upload a new version now."
+                  : "This assignment does not accept late submissions."}
+              </p>
             </div>
           </div>
         ) : submitted && !canResubmit ? (
-          <div className="sa-notice sa-notice-warning">
-            <FiClock />
+          <div className="sad-notice sad-notice-info">
+            <FiInfo />
             <div>
-              <strong>Resubmission is currently disabled</strong>
+              <strong>You have already submitted this assignment</strong>
               <p>
-                Your administrator must enable resubmission for this assignment
-                and your student account before you can submit another version.
+                If you want to upload again, please ask your teacher or
+                administrator to allow it.
               </p>
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} noValidate>
             {isPastDue && assignment.allowLateSubmission && (
-              <div className="sa-notice sa-notice-warning">
+              <div className="sad-notice sad-notice-warning">
                 <FiAlertCircle />
                 <div>
-                  <strong>Late submission</strong>
-                  <p>
-                    The deadline has passed. Your submission will be marked late.
-                  </p>
+                  <strong>This will be a late submission</strong>
+                  <p>The deadline has passed, so your work will be marked late.</p>
                 </div>
               </div>
             )}
 
-            <label className="sa-form-label" htmlFor="sa-submission-files">
-              Upload files <span>*</span>
-            </label>
-
-            <label className="sa-upload-zone" htmlFor="sa-submission-files">
+            <label
+              className={`sad-drop ${dragOver ? "is-over" : ""} ${
+                submitting ? "is-disabled" : ""
+              }`}
+              htmlFor="sad-files"
+              onDragOver={(event) => {
+                event.preventDefault();
+                if (!submitting) setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={handleDrop}
+            >
               <FiUploadCloud />
-              <strong>Select your assignment files</strong>
-              <span>
-                PDF, DOC, DOCX, JPG, PNG, WEBP or ZIP · Max 20 MB per file ·
-                Up to 10 files
-              </span>
+              <strong>
+                {selectedFiles.length
+                  ? "Add more files"
+                  : "Tap here to choose your files"}
+              </strong>
+              <span>You can also drag and drop files here</span>
+              <small>
+                PDF, Word, photo (JPG, PNG, WEBP) or ZIP. Up to 10 files, 20 MB
+                each.
+              </small>
 
               <input
-                id="sa-submission-files"
+                id="sad-files"
                 type="file"
                 multiple
                 accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.zip"
-                onChange={handleFileSelection}
+                onChange={handleFileInput}
                 disabled={submitting}
               />
             </label>
 
             {selectedFiles.length > 0 && (
-              <div className="sa-selected-files">
-                {selectedFiles.map((file, index) => (
-                  <div
-                    className="sa-selected-file"
-                    key={`${file.name}-${index}`}
-                  >
-                    <div>
-                      <FiFileText />
-                      <span>
+              <div className="sad-selected">
+                <h3>
+                  Files ready to submit ({selectedFiles.length}/{MAX_FILES})
+                </h3>
+
+                <div className="sad-file-list">
+                  {selectedFiles.map((file, index) => (
+                    <div className="sad-file" key={fileKey(file)}>
+                      <span className="sad-file-icon">
+                        <FiFileText />
+                      </span>
+
+                      <div className="sad-file-name">
                         <strong>{file.name}</strong>
                         <small>{formatSize(file.size)}</small>
-                      </span>
-                    </div>
+                      </div>
 
-                    <button
-                      type="button"
-                      onClick={() => removeSelectedFile(index)}
-                      disabled={submitting}
-                      aria-label={`Remove ${file.name}`}
-                    >
-                      <FiX />
-                    </button>
-                  </div>
-                ))}
+                      <button
+                        type="button"
+                        className="sad-icon-btn"
+                        onClick={() => removeSelectedFile(index)}
+                        disabled={submitting}
+                        aria-label={`Remove ${file.name}`}
+                      >
+                        <FiX />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
-            <label
-              className="sa-form-label"
-              htmlFor="sa-submission-comment"
-            >
-              Comment (optional)
+            <label className="sad-label" htmlFor="sad-comment">
+              Message for your teacher <span>(optional)</span>
             </label>
 
             <textarea
-              id="sa-submission-comment"
-              className="sa-comment-input"
-              rows={4}
+              id="sad-comment"
+              className="sad-textarea"
+              rows={3}
               maxLength={5000}
-              placeholder="Add a note for your teacher..."
+              placeholder="Example: Sir, I have attached my work in two files."
               value={comment}
               onChange={(event) => setComment(event.target.value)}
               disabled={submitting}
             />
 
-            <div className="sa-comment-count">
-              {comment.length}/5000 characters
-            </div>
-
             <button
               type="submit"
-              className="sa-submit-button"
+              className="sad-btn sad-btn-primary sad-btn-block"
               disabled={submitting || !selectedFiles.length}
             >
               {submitting ? (
                 <>
-                  <FiRefreshCw className="sa-spin" />
-                  Uploading and submitting...
+                  <FiRefreshCw className="sad-spin" />
+                  Uploading... please do not close this page
                 </>
               ) : (
                 <>
-                  <FiUploadCloud />
-                  {submitted ? "Submit new version" : "Submit assignment"}
+                  <FiCheckCircle />
+                  {submitted ? "Submit new version" : "Submit my work"}
                 </>
               )}
             </button>
+
+            {!selectedFiles.length && (
+              <p className="sad-hint">
+                Choose at least one file to enable the submit button.
+              </p>
+            )}
           </form>
         )}
-      </section>
 
-      {/* SUBMISSION HISTORY */}
-      <section className="sa-panel sa-history-panel">
-        <div className="sa-section-heading">
-          <div>
-            <h2>
-              <FiClock /> Submission history
-            </h2>
-            <p>Every submitted version is preserved for your reference.</p>
-          </div>
-
+        {/* History (kept simple: hidden until opened) */}
+        <div className="sad-history">
           <button
             type="button"
-            className="sa-history-refresh"
-            onClick={loadHistory}
-            disabled={historyLoading}
+            className="sad-history-toggle"
+            onClick={() => setHistoryOpen((open) => !open)}
+            aria-expanded={historyOpen}
           >
-            <FiRefreshCw
-              className={historyLoading ? "sa-spin" : ""}
-            />
-            Refresh
+            <span>
+              Your earlier submissions
+              {history.length > 0 && ` (${history.length})`}
+            </span>
+            <FiChevronDown className={historyOpen ? "is-open" : ""} />
           </button>
-        </div>
 
-        {historyLoading ? (
-          <div className="sa-history-empty">
-            <FiRefreshCw className="sa-spin" />
-            Loading submission history...
-          </div>
-        ) : history.length === 0 ? (
-          <div className="sa-history-empty">
-            <FiClock />
-            <p>No submissions have been made yet.</p>
-          </div>
-        ) : (
-          <div className="sa-history-list">
-            {history.map((version) => (
-              <article
-                className="sa-history-card"
-                key={version.id}
-              >
-                <div className="sa-history-top">
-                  <div>
-                    <span className="sa-history-version">
-                      Version {version.versionNumber}
-                    </span>
-                    <small>{formatDate(version.submittedAt)}</small>
-                  </div>
+          {historyOpen && (
+            <div className="sad-history-body">
+              <div className="sad-history-tools">
+                <small>Every version you submit is saved here.</small>
 
-                  <span
-                    className={`sa-status ${
-                      version.isLate
-                        ? "sa-status-pending"
-                        : "sa-status-submitted"
-                    }`}
-                  >
-                    {version.isLate ? "Late" : "Submitted"}
-                  </span>
-                </div>
+                <button
+                  type="button"
+                  className="sad-link-btn"
+                  onClick={loadHistory}
+                  disabled={historyLoading}
+                >
+                  <FiRefreshCw className={historyLoading ? "sad-spin" : ""} />
+                  Refresh
+                </button>
+              </div>
 
-                {version.comment && (
-                  <p className="sa-history-comment">
-                    {version.comment}
-                  </p>
-                )}
-
-                <div className="sa-history-files">
-                  {(version.files || []).map((file) => (
-                    <div
-                      className="sa-history-file"
-                      key={file.id}
-                    >
+              {historyLoading ? (
+                <p className="sad-muted">Loading your submissions...</p>
+              ) : history.length === 0 ? (
+                <p className="sad-muted">You have not submitted anything yet.</p>
+              ) : (
+                history.map((version) => (
+                  <article className="sad-version" key={version.id}>
+                    <div className="sad-version-top">
                       <div>
-                        <FiFileText />
-                        <span>
-                          <strong>{file.originalName}</strong>
-                          <small>{formatSize(file.fileSize)}</small>
-                        </span>
+                        <strong>Version {version.versionNumber}</strong>
+                        <small>{formatDate(version.submittedAt)}</small>
                       </div>
 
-                      <button
-                        type="button"
-                        className="sa-download-button"
-                        disabled={
-                          downloading === `history-${file.id}`
-                        }
-                        onClick={() =>
-                          downloadFile(file, "history", version.id)
-                        }
+                      <span
+                        className={`sad-pill ${
+                          version.isLate ? "sad-pill-warning" : "sad-pill-success"
+                        }`}
                       >
-                        {downloading === `history-${file.id}` ? (
-                          <FiRefreshCw className="sa-spin" />
-                        ) : (
-                          <FiDownload />
-                        )}
-                        Download
-                      </button>
+                        {version.isLate ? "Late" : "On time"}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
+
+                    {version.comment && (
+                      <p className="sad-version-comment">{version.comment}</p>
+                    )}
+
+                    <div className="sad-file-list">
+                      {(version.files || []).map((file) => (
+                        <div className="sad-file" key={file.id}>
+                          <span className="sad-file-icon">
+                            <FiFileText />
+                          </span>
+
+                          <div className="sad-file-name">
+                            <strong>{file.originalName}</strong>
+                            <small>{formatSize(file.fileSize)}</small>
+                          </div>
+
+                          <button
+                            type="button"
+                            className="sad-btn sad-btn-outline"
+                            disabled={downloading === `history-${file.id}`}
+                            onClick={() =>
+                              downloadFile(file, "history", version.id)
+                            }
+                          >
+                            {downloading === `history-${file.id}` ? (
+                              <FiRefreshCw className="sad-spin" />
+                            ) : (
+                              <FiDownload />
+                            )}
+                            Download
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+          )}
+        </div>
       </section>
 
-      {/* PHASE 7: PUBLISHED ASSIGNMENT RESULT */}
-      <section className="sa-panel sa-result-panel">
-        <div className="sa-section-heading">
-          <div>
-            <h2>
-              <FiCheckCircle />
-              Assignment Result
-            </h2>
-            <p>
-              Your marks and teacher feedback will appear here after evaluation
-              is published.
-            </p>
-          </div>
+      {/* ------------------------ STEP 3: RESULT ------------------------ */}
+      <section className="sad-card" ref={resultRef}>
+        <div className="sad-card-title">
+          <span className="sad-badge">3</span>
+          <h2>Your result</h2>
 
           {evaluation && (
-            <span className="sa-result-published">
-              Result Published
-            </span>
+            <span className="sad-pill sad-pill-success">Published</span>
           )}
         </div>
 
         {!evaluation ? (
-          <div className="sa-result-pending">
+          <div className="sad-notice sad-notice-neutral">
             <FiClock />
             <div>
               <strong>Result not published yet</strong>
               <p>
-                Your assignment may still be awaiting evaluation.
-                Please check again later.
+                {submitted
+                  ? "Your teacher is checking your work. Please check back later."
+                  : "Submit your work first. Your marks and feedback will appear here after your teacher checks it."}
               </p>
             </div>
           </div>
         ) : (
           <>
-            <div className="sa-result-score">
+            <div className="sad-score">
               <div>
-                <small>Marks obtained</small>
+                <small>Marks you got</small>
                 <strong>
-                  {Number(evaluation.marksObtained)}
-                  <span> / {Number(assignment.total_marks)}</span>
+                  {marksObtained}
+                  <span> out of {totalMarks}</span>
                 </strong>
               </div>
 
-              <div className="sa-result-percentage">
+              <div className="sad-score-percent">
                 <small>Percentage</small>
-                <strong>
-                  {Number(assignment.total_marks) > 0
-                    ? (
-                        (Number(evaluation.marksObtained) /
-                          Number(assignment.total_marks)) *
-                        100
-                      ).toFixed(2)
-                    : "0.00"}
-                  %
-                </strong>
+                <strong>{percentage.toFixed(2)}%</strong>
               </div>
             </div>
 
-            <div className="sa-result-progress">
-              <div
-                style={{
-                  width: `${
-                    Number(assignment.total_marks) > 0
-                      ? Math.min(
-                          100,
-                          Math.max(
-                            0,
-                            (Number(evaluation.marksObtained) /
-                              Number(assignment.total_marks)) *
-                              100
-                          )
-                        )
-                      : 0
-                  }%`,
-                }}
-              />
+            <div
+              className="sad-bar"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(percentage)}
+            >
+              <div style={{ width: `${percentage}%` }} />
             </div>
 
-            <div className="sa-result-published-date">
-              <FiCalendar />
-              Published on: {formatDate(evaluation.publishedAt)}
-            </div>
+            <p className="sad-published-on">
+              <FiCalendar /> Published on {formatDate(evaluation.publishedAt)}
+            </p>
 
-            <div className="sa-result-feedback">
-              <h3>Teacher Feedback</h3>
+            <div className="sad-feedback">
+              <h3>Message from your teacher</h3>
               <p>
                 {evaluation.feedback?.trim()
                   ? evaluation.feedback

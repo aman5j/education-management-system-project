@@ -1,0 +1,900 @@
+/* =========================================================
+   Student Assignment Details  (all classes start with sad-)
+   Safe to use next to StudentAssignments.css (list page).
+   ========================================================= */
+
+.sad-page {
+  --sad-ink: #1b2430;
+  --sad-muted: #5d6b7c;
+  --sad-bg: #f4f6fa;
+  --sad-card: #ffffff;
+  --sad-line: #e2e7ef;
+  --sad-primary: #2150d8;
+  --sad-primary-dark: #1a40ad;
+  --sad-primary-soft: #e9f0ff;
+  --sad-success: #0f7a55;
+  --sad-success-soft: #e4f6ee;
+  --sad-warning: #a24b05;
+  --sad-warning-soft: #fff3df;
+  --sad-danger: #b42a1c;
+  --sad-danger-soft: #fdeceb;
+  --sad-radius: 14px;
+
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 20px 16px 56px;
+  color: var(--sad-ink);
+  line-height: 1.55;
+}
+
+.sad-page *,
+.sad-page *::before,
+.sad-page *::after {
+  box-sizing: border-box;
+}
+
+.sad-page h1,
+.sad-page h2,
+.sad-page h3,
+.sad-page p {
+  margin: 0;
+}
+
+.sad-page button {
+  font-family: inherit;
+}
+
+.sad-page svg {
+  flex-shrink: 0;
+}
+
+/* ---------- Focus (keyboard users) ---------- */
+.sad-page button:focus-visible,
+.sad-drop:focus-within,
+.sad-textarea:focus-visible {
+  outline: 3px solid rgba(33, 80, 216, 0.45);
+  outline-offset: 2px;
+}
+
+/* ---------- Back + header ---------- */
+.sad-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  margin-bottom: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--sad-primary);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sad-back:hover {
+  background: var(--sad-primary-soft);
+}
+
+.sad-header {
+  margin-bottom: 18px;
+}
+
+.sad-header h1 {
+  font-size: 26px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.sad-header p {
+  margin-top: 6px;
+  color: var(--sad-muted);
+  font-size: 15px;
+}
+
+/* ---------- Status banner ---------- */
+.sad-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  margin-bottom: 18px;
+  border-radius: var(--sad-radius);
+  border: 1px solid transparent;
+}
+
+.sad-banner-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fff;
+  font-size: 22px;
+}
+
+.sad-banner-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sad-banner-text strong {
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+.sad-banner-text span {
+  margin-top: 2px;
+  font-size: 14px;
+}
+
+.sad-banner-info {
+  background: var(--sad-primary-soft);
+  border-color: #c9d9ff;
+  color: #17358f;
+}
+.sad-banner-info .sad-banner-icon {
+  color: var(--sad-primary);
+}
+
+.sad-banner-success {
+  background: var(--sad-success-soft);
+  border-color: #b9e5d2;
+  color: #0b5a3f;
+}
+.sad-banner-success .sad-banner-icon {
+  color: var(--sad-success);
+}
+
+.sad-banner-warning {
+  background: var(--sad-warning-soft);
+  border-color: #f6d9a8;
+  color: #7a3904;
+}
+.sad-banner-warning .sad-banner-icon {
+  color: var(--sad-warning);
+}
+
+.sad-banner-danger {
+  background: var(--sad-danger-soft);
+  border-color: #f4c3bf;
+  color: #8a1f14;
+}
+.sad-banner-danger .sad-banner-icon {
+  color: var(--sad-danger);
+}
+
+/* ---------- Step tracker ---------- */
+.sad-steps {
+  display: flex;
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+}
+
+.sad-step {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+/* connector line between dots */
+.sad-step + .sad-step::before {
+  content: "";
+  position: absolute;
+  top: 17px;
+  right: 50%;
+  width: 100%;
+  height: 3px;
+  background: var(--sad-line);
+}
+
+.sad-step-done + .sad-step::before,
+.sad-step-done + .sad-step-current::before {
+  background: var(--sad-success);
+}
+
+.sad-step-dot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid var(--sad-line);
+  background: var(--sad-card);
+  color: var(--sad-muted);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.sad-step-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sad-muted);
+}
+
+.sad-step-done .sad-step-dot {
+  background: var(--sad-success);
+  border-color: var(--sad-success);
+  color: #fff;
+}
+.sad-step-done .sad-step-label {
+  color: var(--sad-success);
+}
+
+.sad-step-current .sad-step-dot {
+  border-color: var(--sad-primary);
+  background: var(--sad-primary);
+  color: #fff;
+  box-shadow: 0 0 0 5px var(--sad-primary-soft);
+}
+.sad-step-current .sad-step-label {
+  color: var(--sad-primary);
+}
+
+/* ---------- Cards ---------- */
+.sad-card {
+  margin-bottom: 18px;
+  padding: 22px 20px;
+  border: 1px solid var(--sad-line);
+  border-radius: var(--sad-radius);
+  background: var(--sad-card);
+  /* keeps the section title visible after "Upload my work" scroll */
+  scroll-margin-top: 16px;
+}
+
+.sad-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.sad-card-title h2 {
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.sad-card-title .sad-pill {
+  margin-left: auto;
+}
+
+.sad-badge {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--sad-primary-soft);
+  color: var(--sad-primary);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* ---------- Facts ---------- */
+.sad-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.sad-fact {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--sad-bg);
+}
+
+.sad-fact > svg {
+  margin-top: 3px;
+  color: var(--sad-primary);
+  font-size: 18px;
+}
+
+.sad-fact small {
+  display: block;
+  color: var(--sad-muted);
+  font-size: 13px;
+}
+
+.sad-fact strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+/* ---------- Text blocks ---------- */
+.sad-block {
+  margin-top: 22px;
+}
+
+.sad-block h3,
+.sad-selected h3,
+.sad-feedback h3 {
+  margin-bottom: 8px;
+  font-size: 16px;
+}
+
+.sad-text {
+  max-width: 68ch;
+  font-size: 15.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sad-muted {
+  color: var(--sad-muted);
+  font-size: 15px;
+}
+
+.sad-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sad-chips span {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--sad-primary-soft);
+  color: var(--sad-primary-dark);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* ---------- File rows ---------- */
+.sad-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sad-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--sad-line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.sad-file-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--sad-primary-soft);
+  color: var(--sad-primary);
+  font-size: 19px;
+}
+
+.sad-file-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sad-file-name strong {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.sad-file-name small {
+  color: var(--sad-muted);
+  font-size: 13px;
+}
+
+/* ---------- Buttons ---------- */
+.sad-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, opacity 0.15s;
+}
+
+.sad-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.sad-btn-primary {
+  background: var(--sad-primary);
+  color: #fff;
+}
+.sad-btn-primary:not(:disabled):hover {
+  background: var(--sad-primary-dark);
+}
+
+.sad-btn-outline {
+  background: #fff;
+  border-color: #c4cddc;
+  color: var(--sad-ink);
+}
+.sad-btn-outline:not(:disabled):hover {
+  border-color: var(--sad-primary);
+  color: var(--sad-primary);
+}
+
+.sad-btn-light {
+  background: #fff;
+  border-color: currentColor;
+  color: inherit;
+  white-space: nowrap;
+}
+
+.sad-btn-block {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 18px;
+  font-size: 16px;
+}
+
+.sad-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--sad-muted);
+  font-size: 19px;
+  cursor: pointer;
+}
+.sad-icon-btn:hover {
+  background: var(--sad-danger-soft);
+  color: var(--sad-danger);
+}
+
+.sad-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--sad-primary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ---------- Upload zone ---------- */
+.sad-drop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 30px 18px;
+  border: 2px dashed #9db5f3;
+  border-radius: var(--sad-radius);
+  background: #f6f9ff;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.sad-drop:hover,
+.sad-drop.is-over {
+  border-color: var(--sad-primary);
+  background: var(--sad-primary-soft);
+}
+
+.sad-drop.is-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sad-drop > svg {
+  margin-bottom: 6px;
+  color: var(--sad-primary);
+  font-size: 38px;
+}
+
+.sad-drop strong {
+  font-size: 17px;
+}
+
+.sad-drop span {
+  color: var(--sad-ink);
+  font-size: 14.5px;
+}
+
+.sad-drop small {
+  margin-top: 6px;
+  color: var(--sad-muted);
+  font-size: 13px;
+}
+
+/* real input stays focusable but invisible */
+.sad-drop input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.sad-selected {
+  margin-top: 18px;
+}
+
+/* ---------- Form ---------- */
+.sad-label {
+  display: block;
+  margin: 20px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sad-label span {
+  color: var(--sad-muted);
+  font-weight: 400;
+}
+
+.sad-textarea {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #c4cddc;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--sad-ink);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.sad-textarea::placeholder {
+  color: #8a97a8;
+}
+
+.sad-hint {
+  margin-top: 10px;
+  color: var(--sad-muted);
+  font-size: 13.5px;
+  text-align: center;
+}
+
+/* ---------- Notices ---------- */
+.sad-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+}
+
+.sad-notice:last-child {
+  margin-bottom: 0;
+}
+
+.sad-notice > svg {
+  margin-top: 2px;
+  font-size: 20px;
+}
+
+.sad-notice strong {
+  display: block;
+  font-size: 15.5px;
+}
+
+.sad-notice p {
+  margin-top: 2px;
+  font-size: 14.5px;
+}
+
+.sad-notice-info {
+  background: var(--sad-primary-soft);
+  color: #17358f;
+}
+.sad-notice-warning {
+  background: var(--sad-warning-soft);
+  color: #7a3904;
+}
+.sad-notice-danger {
+  background: var(--sad-danger-soft);
+  color: #8a1f14;
+}
+.sad-notice-neutral {
+  background: var(--sad-bg);
+  color: var(--sad-ink);
+}
+
+/* ---------- Pills ---------- */
+.sad-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.sad-pill-success {
+  background: var(--sad-success-soft);
+  color: var(--sad-success);
+}
+.sad-pill-warning {
+  background: var(--sad-warning-soft);
+  color: var(--sad-warning);
+}
+
+/* ---------- History ---------- */
+.sad-history {
+  margin-top: 22px;
+  padding-top: 6px;
+  border-top: 1px solid var(--sad-line);
+}
+
+.sad-history-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--sad-ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sad-history-toggle svg {
+  font-size: 20px;
+  transition: transform 0.2s;
+}
+.sad-history-toggle svg.is-open {
+  transform: rotate(180deg);
+}
+
+.sad-history-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 6px;
+}
+
+.sad-history-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--sad-muted);
+}
+
+.sad-version {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--sad-bg);
+}
+
+.sad-version-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.sad-version-top strong {
+  display: block;
+  font-size: 15.5px;
+}
+
+.sad-version-top small {
+  color: var(--sad-muted);
+  font-size: 13px;
+}
+
+.sad-version-comment {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Result ---------- */
+.sad-score {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sad-score > div {
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--sad-success-soft);
+}
+
+.sad-score small {
+  display: block;
+  color: #0b5a3f;
+  font-size: 13.5px;
+}
+
+.sad-score strong {
+  display: block;
+  margin-top: 2px;
+  color: #0b5a3f;
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+.sad-score strong span {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.sad-bar {
+  height: 12px;
+  margin-top: 16px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sad-line);
+}
+
+.sad-bar > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sad-success);
+  transition: width 0.6s ease;
+}
+
+.sad-published-on {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  color: var(--sad-muted);
+  font-size: 14px;
+}
+
+.sad-feedback {
+  margin-top: 18px;
+  padding: 16px;
+  border-left: 4px solid var(--sad-primary);
+  border-radius: 0 12px 12px 0;
+  background: var(--sad-bg);
+}
+
+.sad-feedback p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15.5px;
+}
+
+/* ---------- Loading / error ---------- */
+.sad-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 56px 20px;
+  border: 1px solid var(--sad-line);
+  border-radius: var(--sad-radius);
+  background: var(--sad-card);
+  text-align: center;
+}
+
+.sad-state > svg {
+  color: var(--sad-primary);
+  font-size: 34px;
+}
+
+.sad-state p {
+  max-width: 44ch;
+  color: var(--sad-muted);
+}
+
+.sad-state .sad-btn {
+  margin-top: 10px;
+}
+
+.sad-state-error > svg {
+  color: var(--sad-danger);
+}
+
+.sad-spin {
+  animation: sad-spin 0.9s linear infinite;
+}
+
+@keyframes sad-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Mobile ---------- */
+@media (max-width: 600px) {
+  .sad-page {
+    padding: 12px 12px 48px;
+  }
+
+  .sad-header h1 {
+    font-size: 22px;
+  }
+
+  .sad-banner {
+    flex-wrap: wrap;
+  }
+
+  .sad-banner-text {
+    flex-basis: calc(100% - 70px);
+  }
+
+  .sad-banner .sad-btn {
+    width: 100%;
+  }
+
+  .sad-card {
+    padding: 18px 14px;
+  }
+
+  .sad-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .sad-step-label {
+    font-size: 12px;
+  }
+
+  .sad-file {
+    flex-wrap: wrap;
+  }
+
+  .sad-file .sad-btn {
+    width: 100%;
+  }
+
+  .sad-score strong {
+    font-size: 26px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sad-page *,
+  .sad-page *::before,
+  .sad-page *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
