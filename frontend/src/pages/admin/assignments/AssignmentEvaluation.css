@@ -200,7 +200,7 @@
 .ae-column {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 0px;
   min-width: 0;
 }
 
@@ -215,8 +215,7 @@
 .ae-card {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 20px;
+  gap: 0px;
 }
 
 .ae-card-head {
@@ -321,6 +320,7 @@
   border-radius: 10px;
   font-size: 0.86rem;
   line-height: 1.5;
+  margin-bottom: 10px;
 }
 
 .ae-note > svg {
@@ -568,6 +568,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin-bottom: 20px;
 }
 
 .ae-quick > span {
@@ -665,6 +666,7 @@
   color: var(--ae-green);
   font-size: 0.85rem;
   font-weight: 600;
+  margin-bottom: 15px;
 }
 
 /* ---------------- LOADING / ERROR ---------------- */

@@ -1,4 +1,3 @@
-
 import {
   useCallback,
   useEffect,
@@ -6,6 +5,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { GoChecklist } from "react-icons/go";
+
 
 import { useAuth } from "../../../context/AuthContext";
 import { hasPermission } from "../../../utils/permissions";
@@ -22,13 +23,21 @@ import {
 import * as XLSX from "xlsx";
 
 import {
+  FiAlertCircle,
   FiArrowLeft,
+  FiCheck,
+  FiCheckCircle,
+  FiChevronLeft,
+  FiChevronRight,
   FiDownload,
-  FiUpload,
+  FiEdit2,
+  FiFileText,
+  FiList,
   FiPlus,
   FiSave,
+  FiSearch,
   FiTrash2,
-  FiEdit2,
+  FiUploadCloud,
   FiX,
 } from "react-icons/fi";
 
@@ -43,6 +52,10 @@ import {
 } from "../../../services/subjectQuestionBankService";
 
 import "../../../styles/SubjectQuestionBank.css";
+
+const OPTION_KEYS = ["A", "B", "C", "D"];
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 const EMPTY_FORM = {
   questionText: "",
@@ -94,19 +107,53 @@ const validateQuestion = (form) => {
       "Question must contain at least 3 characters.";
   }
 
-  ["A", "B", "C", "D"].forEach((key) => {
-    const value = form[`option${key}`].trim();
-
-    if (!value) {
+  OPTION_KEYS.forEach((key) => {
+    if (!form[`option${key}`].trim()) {
       errors[`option${key}`] = `Option ${key} is required.`;
     }
   });
 
-  if (!["A", "B", "C", "D"].includes(form.correctAnswer)) {
+  if (!OPTION_KEYS.includes(form.correctAnswer)) {
     errors.correctAnswer = "Please select the correct answer.";
   }
 
   return errors;
+};
+
+const normalizeText = (value) =>
+  String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+
+// Example: [1, "...", 4, 5, 6, "...", 20]
+const getPageNumbers = (current, total) => {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, index) => index + 1);
+  }
+
+  const pages = new Set([1, total, current, current - 1, current + 1]);
+
+  if (current <= 3) {
+    [2, 3, 4].forEach((value) => pages.add(value));
+  }
+
+  if (current >= total - 2) {
+    [total - 1, total - 2, total - 3].forEach((value) => pages.add(value));
+  }
+
+  const sorted = Array.from(pages)
+    .filter((value) => value >= 1 && value <= total)
+    .sort((a, b) => a - b);
+
+  const result = [];
+
+  sorted.forEach((value, index) => {
+    if (index > 0 && value - sorted[index - 1] > 1) {
+      result.push(`gap-${value}`);
+    }
+
+    result.push(value);
+  });
+
+  return result;
 };
 
 export default function SubjectQuestionBank() {
@@ -137,85 +184,92 @@ export default function SubjectQuestionBank() {
   const [fieldErrors, setFieldErrors] = useState({});
 
   const [editingId, setEditingId] = useState("");
-  const [search, setSearch] = useState("");
-
   const [showForm, setShowForm] = useState(false);
+
+  const [search, setSearch] = useState("");
+  const [answerFilter, setAnswerFilter] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE_OPTIONS[0]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState("");
 
   const [excelRows, setExcelRows] = useState([]);
   const [excelFileName, setExcelFileName] = useState("");
   const [importing, setImporting] = useState(false);
   const [importReport, setImportReport] = useState(null);
+  const [dragActive, setDragActive] = useState(false);
 
   const [error, setError] = useState("");
 
-  const formSectionRef = useRef(null);
   const questionInputRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   // --------------------------------------------------
   // LOAD SUBJECT AND QUESTION BANK
   // --------------------------------------------------
 
-  const loadData = useCallback(async ({ showToast = true } = {}) => {
-    if (!subjectId) {
-      const message = "Subject ID is missing.";
-      setError(message);
+  const loadData = useCallback(
+    async ({ showToast = true } = {}) => {
+      if (!subjectId) {
+        const message = "Subject ID is missing.";
+        setError(message);
 
-      if (showToast) {
-        notification.error(message);
+        if (showToast) notification.error(message);
+
+        return false;
       }
 
-      return false;
-    }
+      try {
+        setLoading(true);
+        setError("");
 
-    try {
-      setLoading(true);
-      setError("");
+        const [subjectResponse, questionResponse] =
+          await Promise.all([
+            getSubjectById(subjectId),
+            getSubjectQuestionBank(subjectId),
+          ]);
 
-      const [subjectResponse, questionResponse] = await Promise.all([
-        getSubjectById(subjectId),
-        getSubjectQuestionBank(subjectId),
-      ]);
+        const subjectPayload = getPayload(subjectResponse);
 
-      const subjectPayload = getPayload(subjectResponse);
+        const subjectData =
+          subjectPayload?.subject ||
+          subjectPayload?.data?.subject ||
+          subjectPayload;
 
-      const subjectData =
-        subjectPayload?.subject || subjectPayload?.data?.subject || subjectPayload;
+        const questionPayload = getPayload(questionResponse);
 
-      const questionPayload = getPayload(questionResponse);
+        const questionData = Array.isArray(questionPayload)
+          ? questionPayload
+          : Array.isArray(questionPayload?.questions)
+            ? questionPayload.questions
+            : Array.isArray(questionPayload?.data)
+              ? questionPayload.data
+              : [];
 
-      const questionData = Array.isArray(questionPayload)
-        ? questionPayload
-        : Array.isArray(questionPayload?.questions)
-          ? questionPayload.questions
-          : Array.isArray(questionPayload?.data)
-            ? questionPayload.data
-            : [];
+        if (!subjectData || !subjectData._id) {
+          throw new Error("Subject details could not be found.");
+        }
 
-      if (!subjectData || !subjectData._id) {
-        throw new Error("Subject details could not be found.");
+        setSubject(subjectData);
+        setQuestions(questionData);
+
+        return true;
+      } catch (requestError) {
+        const message = getApiErrorMessage(requestError);
+
+        setError(message);
+
+        if (showToast) notification.error(message);
+
+        return false;
+      } finally {
+        setLoading(false);
       }
-
-      setSubject(subjectData);
-      setQuestions(questionData);
-
-      return true;
-    } catch (requestError) {
-      const message = getApiErrorMessage(requestError);
-
-      setError(message);
-
-      if (showToast) {
-        notification.error(message);
-      }
-
-      return false;
-    } finally {
-      setLoading(false);
-    }
-  }, [subjectId]);
+    },
+    [subjectId]
+  );
 
   useEffect(() => {
     if (authLoading) return;
@@ -229,34 +283,52 @@ export default function SubjectQuestionBank() {
   }, [authLoading, canViewQuestionBank, loadData]);
 
   // --------------------------------------------------
-  // FORM SCROLL AND FOCUS
+  // MODAL: FOCUS, ESC KEY, BODY SCROLL LOCK
   // --------------------------------------------------
 
   useEffect(() => {
     if (!showForm) return undefined;
 
-    const frameId = requestAnimationFrame(() => {
-      formSectionRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
 
-      questionInputRef.current?.focus({
-        preventScroll: true,
-      });
+    const frameId = requestAnimationFrame(() => {
+      questionInputRef.current?.focus({ preventScroll: true });
     });
 
-    return () => cancelAnimationFrame(frameId);
-  }, [showForm, editingId]);
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" && !saving) {
+        setForm({ ...EMPTY_FORM });
+        setFieldErrors({});
+        setEditingId("");
+        setShowForm(false);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      cancelAnimationFrame(frameId);
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [showForm, editingId, saving]);
 
   // --------------------------------------------------
-  // SEARCH
+  // SEARCH, FILTER, PAGINATION
   // --------------------------------------------------
 
   const visibleQuestions = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return questions.filter((question) => {
+      if (
+        answerFilter !== "ALL" &&
+        question.correctAnswer !== answerFilter
+      ) {
+        return false;
+      }
+
       if (!query) return true;
 
       return (
@@ -267,7 +339,38 @@ export default function SubjectQuestionBank() {
         question.optionD?.toLowerCase().includes(query)
       );
     });
-  }, [questions, search]);
+  }, [questions, search, answerFilter]);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(visibleQuestions.length / pageSize)
+  );
+
+  const currentPage = Math.min(page, totalPages);
+
+  const pagedQuestions = useMemo(
+    () =>
+      visibleQuestions.slice(
+        (currentPage - 1) * pageSize,
+        currentPage * pageSize
+      ),
+    [visibleQuestions, currentPage, pageSize]
+  );
+
+  const existingQuestionSet = useMemo(
+    () =>
+      new Set(
+        questions.map((item) => normalizeText(item.questionText))
+      ),
+    [questions]
+  );
+
+  const validExcelRows = useMemo(
+    () => excelRows.filter((row) => row.errors.length === 0),
+    [excelRows]
+  );
+
+  const invalidExcelCount = excelRows.length - validExcelRows.length;
 
   // --------------------------------------------------
   // FORM HANDLERS
@@ -276,16 +379,8 @@ export default function SubjectQuestionBank() {
   const changeField = (event) => {
     const { name, value } = event.target;
 
-    setForm((previous) => ({
-      ...previous,
-      [name]: value,
-    }));
-
-    setFieldErrors((previous) => ({
-      ...previous,
-      [name]: "",
-    }));
-
+    setForm((previous) => ({ ...previous, [name]: value }));
+    setFieldErrors((previous) => ({ ...previous, [name]: "" }));
     setError("");
   };
 
@@ -298,9 +393,7 @@ export default function SubjectQuestionBank() {
 
   const startNewQuestion = () => {
     if (!canManageQuestionBank) {
-      notification.error(
-        "You do not have permission to manage MCQs."
-      );
+      notification.error("You do not have permission to manage MCQs.");
       return;
     }
 
@@ -313,9 +406,7 @@ export default function SubjectQuestionBank() {
 
   const startEdit = (question) => {
     if (!canManageQuestionBank) {
-      notification.error(
-        "You do not have permission to manage MCQs."
-      );
+      notification.error("You do not have permission to manage MCQs.");
       return;
     }
 
@@ -342,9 +433,7 @@ export default function SubjectQuestionBank() {
     event.preventDefault();
 
     if (!canManageQuestionBank) {
-      notification.error(
-        "You do not have permission to manage MCQs."
-      );
+      notification.error("You do not have permission to manage MCQs.");
       return;
     }
 
@@ -373,16 +462,10 @@ export default function SubjectQuestionBank() {
       setError("");
 
       if (editingId) {
-        await updateSubjectQuestion(
-          subjectId,
-          editingId,
-          payload
-        );
-
+        await updateSubjectQuestion(subjectId, editingId, payload);
         notification.success("MCQ updated successfully.");
       } else {
         await addSubjectQuestion(subjectId, payload);
-
         notification.success("MCQ added successfully.");
       }
 
@@ -402,9 +485,7 @@ export default function SubjectQuestionBank() {
 
   const handleDelete = async (question) => {
     if (!canManageQuestionBank) {
-      notification.error(
-        "You do not have permission to manage MCQs."
-      );
+      notification.error("You do not have permission to manage MCQs.");
       return;
     }
 
@@ -418,6 +499,8 @@ export default function SubjectQuestionBank() {
     if (!confirmed) return;
 
     try {
+      setDeletingId(question._id);
+
       await deleteSubjectQuestion(subjectId, question._id);
 
       setQuestions((previous) =>
@@ -429,6 +512,8 @@ export default function SubjectQuestionBank() {
       notification.success("MCQ deleted successfully.");
     } catch (requestError) {
       notification.error(getApiErrorMessage(requestError));
+    } finally {
+      setDeletingId("");
     }
   };
 
@@ -447,6 +532,14 @@ export default function SubjectQuestionBank() {
           optionD: "Home Text Markup Language",
           correctAnswer: "A",
         },
+        {
+          questionText: "Which tag is used for the largest heading?",
+          optionA: "<h6>",
+          optionB: "<h1>",
+          optionC: "<head>",
+          optionD: "<heading>",
+          correctAnswer: "B",
+        },
       ];
 
       const workbook = XLSX.utils.book_new();
@@ -455,22 +548,22 @@ export default function SubjectQuestionBank() {
         header: REQUIRED_COLUMNS,
       });
 
-      XLSX.utils.book_append_sheet(
-        workbook,
-        worksheet,
-        "MCQs"
-      );
+      worksheet["!cols"] = [
+        { wch: 55 },
+        { wch: 28 },
+        { wch: 28 },
+        { wch: 28 },
+        { wch: 28 },
+        { wch: 16 },
+      ];
 
-      XLSX.writeFile(
-        workbook,
-        "subject-mcq-template.xlsx"
-      );
+      XLSX.utils.book_append_sheet(workbook, worksheet, "MCQs");
+
+      XLSX.writeFile(workbook, "subject-mcq-template.xlsx");
 
       notification.success("Excel template downloaded.");
     } catch (requestError) {
-      notification.error(
-        getApiErrorMessage(requestError)
-      );
+      notification.error(getApiErrorMessage(requestError));
     }
   };
 
@@ -478,12 +571,13 @@ export default function SubjectQuestionBank() {
   // READ AND VALIDATE EXCEL FILE
   // --------------------------------------------------
 
-  const handleExcelFile = async (event) => {
-    const file = event.target.files?.[0];
+  const clearExcel = () => {
+    setExcelRows([]);
+    setExcelFileName("");
+    setImportReport(null);
+  };
 
-    // Allow selecting the same file again.
-    event.target.value = "";
-
+  const processExcelFile = async (file) => {
     if (!file) return;
 
     setError("");
@@ -498,7 +592,7 @@ export default function SubjectQuestionBank() {
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > MAX_FILE_SIZE) {
       const message = "Excel file must be 5 MB or smaller.";
       setError(message);
       notification.warning(message);
@@ -511,9 +605,7 @@ export default function SubjectQuestionBank() {
       });
 
       if (!workbook.SheetNames?.length) {
-        throw new Error(
-          "The Excel file does not contain a worksheet."
-        );
+        throw new Error("The Excel file does not contain a worksheet.");
       }
 
       const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
@@ -530,9 +622,7 @@ export default function SubjectQuestionBank() {
       });
 
       if (!rows.length) {
-        throw new Error(
-          "The selected Excel sheet has no MCQ rows."
-        );
+        throw new Error("The selected Excel sheet has no MCQ rows.");
       }
 
       const actualColumns = Object.keys(rows[0]).map((key) =>
@@ -540,8 +630,7 @@ export default function SubjectQuestionBank() {
       );
 
       const missingColumns = REQUIRED_COLUMNS.filter(
-        (column) =>
-          !actualColumns.includes(column.toLowerCase())
+        (column) => !actualColumns.includes(column.toLowerCase())
       );
 
       if (missingColumns.length > 0) {
@@ -550,14 +639,58 @@ export default function SubjectQuestionBank() {
         );
       }
 
-      const normalizedRows = rows.map(normalizeExcelRow);
+      const seenInFile = new Set();
 
-      setExcelRows(normalizedRows);
+      const prepared = rows
+        .map((row, index) => {
+          const normalized = normalizeExcelRow(row);
+          const rowNumber = index + 2;
+
+          const isEmpty = Object.values(normalized).every(
+            (value) => !value
+          );
+
+          if (isEmpty) return null;
+
+          const errors = Object.values(validateQuestion(normalized));
+          const warnings = [];
+
+          const key = normalizeText(normalized.questionText);
+
+          if (key) {
+            if (existingQuestionSet.has(key)) {
+              warnings.push("Already exists in this subject");
+            } else if (seenInFile.has(key)) {
+              warnings.push("Duplicate inside this file");
+            }
+
+            seenInFile.add(key);
+          }
+
+          return { ...normalized, rowNumber, errors, warnings };
+        })
+        .filter(Boolean);
+
+      if (!prepared.length) {
+        throw new Error("The selected Excel sheet has no MCQ rows.");
+      }
+
+      setExcelRows(prepared);
       setExcelFileName(file.name);
 
-      notification.success(
-        `${normalizedRows.length} MCQ row(s) loaded from Excel.`
-      );
+      const validCount = prepared.filter(
+        (row) => row.errors.length === 0
+      ).length;
+
+      if (validCount === prepared.length) {
+        notification.success(
+          `${prepared.length} MCQ row(s) are ready to import.`
+        );
+      } else {
+        notification.warning(
+          `${validCount} valid and ${prepared.length - validCount} invalid row(s) found. Review the preview below.`
+        );
+      }
     } catch (requestError) {
       const message =
         requestError?.message ||
@@ -568,24 +701,45 @@ export default function SubjectQuestionBank() {
     }
   };
 
+  const handleExcelFile = async (event) => {
+    const file = event.target.files?.[0];
+
+    // Allow selecting the same file again.
+    event.target.value = "";
+
+    await processExcelFile(file);
+  };
+
+  const handleDrop = async (event) => {
+    event.preventDefault();
+    setDragActive(false);
+
+    if (!canManageQuestionBank || importing) return;
+
+    await processExcelFile(event.dataTransfer.files?.[0]);
+  };
+
   // --------------------------------------------------
   // IMPORT EXCEL MCQS
   // --------------------------------------------------
 
   const handleImport = async () => {
     if (!canManageQuestionBank) {
-      notification.error(
-        "You do not have permission to import MCQs."
-      );
+      notification.error("You do not have permission to import MCQs.");
       return;
     }
 
-    if (!excelRows.length) {
-      notification.warning(
-        "Please select a valid Excel file first."
-      );
+    if (!validExcelRows.length) {
+      notification.warning("There are no valid MCQ rows to import.");
       return;
     }
+
+    // Rows sent to the server (without UI-only fields).
+    const sentRows = validExcelRows;
+
+    const requestRows = sentRows.map(
+      ({ rowNumber, errors, warnings, ...rest }) => rest
+    );
 
     try {
       setImporting(true);
@@ -594,22 +748,37 @@ export default function SubjectQuestionBank() {
 
       const response = await importSubjectQuestions(
         subjectId,
-        excelRows
+        requestRows
       );
 
       const result = response?.data || {};
 
       const importedCount = Number(result.importedCount) || 0;
+
       const rejected = Array.isArray(result.rejected)
         ? result.rejected
         : [];
 
-      setImportReport(result);
+      // Server row numbers are (index + 2) of the rows we sent.
+      // Convert them back to the original Excel row numbers.
+      const rejectedMap = new Map();
+
+      rejected.forEach((item) => {
+        const sent = sentRows[Number(item.row) - 2];
+        const originalRow = sent ? sent.rowNumber : Number(item.row);
+
+        rejectedMap.set(originalRow, item.message);
+      });
+
+      setImportReport({
+        importedCount,
+        rejected: Array.from(rejectedMap.entries()).map(
+          ([row, message]) => ({ row, message })
+        ),
+      });
 
       if (importedCount > 0) {
-        const refreshed = await loadData({
-          showToast: false,
-        });
+        const refreshed = await loadData({ showToast: false });
 
         if (!refreshed) {
           notification.warning(
@@ -618,23 +787,23 @@ export default function SubjectQuestionBank() {
         }
       }
 
-      if (rejected.length > 0) {
-        const rejectedRows = new Set(
-          rejected.map((item) => Number(item.row))
+      const leftover = excelRows
+        .filter(
+          (row) =>
+            row.errors.length > 0 || rejectedMap.has(row.rowNumber)
+        )
+        .map((row) =>
+          rejectedMap.has(row.rowNumber)
+            ? { ...row, errors: [rejectedMap.get(row.rowNumber)] }
+            : row
         );
 
-        setExcelRows((previous) =>
-          previous.filter((_, index) =>
-            rejectedRows.has(index + 2)
-          )
-        );
-
-        setExcelFileName(
-          "Rejected rows — correct them and retry"
-        );
+      if (leftover.length > 0) {
+        setExcelRows(leftover);
+        setExcelFileName("Rows needing correction");
 
         notification.warning(
-          `Imported ${importedCount} MCQ(s). ${rejected.length} row(s) were rejected. Review the rejected rows below.`
+          `Imported ${importedCount} MCQ(s). ${leftover.length} row(s) need correction.`
         );
       } else {
         setExcelRows([]);
@@ -649,9 +818,7 @@ export default function SubjectQuestionBank() {
         }
       }
     } catch (requestError) {
-      notification.error(
-        getApiErrorMessage(requestError)
-      );
+      notification.error(getApiErrorMessage(requestError));
     } finally {
       setImporting(false);
     }
@@ -664,7 +831,8 @@ export default function SubjectQuestionBank() {
   if (authLoading) {
     return (
       <div className="sqb-page">
-        <div className="sqb-card">
+        <div className="sqb-card common-card sqb-state">
+          <div className="sqb-spinner" />
           Checking permissions...
         </div>
       </div>
@@ -674,12 +842,10 @@ export default function SubjectQuestionBank() {
   if (!canViewQuestionBank) {
     return (
       <div className="sqb-page">
-        <div className="sqb-card" role="alert">
+        <div className="sqb-card common-card sqb-state" role="alert">
           <h2>Access Denied</h2>
 
-          <p>
-            You do not have permission to view the Question Bank.
-          </p>
+          <p>You do not have permission to view the Question Bank.</p>
 
           <button
             type="button"
@@ -694,10 +860,11 @@ export default function SubjectQuestionBank() {
     );
   }
 
-  if (loading) {
+  if (loading && !subject) {
     return (
       <div className="sqb-page">
-        <div className="sqb-card">
+        <div className="sqb-card common-card sqb-state">
+          <div className="sqb-spinner" />
           Loading Question Bank...
         </div>
       </div>
@@ -708,336 +875,454 @@ export default function SubjectQuestionBank() {
   // PAGE UI
   // --------------------------------------------------
 
+  const answerCounts = OPTION_KEYS.reduce((accumulator, key) => {
+    accumulator[key] = questions.filter(
+      (item) => item.correctAnswer === key
+    ).length;
+
+    return accumulator;
+  }, {});
+
+  const hasFilters = Boolean(search.trim()) || answerFilter !== "ALL";
+
   return (
     <div className="sqb-page">
-      <div className="sqb-page-header">
-        <button
-          type="button"
-          className="sqb-secondary"
-          onClick={() => navigate(`${basePath}/subjects`)}
-        >
-          <FiArrowLeft />
-          Back to Subjects
-        </button>
+      {/* HEADER */}
 
-        <div>
-          <h1>Subject MCQ Question Bank</h1>
 
-          <p>
-            Subject:{" "}
-            <strong>
-              {subject?.subjectName || "Subject"}
-            </strong>
-          </p>
-        </div>
+      <div class="page-header"><div>
+        <h1>Question Bank</h1>
+        <p>
+          Subject:{" "}
+          <strong>{subject?.subjectName || "Subject"}</strong>
+          {subject?.subjectCode ? ` (${subject.subjectCode})` : ""}
+        </p>
 
-        {canManageQuestionBank && (
+      </div>
+
+        <div className="student-report-actions">
           <button
             type="button"
-            className="sqb-primary"
-            onClick={startNewQuestion}
+            className="themebtn themebtnline"
+            onClick={() => navigate(`${basePath}/subjects`)}
           >
-            <FiPlus />
-            Add MCQ
+            <FiArrowLeft />
+            Back to Subjects
           </button>
-        )}
+
+          {canManageQuestionBank && (
+            <button
+              type="button"
+              className="themebtn"
+              onClick={startNewQuestion}
+            >
+              <FiPlus />
+              Add MCQ
+            </button>
+          )}
+        </div>
+
+      </div>
+
+
+      {/* STATS */}
+
+      <div className="sqb-stats">
+       
+
+        <article class="dashboard-stat-card card-purple">
+          <div class="stat-card-top">
+            <div class="stat-icon stat-icon-purple">
+               <FiList />
+            </div>
+            </div>
+            <div class="stat-card-body">
+              <span class="stat-card-title">Total MCQs</span>
+              <strong class="stat-card-value">{questions.length}</strong>
+              {/* <small class="db-kpi-note">Enrolled in institute</small> */}
+              </div>
+              </article>
+
+
+        {OPTION_KEYS.map((key) => (
+          // <div className="sqb-stat" key={key}>
+          //   <span className="sqb-stat-icon sqb-green">{key}</span>
+          //   <div>
+          //     <strong>{answerCounts[key]}</strong>
+          //     <span>Correct = {key}</span>
+          //   </div>
+          // </div>
+           <article class="dashboard-stat-card card-success" key={key}>
+          <div class="stat-card-top">
+            <div class="stat-icon stat-icon-success">
+              <GoChecklist />
+
+
+            </div>
+            </div>
+            <div class="stat-card-body">
+              <span class="stat-card-title">Correct = {key}</span>
+              <strong class="stat-card-value">{answerCounts[key]}</strong>
+              {/* <small class="db-kpi-note">Enrolled in institute</small> */}
+              </div>
+              </article>
+
+        ))}
       </div>
 
       {error && (
         <div className="sqb-alert sqb-alert-error" role="alert">
-          {error}
+          <FiAlertCircle />
+          <span>{error}</span>
         </div>
       )}
 
       {/* EXCEL IMPORT */}
 
       {canManageQuestionBank && (
-        <section className="sqb-card">
-          <div className="sqb-section-heading">
+        <section className="sqb-card common-card">
+          <div className="panel-header">
             <div>
-              <h2>Excel MCQ Import</h2>
-
-              <p>
-                Use the six required columns. No marks column is needed.
-              </p>
+              <h3>Bulk Import from Excel</h3>
+              <p>Add many MCQs at once in three simple steps.</p>
             </div>
-
-            <button
-              type="button"
-              className="sqb-secondary"
-              onClick={downloadTemplate}
-            >
-              <FiDownload />
-              Download Excel Template
-            </button>
           </div>
 
-          <div className="sqb-import-controls">
-            <label className="sqb-secondary">
-              <FiUpload />
-              Select Excel File
+          <div className="cardbody">
+            <div className="sqb-steps">
+              <div className="sqb-step">
+                <span className="sqb-step-number">1</span>
+                <div>
+                  <strong>Download template</strong>
+                  <p>Use the exact column names.</p>
+                  <button
+                    type="button"
+                    className="sqb-secondary sqb-small"
+                    onClick={downloadTemplate}
+                  >
+                    <FiDownload />
+                    Template
+                  </button>
+                </div>
+              </div>
+
+              <div className="sqb-step">
+                <span className="sqb-step-number">2</span>
+                <div>
+                  <strong>Fill your questions</strong>
+                  <p>
+                    correctAnswer must be A, B, C or D. No marks column needed.
+                  </p>
+                </div>
+              </div>
+
+              <div className="sqb-step">
+                <span className="sqb-step-number">3</span>
+                <div>
+                  <strong>Upload and import</strong>
+                  <p>Review the preview, then click Import.</p>
+                </div>
+              </div>
+            </div>
+
+            <div
+              className={`sqb-dropzone ${dragActive ? "is-active" : ""}`}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+            >
+              <FiUploadCloud />
+
+              <strong>
+                {excelFileName
+                  ? excelFileName
+                  : "Drag & drop your Excel file here, or click to browse"}
+              </strong>
+
+              <span>.xlsx or .xls, maximum 5 MB</span>
 
               <input
+                ref={fileInputRef}
                 type="file"
                 accept=".xlsx,.xls"
                 onChange={handleExcelFile}
                 hidden
               />
-            </label>
+            </div>
 
-            {excelFileName && (
-              <span>{excelFileName}</span>
+            {importReport && (
+              <div
+                className={`sqb-alert ${importReport.rejected.length > 0
+                    ? "sqb-alert-warning"
+                    : "sqb-alert-success"
+                  }`}
+                role="status"
+              >
+                {importReport.rejected.length > 0 ? (
+                  <FiAlertCircle />
+                ) : (
+                  <FiCheckCircle />
+                )}
+
+                <div>
+                  <strong>
+                    {importReport.importedCount} MCQ(s) imported.
+                  </strong>
+
+                  {importReport.rejected.length > 0 && (
+                    <ul className="sqb-rejected-list">
+                      {importReport.rejected.map((item) => (
+                        <li key={`${item.row}-${item.message}`}>
+                          Excel row {item.row}: {item.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
             )}
 
-            <button
-              type="button"
-              className="sqb-primary"
-              disabled={!excelRows.length || importing}
-              onClick={handleImport}
-            >
-              {importing
-                ? "Importing..."
-                : `Import ${excelRows.length} MCQ(s)`}
-            </button>
-          </div>
-
-          {excelRows.length > 0 && (
-            <div className="sqb-table-wrap">
-              <table className="sqb-table">
-                <thead>
-                  <tr>
-                    <th>Question</th>
-                    <th>Option A</th>
-                    <th>Option B</th>
-                    <th>Option C</th>
-                    <th>Option D</th>
-                    <th>Correct Answer</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {excelRows.map((row, index) => (
-                    <tr key={`${index}-${row.questionText}`}>
-                      <td>{row.questionText}</td>
-                      <td>{row.optionA}</td>
-                      <td>{row.optionB}</td>
-                      <td>{row.optionC}</td>
-                      <td>{row.optionD}</td>
-                      <td>{row.correctAnswer}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {importReport?.rejected?.length > 0 && (
-            <div className="sqb-rejected">
-              <strong>Rows needing correction</strong>
-
-              <ul>
-                {importReport.rejected.map((item) => (
-                  <li key={`${item.row}-${item.message}`}>
-                    Excel row {item.row}: {item.message}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* ADD / EDIT FORM */}
-
-      {canManageQuestionBank && showForm && (
-        <section
-          ref={formSectionRef}
-          className="sqb-card"
-        >
-          <div className="sqb-section-heading">
-            <h2>
-              {editingId ? "Edit MCQ" : "Add MCQ Manually"}
-            </h2>
-
-            <button
-              type="button"
-              className="sqb-icon-button"
-              onClick={resetForm}
-              aria-label="Close form"
-              disabled={saving}
-            >
-              <FiX />
-            </button>
-          </div>
-
-          <form onSubmit={handleSave} noValidate>
-            <div className="sqb-form-grid">
-              <label className="sqb-field sqb-full">
-                Question *
-
-                <textarea
-                  ref={questionInputRef}
-                  name="questionText"
-                  value={form.questionText}
-                  onChange={changeField}
-                  rows={3}
-                  maxLength={5000}
-                  required
-                  aria-invalid={Boolean(fieldErrors.questionText)}
-                />
-
-                {fieldErrors.questionText && (
-                  <span className="sqb-field-error">
-                    {fieldErrors.questionText}
-                  </span>
-                )}
-              </label>
-
-              {["A", "B", "C", "D"].map((key) => (
-                <label className="sqb-field" key={key}>
-                  Option {key} *
-
-                  <input
-                    name={`option${key}`}
-                    value={form[`option${key}`]}
-                    onChange={changeField}
-                    maxLength={1000}
-                    required
-                    aria-invalid={Boolean(fieldErrors[`option${key}`])}
-                  />
-
-                  {fieldErrors[`option${key}`] && (
-                    <span className="sqb-field-error">
-                      {fieldErrors[`option${key}`]}
+            {excelRows.length > 0 && (
+              <>
+                <div className="sqb-import-summary">
+                  <div className="sqb-badges">
+                    <span className="sqb-badge sqb-badge-ok">
+                      <FiCheck /> {validExcelRows.length} valid
                     </span>
-                  )}
-                </label>
-              ))}
 
-              <fieldset className="sqb-field sqb-full">
-                <legend>Correct Answer *</legend>
+                    {invalidExcelCount > 0 && (
+                      <span className="sqb-badge sqb-badge-error">
+                        <FiAlertCircle /> {invalidExcelCount} need correction
+                      </span>
+                    )}
+                  </div>
 
-                <div className="sqb-options">
-                  {["A", "B", "C", "D"].map((key) => (
-                    <label
-                      className="sqb-correct-choice"
-                      key={key}
+                  <div className="sqb-import-actions">
+                    <button
+                      type="button"
+                      className="sqb-secondary"
+                      onClick={clearExcel}
+                      disabled={importing}
                     >
-                      <input
-                        type="radio"
-                        name="correctAnswer"
-                        value={key}
-                        checked={form.correctAnswer === key}
-                        onChange={changeField}
-                      />
+                      <FiX />
+                      Clear
+                    </button>
 
-                      Option {key}
-                    </label>
-                  ))}
+                    <button
+                      type="button"
+                      className="sqb-primary"
+                      disabled={!validExcelRows.length || importing}
+                      onClick={handleImport}
+                    >
+                      <FiUploadCloud />
+                      {importing
+                        ? "Importing..."
+                        : `Import ${validExcelRows.length} MCQ(s)`}
+                    </button>
+                  </div>
                 </div>
 
-                {fieldErrors.correctAnswer && (
-                  <span className="sqb-field-error">
-                    {fieldErrors.correctAnswer}
-                  </span>
+                {invalidExcelCount > 0 && (
+                  <p className="sqb-hint">
+                    Invalid rows will be skipped. Fix them in Excel and upload
+                    again to add them.
+                  </p>
                 )}
-              </fieldset>
-            </div>
 
-            <div className="sqb-form-actions">
-              <button
-                type="button"
-                className="sqb-secondary"
-                onClick={resetForm}
-                disabled={saving}
-              >
-                Cancel
-              </button>
+                <div className="sqb-table-wrap">
+                  <table className="sqb-table">
+                    <thead>
+                      <tr>
+                        <th>Row</th>
+                        <th>Status</th>
+                        <th>Question</th>
+                        <th>A</th>
+                        <th>B</th>
+                        <th>C</th>
+                        <th>D</th>
+                        <th>Answer</th>
+                      </tr>
+                    </thead>
 
-              <button
-                type="submit"
-                className="sqb-primary"
-                disabled={saving}
-              >
-                <FiSave />
+                    <tbody>
+                      {excelRows.map((row) => (
+                        <tr
+                          key={row.rowNumber}
+                          className={
+                            row.errors.length ? "sqb-row-error" : ""
+                          }
+                        >
+                          <td>{row.rowNumber}</td>
 
-                {saving
-                  ? "Saving..."
-                  : editingId
-                    ? "Update MCQ"
-                    : "Save MCQ"}
-              </button>
-            </div>
-          </form>
+                          <td>
+                            {row.errors.length > 0 ? (
+                              <div className="sqb-row-messages">
+                                {row.errors.map((message) => (
+                                  <span
+                                    key={message}
+                                    className="sqb-badge sqb-badge-error"
+                                  >
+                                    {message}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="sqb-row-messages">
+                                <span className="sqb-badge sqb-badge-ok">
+                                  Ready
+                                </span>
+
+                                {row.warnings.map((message) => (
+                                  <span
+                                    key={message}
+                                    className="sqb-badge sqb-badge-warn"
+                                  >
+                                    {message}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+
+                          <td className="sqb-cell-question">
+                            {row.questionText}
+                          </td>
+                          <td>{row.optionA}</td>
+                          <td>{row.optionB}</td>
+                          <td>{row.optionC}</td>
+                          <td>{row.optionD}</td>
+                          <td>
+                            <span className="sqb-answer-pill">
+                              {row.correctAnswer || "-"}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
         </section>
       )}
 
       {/* QUESTION LIST */}
 
-      <section className="sqb-card">
-        <div className="sqb-section-heading">
+      <section className="sqb-card common-card">
+        <div className="panel-header">
           <div>
-            <h2>MCQs in this Subject</h2>
-
+            <h3>MCQs in this Subject</h3>
             <p>
-              {questions.length} question(s)
+              Showing {visibleQuestions.length} of {questions.length}{" "}
+              question(s)
             </p>
           </div>
-        </div>
 
-        <div className="sqb-filters">
-          <input
-            aria-label="Search MCQs"
-            placeholder="Search question or option..."
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </div>
+          <div className="sqb-filters">
+            <div className="input-search">
+              <FiSearch />
+              <input
+                aria-label="Search MCQs"
+                placeholder="Search question or option..."
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
+              />
 
-        {visibleQuestions.length === 0 ? (
-          <div className="sqb-empty">
-            <h3>No MCQs found</h3>
+            </div>
 
-            <p>
-              Add an MCQ manually or import one from Excel.
-            </p>
+            {/* <div className="sqb-chip-group" role="group" aria-label="Filter by correct answer">
+            {["ALL", ...OPTION_KEYS].map((key) => (
+              <button
+                key={key}
+                type="button"
+                className={`sqb-chip ${
+                  answerFilter === key ? "is-active" : ""
+                }`}
+                onClick={() => {
+                  setAnswerFilter(key);
+                  setPage(1);
+                }}
+              >
+                {key === "ALL" ? "All answers" : `Answer ${key}`}
+              </button>
+            ))}
+          </div> */}
           </div>
-        ) : (
-          <div className="sqb-table-wrap">
-            <table className="sqb-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Question</th>
-                  <th>Option A</th>
-                  <th>Option B</th>
-                  <th>Option C</th>
-                  <th>Option D</th>
-                  <th>Correct Answer</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
 
-              <tbody>
-                {visibleQuestions.map((question, index) => (
-                  <tr key={question._id}>
-                    <td>{index + 1}</td>
+        </div>
 
-                    <td>{question.questionText}</td>
 
-                    <td>{question.optionA}</td>
+        <div className="cardbody">
+          {visibleQuestions.length === 0 ? (
+            <div className="sqb-empty">
+              <FiFileText />
 
-                    <td>{question.optionB}</td>
+              <h3>{hasFilters ? "No matching MCQs" : "No MCQs yet"}</h3>
 
-                    <td>{question.optionC}</td>
+              <p>
+                {hasFilters
+                  ? "Try a different search or filter."
+                  : "Add an MCQ manually or import many from Excel."}
+              </p>
 
-                    <td>{question.optionD}</td>
+              {hasFilters ? (
+                <button
+                  type="button"
+                  className="sqb-secondary"
+                  onClick={() => {
+                    setSearch("");
+                    setAnswerFilter("ALL");
+                    setPage(1);
+                  }}
+                >
+                  Clear filters
+                </button>
+              ) : (
+                canManageQuestionBank && (
+                  <button
+                    type="button"
+                    className="sqb-primary"
+                    onClick={startNewQuestion}
+                  >
+                    <FiPlus />
+                    Add first MCQ
+                  </button>
+                )
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="sqb-question-list">
+                {pagedQuestions.map((question, index) => (
+                  <article
+                    className="sqb-question"
+                    key={question._id}
+                  >
+                    <div className="sqb-question-head">
+                      <span className="sqb-question-number">
+                        Q{(currentPage - 1) * pageSize + index + 1}
+                      </span>
 
-                    <td>{question.correctAnswer}</td>
+                      <p>{question.questionText}</p>
 
-                    <td>
                       <div className="sqb-inline-actions">
-                        {canManageQuestionBank && (
+                        {canManageQuestionBank ? (
                           <>
                             <button
                               type="button"
@@ -1054,25 +1339,269 @@ export default function SubjectQuestionBank() {
                               className="sqb-icon-button sqb-delete"
                               title="Delete MCQ"
                               aria-label="Delete MCQ"
+                              disabled={deletingId === question._id}
                               onClick={() => handleDelete(question)}
                             >
                               <FiTrash2 />
                             </button>
                           </>
-                        )}
-
-                        {!canManageQuestionBank && (
-                          <span>Read only</span>
+                        ) : (
+                          <span className="sqb-readonly">Read only</span>
                         )}
                       </div>
-                    </td>
-                  </tr>
+                    </div>
+
+                    <div className="sqb-option-grid">
+                      {OPTION_KEYS.map((key) => {
+                        const isCorrect = question.correctAnswer === key;
+
+                        return (
+                          <div
+                            key={key}
+                            className={`sqb-option ${isCorrect ? "is-correct" : ""
+                              }`}
+                          >
+                            <span className="sqb-option-key">{key}</span>
+                            <span className="sqb-option-text">
+                              {question[`option${key}`]}
+                            </span>
+                            {isCorrect && (
+                              <FiCheckCircle
+                                className="sqb-option-check"
+                                aria-label="Correct answer"
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </article>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+              </div>
+
+              
+            </>
+          )}
+        </div>
+        <div className="ems-pagination-footer">
+                <div className="ems-pagination-count">
+                  Showing <strong className="heiglight-cout">{pagedQuestions.length}</strong> Of{" "}
+                  <strong className="heiglight-cout" >{visibleQuestions.length}</strong> MCQs
+                </div>
+
+                <nav
+                  className="ems-pagination-buttons"
+                  aria-label="Pagination"
+                >
+                  <button
+                    type="button"
+                    className="sqb-page-nav"
+                    disabled={currentPage === 1}
+                    onClick={() => setPage(currentPage - 1)}
+                  >
+                    <FiChevronLeft />
+                    Prev
+                  </button>
+
+                  {getPageNumbers(currentPage, totalPages).map((item) =>
+                    typeof item === "string" ? (
+                      <span key={item} className="sqb-page-gap">
+                        …
+                      </span>
+                    ) : (
+                      <button
+                        key={item}
+                        type="button"
+                        className={`sqb-page-number ${item === currentPage ? "ems-pagination-active" : ""
+                          }`}
+                        aria-current={
+                          item === currentPage ? "page" : undefined
+                        }
+                        onClick={() => setPage(item)}
+                      >
+                        {item}
+                      </button>
+                    )
+                  )}
+
+                  <button
+                    type="button"
+                    className="sqb-page-nav"
+                    disabled={currentPage === totalPages}
+                    onClick={() => setPage(currentPage + 1)}
+                  >
+                    Next
+                    <FiChevronRight />
+                  </button>
+                </nav>
+
+                <select
+                  className="sqb-page-size"
+                  aria-label="Rows per page"
+                  value={pageSize}
+                  onChange={(event) => {
+                    setPageSize(Number(event.target.value));
+                    setPage(1);
+                  }}
+                >
+                  {PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size} / Page
+                    </option>
+                  ))}
+                </select>
+              </div>
+
       </section>
+
+      {/* ADD / EDIT MODAL */}
+
+      {canManageQuestionBank && showForm && (
+        <div
+          className="sqb-modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !saving) {
+              resetForm();
+            }
+          }}
+        >
+          <section
+            className="sqb-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sqb-modal-title"
+          >
+            <div className="sqb-modal-header">
+              <h2 id="sqb-modal-title">
+                {editingId ? "Edit MCQ" : "Add MCQ"}
+              </h2>
+
+              <button
+                type="button"
+                className="sqb-icon-button"
+                onClick={resetForm}
+                aria-label="Close form"
+                disabled={saving}
+              >
+                <FiX />
+              </button>
+            </div>
+
+            <form onSubmit={handleSave} noValidate>
+              <div className="sqb-modal-body">
+                <div className="input-felid">
+                  <label>Question <span className="required">*</span> </label>
+
+                  <textarea
+                    id="sqb-question"
+                    ref={questionInputRef}
+                    name="questionText"
+                    value={form.questionText}
+                    onChange={changeField}
+                    rows={3}
+                    maxLength={5000}
+                    placeholder="Type the question here"
+                    aria-invalid={Boolean(fieldErrors.questionText)}
+                  />
+
+                  <div className="sqb-field-meta">
+                    {fieldErrors.questionText ? (
+                      <span className="sqb-field-error">
+                        {fieldErrors.questionText}
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+
+                    <small>{form.questionText.length}/5000</small>
+                  </div>
+                </div>
+
+                <div className="sqb-form-grid">
+                  {OPTION_KEYS.map((key) => (
+                    <div className="input-felid" key={key}>
+                      <label htmlFor={`sqb-option-${key}`}>
+                        Option {key} <span className="required">*</span>
+                      </label>
+
+                      <input
+                        id={`sqb-option-${key}`}
+                        name={`option${key}`}
+                        value={form[`option${key}`]}
+                        onChange={changeField}
+                        maxLength={1000}
+                        placeholder={`Answer option ${key}`}
+                        aria-invalid={Boolean(
+                          fieldErrors[`option${key}`]
+                        )}
+                      />
+
+                      {fieldErrors[`option${key}`] && (
+                        <span className="sqb-field-error">
+                          {fieldErrors[`option${key}`]}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <fieldset className="sqb-field">
+                  <legend>Correct Answer <span className="required">*</span> </legend>
+                  <div className="gap-blank-5"></div>
+                  <div className="sqb-correct-grid">
+                    {OPTION_KEYS.map((key) => (
+                      <label
+                        key={key}
+                        className={`sqb-correct-choice ${form.correctAnswer === key ? "is-selected" : ""
+                          }`}
+                      >
+                        <input
+                          type="radio"
+                          name="correctAnswer"
+                          value={key}
+                          checked={form.correctAnswer === key}
+                          onChange={changeField}
+                        />
+                        Option {key}
+                      </label>
+                    ))}
+                  </div>
+
+                  {fieldErrors.correctAnswer && (
+                    <span className="sqb-field-error">
+                      {fieldErrors.correctAnswer}
+                    </span>
+                  )}
+                </fieldset>
+              </div>
+
+              <div className="sqb-modal-footer">
+                <button
+                  type="button"
+                  className="themebtn themebtnline"
+                  onClick={resetForm}
+                  disabled={saving}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  className="themebtn"
+                  disabled={saving}
+                >
+                  <FiSave />
+                  {saving
+                    ? "Saving..."
+                    : editingId
+                      ? "Update MCQ"
+                      : "Save MCQ"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

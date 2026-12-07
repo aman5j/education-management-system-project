@@ -1014,7 +1014,7 @@ export default function AssignmentManagement() {
           <button
             key="publish"
             type="button"
-            className="am-btn am-primary"
+            className="tablebtn accept"
             onClick={() => handlePublish(item)}
             disabled={busy}
           >
@@ -1028,7 +1028,7 @@ export default function AssignmentManagement() {
           <button
             key="edit"
             type="button"
-            className="am-btn"
+            className="tablebtn pending"
             onClick={() => openEdit(item)}
             disabled={busy}
           >
@@ -1042,7 +1042,7 @@ export default function AssignmentManagement() {
           <button
             key="delete"
             type="button"
-            className="am-btn am-danger"
+            className="tablebtn cancle"
             onClick={() => handleDelete(item)}
             disabled={busy}
           >
@@ -1058,7 +1058,7 @@ export default function AssignmentManagement() {
           <button
             key="submissions"
             type="button"
-            className="am-btn am-primary"
+            className="tablebtn accept"
             onClick={() =>
               navigate(`/admin/assignments/${item.id}/submissions`)
             }
@@ -1074,7 +1074,7 @@ export default function AssignmentManagement() {
           <button
             key="archive"
             type="button"
-            className="am-btn"
+            className="tablebtn pending"
             onClick={() => handleArchive(item)}
             disabled={busy}
           >
@@ -1166,8 +1166,8 @@ export default function AssignmentManagement() {
 
       {/* SEARCH AND COURSE FILTER */}
 
-      <div className="am-filters">
-        <div className="am-search">
+      <div className="common-card-filters">
+        <div className="input-search">
           <FiSearch />
           <input
             type="search"
@@ -1178,7 +1178,8 @@ export default function AssignmentManagement() {
           />
         </div>
 
-        <select
+       <div className="input-search">
+         <select
           value={courseFilter}
           onChange={(event) => setCourseFilter(event.target.value)}
           aria-label="Filter by course"
@@ -1190,12 +1191,9 @@ export default function AssignmentManagement() {
             </option>
           ))}
         </select>
+       </div>
 
-        {isFiltered && (
-          <button type="button" className="am-btn" onClick={clearFilters}>
-            <FiX /> Clear
-          </button>
-        )}
+       
       </div>
 
       {/* ASSIGNMENT LIST */}
@@ -1735,7 +1733,7 @@ export default function AssignmentManagement() {
               <div className="aw-footer">
                 <button
                   type="button"
-                  className="am-btn"
+                  className="themebtn themebtnline"
                   onClick={requestClose}
                   disabled={saving}
                 >
@@ -1746,7 +1744,7 @@ export default function AssignmentManagement() {
                   {step > 0 && (
                     <button
                       type="button"
-                      className="am-btn"
+                      className="themebtn themebtnline"
                       onClick={() => setStep(step - 1)}
                       disabled={saving}
                     >
@@ -1758,7 +1756,7 @@ export default function AssignmentManagement() {
                     <button
                       key="next"
                       type="button"
-                      className="am-btn am-primary"
+                      className="themebtn"
                       onClick={() => goToStep(step + 1)}
                       disabled={loadingRelations}
                     >
@@ -1768,7 +1766,7 @@ export default function AssignmentManagement() {
                     <button
                       key="save"
                       type="submit"
-                      className="am-btn am-primary"
+                      className="themebtn"
                       disabled={saving || loadingRelations}
                     >
                       <FiCheck />

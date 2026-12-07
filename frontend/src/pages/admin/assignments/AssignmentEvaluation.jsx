@@ -517,11 +517,14 @@ export default function AssignmentEvaluation() {
     <div className="ae-page">
      
         <div class="page-header"><div>
-          <h1>Review &amp; grade</h1>
+          <h1>Review &amp; Grade</h1>
           <p>Read the student's work, enter marks, then publish the result.</p>
         </div>
 
      <div>
+        <span className={`ae-status ae-status-${statusTone}`}>
+          {statusLabel}
+        </span>
          <button
             type="button"
             className="themebtn"
@@ -530,11 +533,10 @@ export default function AssignmentEvaluation() {
             <FiArrowLeft />
             Back to submissions
           </button>
+         
 
         </div>
-         <span className={`ae-status ae-status-${statusTone}`}>
-          {statusLabel}
-        </span>
+        
      </div>
 
 
@@ -570,19 +572,17 @@ export default function AssignmentEvaluation() {
           {/* SUBMITTED WORK */}
 
           <section className="ae-card common-card">
-            <div className="ae-card-head">
-              <div className="ae-card-icon">
-                <FiFileText />
-              </div>
-
+            <div className="panel-header">
               <div>
-                <h2>Student's work</h2>
+                <h3>Student's work</h3>
                 <p>
                   Version {version?.versionNumber || 1} · Submitted{" "}
                   {formatDate(version?.submittedAt)}
                 </p>
               </div>
             </div>
+
+            <div className="cardbody">
 
             {Number(submission.submissionCount) > 1 && (
               <div className="ae-note ae-note-info">
@@ -643,12 +643,14 @@ export default function AssignmentEvaluation() {
                 ))
               )}
             </div>
+            </div>
           </section>
 
           {/* STUDENT */}
 
           <section className="ae-card common-card">
-            <div className="ae-student">
+           <div className="panel-header">
+             <div className="ae-student">
               <div className="ae-avatar" aria-hidden="true">
                 {getInitials(student)}
               </div>
@@ -658,8 +660,10 @@ export default function AssignmentEvaluation() {
                 <p>Roll no. {student?.rollNo || "—"}</p>
               </div>
             </div>
+           </div>
 
-            <dl className="ae-details">
+           <div className="cardbody">
+             <dl className="ae-details">
               <div>
                 <dt>Email</dt>
                 <dd>{student?.email || "—"}</dd>
@@ -670,18 +674,16 @@ export default function AssignmentEvaluation() {
                 <dd>{student?.mobile || "—"}</dd>
               </div>
             </dl>
+           </div>
           </section>
 
           {/* ASSIGNMENT */}
 
           <section className="ae-card common-card">
-            <div className="ae-card-head">
-              <div className="ae-card-icon">
-                <FiBookOpen />
-              </div>
-
+            <div className="panel-header">
+             
               <div>
-                <h2>{assignment.title || "Assignment"}</h2>
+                <h3>{assignment.title || "Assignment"}</h3>
                 <p>
                   {assignment.course || "Course"} ·{" "}
                   {assignment.subject || "General assignment"}
@@ -689,7 +691,8 @@ export default function AssignmentEvaluation() {
               </div>
             </div>
 
-            <dl className="ae-details">
+            <div className="cardbody">
+              <dl className="ae-details">
               <div>
                 <dt>Total marks</dt>
                 <dd>{totalMarks}</dd>
@@ -709,6 +712,7 @@ export default function AssignmentEvaluation() {
                 </dd>
               </div>
             </dl>
+            </div>
           </section>
         </div>
 
@@ -716,13 +720,11 @@ export default function AssignmentEvaluation() {
 
         <aside className="ae-column">
           <section className="ae-card common-card  ae-grading">
-            <div className="ae-card-head">
-              <div className="ae-card-icon">
-                <FiCheckCircle />
-              </div>
+            <div className="panel-header">
+            
 
               <div>
-                <h2>Marks &amp; feedback</h2>
+                <h3>Marks &amp; feedback</h3>
                 <p>
                   Save a draft to keep it private, or publish it for the
                   student.
@@ -732,7 +734,8 @@ export default function AssignmentEvaluation() {
 
             {/* NOTICES */}
 
-            {isPublished && !isStaleEvaluation && !isDirty && (
+           <div className="cardbody">
+             {isPublished && !isStaleEvaluation && !isDirty && (
               <div className="ae-note ae-note-success">
                 <FiCheckCircle />
                 <span>
@@ -837,8 +840,14 @@ export default function AssignmentEvaluation() {
             <div className="ae-field">
               <label htmlFor="ae-feedback">
                 Feedback for the student{" "}
-                <em className="ae-optional">(optional)</em>
+                
+
+                <small className="ae-counter">
+                {feedback.length.toLocaleString("en-IN")} /{" "}
+                {FEEDBACK_MAX.toLocaleString("en-IN")} characters
+              </small>
               </label>
+               
 
               <textarea
                 id="ae-feedback"
@@ -865,18 +874,30 @@ export default function AssignmentEvaluation() {
                 ))}
               </div>
 
-              <small className="ae-counter">
-                {feedback.length.toLocaleString("en-IN")} /{" "}
-                {FEEDBACK_MAX.toLocaleString("en-IN")} characters
-              </small>
+             
             </div>
 
             {/* ACTIONS */}
 
+  {/* <p className="ae-action-help">
+              <strong>Save as draft</strong> keeps it private.{" "}
+              <strong>
+                {needsSaveBeforePublish ? "Save & publish" : "Publish"}
+              </strong>{" "}
+              shows it to the student right away.
+            </p> */}
+
+            {evaluation?.publishedAt && isPublished && (
+              <div className="ae-published-date">
+                <FiCalendar />
+                Published on {formatDate(evaluation.publishedAt)}
+              </div>
+            )}
+
             <div className="ae-actions">
               <button
                 type="button"
-                className="ae-secondary-button"
+                className="themebtn themebtnline"
                 onClick={handleSaveDraft}
                 disabled={isBusy || (!isDirty && hasEvaluation)}
                 title="Keep the marks private. The student can't see them yet."
@@ -887,7 +908,7 @@ export default function AssignmentEvaluation() {
 
               <button
                 type="button"
-                className="ae-primary-button"
+                className="themebtn"
                 onClick={handlePublish}
                 disabled={
                   isBusy || (isPublished && !needsSaveBeforePublish)
@@ -899,20 +920,8 @@ export default function AssignmentEvaluation() {
               </button>
             </div>
 
-            <p className="ae-action-help">
-              <strong>Save as draft</strong> keeps it private.{" "}
-              <strong>
-                {needsSaveBeforePublish ? "Save & publish" : "Publish"}
-              </strong>{" "}
-              shows it to the student right away.
-            </p>
-
-            {evaluation?.publishedAt && isPublished && (
-              <div className="ae-published-date">
-                <FiCalendar />
-                Published on {formatDate(evaluation.publishedAt)}
-              </div>
-            )}
+          
+           </div>
           </section>
         </aside>
       </div>

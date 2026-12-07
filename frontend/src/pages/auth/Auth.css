@@ -404,14 +404,14 @@ input:-webkit-autofill:active {
 }
 
 .themebtn{
-    height: 40px;
-    padding: 0 15px;
+    height: 38px;
+    padding: 15px 15px;
     color: #fff;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    border-radius: 5px;
+    border-radius: 8px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;

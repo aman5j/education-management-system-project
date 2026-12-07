@@ -85,25 +85,26 @@ export default function SubjectTable({
                   </span>
                 </td>
                 <td>
-                  <div className="admission-actions">
+                  <div className="tableactionright">
 
                     {canViewQuestionBank && (
                     <button
                       type="button"
-                      className="tooltip" data-tooltip="Manage Question Bank"
+                      className="tablebtn accept" data-tooltip="Manage Question Bank"
                       onClick={() => onQuestionBank?.(id)}
                       disabled={!id}
                      
                       aria-label={`Manage Question Bank for ${subject.subjectName}`}
                     >
                       <FiList />
+                      Question Bank
                     </button>
                     )}
 
-                    {canView && (
+                    {/* {canView && (
                     <button
                       type="button"
-                     className="tooltip" data-tooltip="View subject"
+                     className="tablebtn pending" data-tooltip="View subject"
                       onClick={() => onView?.(id)}
                       disabled={!id}
                    
@@ -111,31 +112,34 @@ export default function SubjectTable({
                     >
                       <FiEye />
                     </button>
-                    )}
+                    )} */}
 
                     {canUpdate && (
                     <button
                       type="button"
-                     className="tooltip" data-tooltip="Edit subject"
+                     className="tablebtn pending" data-tooltip="Edit subject"
                       onClick={() => onEdit?.(id)}
                       disabled={!id}
                      
                       aria-label="Edit subject"
                     >
                       <FiEdit2 />
+                       Edit
+
                     </button>
                     )}
 
                     {canDelete && (
                     <button
                       type="button"
-                     className="tooltip" data-tooltip="Delete subject"
+                     className="tablebtn cancle" data-tooltip="Delete subject"
                       onClick={() => onDelete?.(subject)}
                       disabled={!id}
                      
                       aria-label="Delete subject"
                     >
                       <FiTrash2 />
+                      Delete
                     </button>
                     )}
 
