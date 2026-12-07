@@ -622,11 +622,15 @@ export default function CertificateDesignEditor() {
     saveSnapshot();
   };
 
+
   // Save design
   const save = async () => {
     const c = canvasRef.current;
 
-    if (!c) return;
+    if (!c) {
+      notification.warning("Certificate canvas is not ready.");
+      return;
+    }
 
     setBusy(true);
 
@@ -645,11 +649,10 @@ export default function CertificateDesignEditor() {
         notification.warning(
           "Design exceeds 8 MB. Reduce image sizes before saving."
         );
-
         return;
       }
 
-      await service.update(id, {
+      const response = await service.update(id, {
         canvas: size,
         orientation:
           size.width > size.height
@@ -658,15 +661,41 @@ export default function CertificateDesignEditor() {
         designConfiguration: config,
       });
 
+      // IMPORTANT:
+      // Update local React state with the saved backend design.
+      // The preview component receives this updated design.
+      const updatedDesign = unwrap(response);
+
+      if (
+        updatedDesign?.designConfiguration?.fabric
+      ) {
+        setDesign(updatedDesign);
+      } else {
+        // Fallback: fetch the saved design again.
+        const refreshed = await service.getById(id);
+        const refreshedDesign = unwrap(refreshed);
+
+        if (
+          !refreshedDesign?.designConfiguration?.fabric
+        ) {
+          throw new Error(
+            "The design was saved, but its Fabric layout could not be reloaded."
+          );
+        }
+
+        setDesign(refreshedDesign);
+      }
+
       notification.success(
-        "Certificate design saved."
+        "Certificate design saved successfully. You can now preview actual student data."
       );
-    } catch (e) {
-      notification.error(getApiErrorMessage(e));
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
     } finally {
       setBusy(false);
     }
   };
+
 
   // Download PNG preview
   const download = () => {
