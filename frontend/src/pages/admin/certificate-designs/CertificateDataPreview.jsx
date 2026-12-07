@@ -234,6 +234,10 @@ export default function CertificateDataPreview({
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewData, setPreviewData] = useState(null);
 
+  const hasSavedLayout = Boolean(
+    design?.designConfiguration?.fabric
+  );
+
   const loadEligibleResults = async () => {
     try {
       setLoadingResults(true);
@@ -412,8 +416,16 @@ export default function CertificateDataPreview({
         type="button"
         className="cdp-open-button"
         onClick={openPreview}
+        disabled={!hasSavedLayout}
+        title={
+          hasSavedLayout
+            ? "Preview this design with actual student data"
+            : "Save your certificate layout before previewing"
+        }
       >
-        Preview with Student Data
+        {hasSavedLayout
+          ? "Preview with Student Data"
+          : "Save Design to Enable Preview"}
       </button>
 
       {open && (
