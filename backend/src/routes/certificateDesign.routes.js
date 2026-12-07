@@ -17,6 +17,11 @@ import {
   deleteCertificateDesign,
 } from "../controllers/certificateDesign.controller.js";
 
+import {
+  getCertificateDesignPreviewData,
+} from "../controllers/certificateDesignPreview.controller.js";
+
+
 const router = express.Router();
 
 router.use(authenticate);
@@ -24,6 +29,11 @@ router.use(authorizeRoles("admin"));
 
 router.get("/", getCertificateDesigns);
 router.post("/", createCertificateDesign);
+
+router.get(
+  "/preview-data/:resultId",
+  getCertificateDesignPreviewData
+);
 
 router.get("/:id", getCertificateDesign);
 router.put("/:id", updateCertificateDesign);

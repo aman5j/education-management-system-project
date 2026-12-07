@@ -32,6 +32,12 @@ const certificateDesignService = {
     return api.patch(`${BASE_URL}/${id}/default`);
   },
 
+  getPreviewData(resultId) {
+    return api.get(
+      `${BASE_URL}/preview-data/${encodeURIComponent(resultId)}`
+    );
+  },
+
   delete(id) {
     return api.delete(`${BASE_URL}/${id}`);
   },

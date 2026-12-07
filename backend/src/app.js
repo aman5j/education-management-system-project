@@ -308,19 +308,20 @@ app.use("/api/auth", authRoutes);
 app.use("/api/platform", platformRoutes);
 
 // --------------------------------------------------
+// Public certificate QR verification.
+// This route must work without an institute session cookie.
+app.use(
+  "/api/public/certificates",
+  publicCertificateRoutes
+);
+
+// --------------------------------------------------
 // GLOBAL INSTITUTE CONTEXT
 // Every institute API below receives trusted context.
 // Never apply this middleware to Platform routes.
 // --------------------------------------------------
 app.use(resolveInstitute);
 
-// Public certificate QR verification.
-// The verification code identifies the certificate and its institute.
-// This route must work without an institute session cookie.
-app.use(
-  "/api/public/certificates",
-  publicCertificateRoutes
-);
 
 // --------------------------------------------------
 // INSTITUTE MODULE ROUTES
