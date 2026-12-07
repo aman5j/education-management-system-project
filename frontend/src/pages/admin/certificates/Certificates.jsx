@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from "react";
 import {
   FiAward,
@@ -9,7 +10,7 @@ import {
   FiGrid,
   FiList,
   FiRefreshCw,
-  FiSearch,gene
+  FiSearch,
   FiX,
   FiAlertCircle,
   FiExternalLink,
@@ -24,6 +25,7 @@ import notification, {
 } from "../../../utils/notification";
 
 import "./Certificates.css";
+
 
 const DEFAULT_PAGE_SIZE = 10;
 
