@@ -148,6 +148,7 @@ import VerifyHallTicket from "./pages/public/VerifyHallTicket";
 import ExamAnswerSheet from "./pages/admin/exams/ExamAnswerSheet";
 
 import Certificates from "./pages/admin/certificates/Certificates";
+import CertificateDesigns from "./pages/admin/certificate-designs/CertificateDesigns";
 
 
 // !!!!!!!!_REMOVE_START_!!!!!!!!
@@ -591,6 +592,15 @@ const App = () => {
           element={
             <PermissionRoute permission="certificates.view">
               <Certificates />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
+          path="certificate-designs"
+          element={
+            <PermissionRoute permission="certificates.view">
+              <CertificateDesigns />
             </PermissionRoute>
           }
         />

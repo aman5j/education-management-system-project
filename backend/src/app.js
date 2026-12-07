@@ -64,6 +64,7 @@ import studentPortalRoutes from "./routes/studentPortal.routes.js";
 import examAccessRoutes from "./routes/examAccess.routes.js";
 
 import certificateRoutes from "./routes/certificate.routes.js";
+import certificateDesignRoutes from "./routes/certificateDesign.routes.js";
 import publicCertificateRoutes from "./routes/publicCertificate.routes.js";
 
 
@@ -438,6 +439,11 @@ app.use("/api/public/hall-tickets", publicHallTicketRoutes);
 app.use("/api/exam-results", examResultRoutes);
 
 app.use("/api/certificates", certificateRoutes);
+app.use(
+  "/api/certificate-designs",
+  certificateDesignRoutes
+);
+
 app.use(
   "/api/public/certificates",
   publicCertificateRoutes

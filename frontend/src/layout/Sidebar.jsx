@@ -117,7 +117,14 @@ const menuSections = [
           { label: "Result Reports", path: "/admin/result-reports" },
         ],
       },
-      { label: "Certificates", path: "/admin/certificates", icon: FiAward },
+      {
+        label: "Certificates",
+        icon: FiAward,
+        children: [
+          { label: "Manage Certificates", path: "/admin/certificates" },
+          { label: "Certificate Designs", path: "/admin/certificate-designs" },
+        ],
+      },
     ],
   },
   {
@@ -191,6 +198,7 @@ const PATH_PERMISSION_MAP = {
   "/admin/exams/update-marks": "results.view",
   "/admin/result-reports": "results.view",
   "/admin/certificates": "certificates.view",
+  "/admin/certificate-designs": "certificates.view",
   "/admin/staff": "users.view",
   "/admin/communication": "settings.manage",
   "/admin/notes": "notes.view",
