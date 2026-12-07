@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Canvas, IText, Rect, Circle, Line, FabricImage } from "fabric";
+import DynamicCertificateFields from "./DynamicCertificateFields";
 import {
   FiArrowLeft,
   FiType,
@@ -303,6 +304,36 @@ export default function CertificateDesignEditor() {
       })
     );
   };
+
+  // Insert a dynamic certificate field as editable Fabric text.
+    const addDynamicField = (token, field) => {
+    if (!token || typeof token !== "string") return;
+
+    const c = canvasRef.current;
+
+    if (!c) {
+        notification.warning("Certificate canvas is not ready.");
+        return;
+    }
+
+    const obj = new IText(token, {
+        left: size.width / 2,
+        top: size.height / 2,
+        originX: "center",
+        originY: "center",
+        fontSize: 25,
+        fontFamily: "Arial",
+        fill: "#172033",
+        textAlign: "center",
+        editable: true,
+    });
+
+    obj.set("dynamicField", true);
+    obj.set("dynamicFieldToken", token);
+    obj.set("dynamicFieldLabel", field?.label || token);
+
+    add(obj);
+    };
 
   // Add rectangle
   const addRect = () => {
@@ -747,6 +778,11 @@ export default function CertificateDesignEditor() {
             type="file"
             accept="image/*"
             onChange={uploadImage}
+          />
+
+          <DynamicCertificateFields
+            onInsert={addDynamicField}
+            disabled={busy}
           />
 
           <hr />
