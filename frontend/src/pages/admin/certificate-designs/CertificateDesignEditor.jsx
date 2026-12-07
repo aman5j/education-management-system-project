@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Canvas, IText, Rect, Circle, Line, FabricImage } from "fabric";
+import {
+  Canvas,
+  StaticCanvas,
+  IText,
+  Rect,
+  Circle,
+  Line,
+  FabricImage,
+} from "fabric";
 import DynamicCertificateFields from "./DynamicCertificateFields";
 import CertificateDataPreview from "./CertificateDataPreview";
 import {
@@ -693,11 +701,18 @@ export default function CertificateDesignEditor() {
     setBusy(true);
 
     try {
+      
+      const fabricJSON = c.toJSON();
+
+      // The editor zoom is only a screen setting. It must never
+      // be stored as part of the actual certificate document.
+      fabricJSON.viewportTransform = [1, 0, 0, 1, 0, 0];
+
       const config = {
         editor: "fabric",
         schemaVersion: 1,
         backgroundColor: c.backgroundColor || "#fff",
-        fabric: c.toJSON(),
+        fabric: fabricJSON,
       };
 
       if (
@@ -755,26 +770,78 @@ export default function CertificateDesignEditor() {
   };
 
   // Download PNG preview
-  const download = () => {
+  // Export the certificate at its real document dimensions.
+  // Never export directly from the zoomed editor canvas.
+  const download = async () => {
     const c = canvasRef.current;
 
-    if (!c) return;
+    if (!c) {
+      notification.warning("Certificate canvas is not ready.");
+      return;
+    }
 
-    const a = document.createElement("a");
+    let exportCanvas = null;
 
-    a.href = c.toDataURL({
-      format: "png",
-      multiplier: 1,
-    });
+    try {
+      const width = Number(size.width);
+      const height = Number(size.height);
 
-    a.download = `${
-      (design?.name || "certificate").replace(
-        /[^a-z0-9-_]/gi,
-        "_"
-      )
-    }-preview.png`;
+      const fabricJSON = c.toJSON();
 
-    a.click();
+      // Remove editor-only zoom and pan.
+      fabricJSON.viewportTransform = [1, 0, 0, 1, 0, 0];
+
+      exportCanvas = new StaticCanvas(
+        document.createElement("canvas"),
+        {
+          width,
+          height,
+          backgroundColor: c.backgroundColor || "#fff",
+          renderOnAddRemove: false,
+          enableRetinaScaling: false,
+        }
+      );
+
+      await exportCanvas.loadFromJSON(fabricJSON);
+
+      // Explicitly reset the export viewport.
+      exportCanvas.setViewportTransform([
+        1, 0, 0, 1, 0, 0,
+      ]);
+
+      exportCanvas.setDimensions({ width, height });
+      exportCanvas.requestRenderAll();
+
+      const dataUrl = exportCanvas.toDataURL({
+        format: "png",
+        multiplier: 1,
+        enableRetinaScaling: false,
+      });
+
+      const link = document.createElement("a");
+
+      link.href = dataUrl;
+      link.download = `${
+        (design?.name || "certificate").replace(
+          /[^a-z0-9-_]/gi,
+          "_"
+        )
+      }-preview.png`;
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (error) {
+      console.error("Certificate PNG export failed:", error);
+
+      notification.error(
+        "Unable to export the certificate. Please check the design and its images."
+      );
+    } finally {
+      if (exportCanvas) {
+        await exportCanvas.dispose();
+      }
+    }
   };
 
   if (loading) {

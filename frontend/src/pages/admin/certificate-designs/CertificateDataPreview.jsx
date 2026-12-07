@@ -132,9 +132,23 @@ const renderDynamicDesign = async ({
       );
     }
 
-    await canvas.loadFromJSON(
-      JSON.parse(JSON.stringify(savedFabric))
+    const normalizedFabric = JSON.parse(
+      JSON.stringify(savedFabric)
     );
+
+    // Older saved designs may contain the editor's zoom.
+    // Always render the actual page using its original coordinates.
+    normalizedFabric.viewportTransform = [
+      1, 0, 0, 1, 0, 0,
+    ];
+
+    await canvas.loadFromJSON(normalizedFabric);
+
+    canvas.setViewportTransform([
+      1, 0, 0, 1, 0, 0,
+    ]);
+
+    canvas.setDimensions({ width, height });
 
     const objects = [...canvas.getObjects()];
 
@@ -423,32 +437,72 @@ export default function CertificateDataPreview({
     }
   };
 
-  const downloadPng = () => {
-    const canvas = previewCanvasRef.current;
-
-    if (!canvas) {
+  const downloadPng = async () => {
+    if (!previewData?.tokenValues || !design) {
       notification.warning("Render the preview first.");
       return;
     }
 
-    try {
-      const link = document.createElement("a");
+    let exportCanvas = null;
 
-      link.href = canvas.toDataURL({
-        format: "png",
-        multiplier: 1,
+    try {
+      const exportElement = document.createElement("canvas");
+
+      const result = await renderDynamicDesign({
+        canvasElement: exportElement,
+        design,
+        tokenValues: previewData.tokenValues,
+        previewData,
       });
 
-      link.download = `${
-        (design?.name || "certificate")
-          .replace(/[^a-z0-9-_]/gi, "_")
-      }-data-preview.png`;
+      exportCanvas = result.canvas;
 
+      // Export at the original document dimensions,
+      // not the modal's display dimensions.
+      exportCanvas.setViewportTransform([
+        1, 0, 0, 1, 0, 0,
+      ]);
+
+      exportCanvas.setDimensions({
+        width: result.width,
+        height: result.height,
+      });
+
+      exportCanvas.requestRenderAll();
+
+      const dataUrl = exportCanvas.toDataURL({
+        format: "png",
+        multiplier: 1,
+        enableRetinaScaling: false,
+      });
+
+      const link = document.createElement("a");
+
+      link.href = dataUrl;
+      link.download = `${
+        (design?.name || "certificate").replace(
+          /[^a-z0-9-_]/gi,
+          "_"
+        )
+      }-actual-data-preview.png`;
+
+      document.body.appendChild(link);
       link.click();
-    } catch {
-      notification.error(
-        "Unable to export the preview. Check whether the institute image URLs allow browser access."
+      link.remove();
+
+      notification.success(
+        "Full-size certificate preview downloaded."
       );
+    } catch (error) {
+      console.error("Actual certificate PNG export failed:", error);
+
+      notification.error(
+        "Unable to download the full-size preview. Check the certificate images and try again."
+      );
+    } finally {
+      if (exportCanvas) {
+        await exportCanvas.dispose();
+      }
     }
   };
 
