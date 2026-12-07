@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import {
   FiSearch,
@@ -10,223 +9,136 @@ import {
   FiImage,
   FiUpload,
   FiRefreshCw,
+  FiChevronDown,
+  FiChevronRight,
 } from "react-icons/fi";
 
 import instituteSettingsService from "../../../services/instituteSettingsService";
 import api from "../../../services/api";
 import notification from "../../../utils/notification";
+import { isImageToken } from "./certificateCanvasUtils";
 
 import "./DynamicCertificateFields.css";
 
+const f = (label, key, description) => ({
+  label,
+  token: `{{${key}}}`,
+  description,
+});
+
 const FIELD_GROUPS = [
-  {
-    title: "Institute Details",
-    icon: FiBookOpen,
-    fields: [
-      {
-        label: "Institute Name",
-        token: "{{institute.name}}",
-        description: "Institute display name",
-      },
-      {
-        label: "Legal Name",
-        token: "{{institute.legalName}}",
-        description: "Registered legal name",
-      },
-      {
-        label: "Institute Address",
-        token: "{{institute.address}}",
-        description: "Complete institute address",
-      },
-      {
-        label: "City",
-        token: "{{institute.city}}",
-        description: "Institute city",
-      },
-      {
-        label: "State",
-        token: "{{institute.state}}",
-        description: "Institute state",
-      },
-      {
-        label: "Postal Code",
-        token: "{{institute.postalCode}}",
-        description: "Institute postal code",
-      },
-      {
-        label: "Country",
-        token: "{{institute.country}}",
-        description: "Institute country",
-      },
-    ],
-  },
-  {
-    title: "Institute Branding Images",
-    icon: FiImage,
-    fields: [
-      {
-        label: "Institute Logo",
-        token: "{{institute.logo}}",
-        description: "Institute logo image",
-      },
-      {
-        label: "Controller Signature",
-        token: "{{institute.controllerSignature}}",
-        description: "Examination controller signature",
-      },
-      {
-        label: "Owner Signature",
-        token: "{{institute.ownerSignature}}",
-        description: "Institute owner signature",
-      },
-    ],
-  },
-  {
-    title: "Authorized Person",
-    icon: FiAward,
-    fields: [
-      {
-        label: "Controller Name",
-        token: "{{institute.controllerName}}",
-        description: "Authorized examination controller",
-      },
-      {
-        label: "Controller Designation",
-        token: "{{institute.controllerDesignation}}",
-        description: "Controller's designation",
-      },
-      {
-        label: "Owner Name",
-        token: "{{institute.ownerName}}",
-        description: "Institute owner name",
-      },
-    ],
-  },
   {
     title: "Student Details",
     icon: FiUser,
     fields: [
-      {
-        label: "Student Name",
-        token: "{{student.name}}",
-        description: "Full student name",
-      },
-      {
-        label: "Roll Number",
-        token: "{{student.rollNo}}",
-        description: "Student roll number",
-      },
-      {
-        label: "Student Photo",
-        token: "{{student.photo}}",
-        description: "Student photograph",
-      },
-      {
-        label: "Student Signature",
-        token: "{{student.signature}}",
-        description: "Student signature image",
-      },
+      f("Student Name", "student.name", "Full student name"),
+      f("Roll Number", "student.rollNo", "Student roll number"),
+      f("Student Photo", "student.photo", "Student photograph"),
+      f("Student Signature", "student.signature", "Student signature image"),
     ],
   },
   {
     title: "Course Details",
     icon: FiBookOpen,
     fields: [
-      {
-        label: "Course Name",
-        token: "{{course.name}}",
-        description: "Course title",
-      },
-      {
-        label: "Course Duration",
-        token: "{{course.duration}}",
-        description: "Course duration",
-      },
+      f("Course Name", "course.name", "Course title"),
+      f("Course Duration", "course.duration", "Course duration"),
     ],
   },
   {
     title: "Certificate Details",
     icon: FiAward,
     fields: [
-      {
-        label: "Certificate Number",
-        token: "{{certificate.number}}",
-        description: "Unique certificate number",
-      },
-      {
-        label: "Issue Date",
-        token: "{{certificate.issueDate}}",
-        description: "Certificate issue date",
-      },
+      f("Certificate Number", "certificate.number", "Unique certificate number"),
+      f("Issue Date", "certificate.issueDate", "Certificate issue date"),
     ],
   },
   {
     title: "Result Details",
     icon: FiBarChart2,
     fields: [
-      {
-        label: "Total Marks",
-        token: "{{result.totalMarks}}",
-        description: "Maximum marks",
-      },
-      {
-        label: "Obtained Marks",
-        token: "{{result.obtainedMarks}}",
-        description: "Student obtained marks",
-      },
-      {
-        label: "Percentage",
-        token: "{{result.percentage}}",
-        description: "Result percentage",
-      },
-      {
-        label: "Grade",
-        token: "{{result.grade}}",
-        description: "Result grade",
-      },
-      {
-        label: "Pass / Fail Status",
-        token: "{{result.status}}",
-        description: "Published result status",
-      },
+      f("Total Marks", "result.totalMarks", "Maximum marks"),
+      f("Obtained Marks", "result.obtainedMarks", "Student obtained marks"),
+      f("Percentage", "result.percentage", "Result percentage"),
+      f("Grade", "result.grade", "Result grade"),
+      f("Pass / Fail Status", "result.status", "Published result status"),
+    ],
+  },
+  {
+    title: "Institute Details",
+    icon: FiBookOpen,
+    fields: [
+      f("Institute Name", "institute.name", "Institute display name"),
+      f("Legal Name", "institute.legalName", "Registered legal name"),
+      f("Institute Address", "institute.address", "Complete institute address"),
+      f("City", "institute.city", "Institute city"),
+      f("State", "institute.state", "Institute state"),
+      f("Postal Code", "institute.postalCode", "Institute postal code"),
+      f("Country", "institute.country", "Institute country"),
+    ],
+  },
+  {
+    title: "Institute Branding Images",
+    icon: FiImage,
+    fields: [
+      f("Institute Logo", "institute.logo", "Institute logo image"),
+      f(
+        "Controller Signature",
+        "institute.controllerSignature",
+        "Examination controller signature"
+      ),
+      f("Owner Signature", "institute.ownerSignature", "Institute owner signature"),
+    ],
+  },
+  {
+    title: "Authorized Person",
+    icon: FiAward,
+    fields: [
+      f(
+        "Controller Name",
+        "institute.controllerName",
+        "Authorized examination controller"
+      ),
+      f(
+        "Controller Designation",
+        "institute.controllerDesignation",
+        "Controller's designation"
+      ),
+      f("Owner Name", "institute.ownerName", "Institute owner name"),
     ],
   },
 ];
 
 const BRAND_ASSETS = [
-  {
-    key: "logoUrl",
-    label: "Institute Logo",
-    type: "logo",
-    accept: "image/jpeg,image/png,image/webp",
-  },
+  { key: "logoUrl", label: "Institute Logo", type: "logo" },
   {
     key: "controllerSignatureUrl",
     label: "Controller Signature",
     type: "controllerSignature",
-    accept: "image/jpeg,image/png,image/webp",
   },
-  {
-    key: "ownerSignatureUrl",
-    label: "Owner Signature",
-    type: "ownerSignature",
-    accept: "image/jpeg,image/png,image/webp",
-  },
-];
+  { key: "ownerSignatureUrl", label: "Owner Signature", type: "ownerSignature" },
+].map((asset) => ({
+  ...asset,
+  accept: "image/jpeg,image/png,image/webp",
+}));
 
 const getAssetUrl = (assetPath) => {
   if (!assetPath) return "";
 
-  if (/^https?:\/\//i.test(assetPath)) {
-    return assetPath;
-  }
+  if (/^https?:\/\//i.test(assetPath)) return assetPath;
 
-  const baseUrl = (
-    api.defaults.baseURL || "http://localhost:5000/api"
-  ).replace(/\/api\/?$/, "");
+  const baseUrl = (api.defaults.baseURL || "http://localhost:5000/api").replace(
+    /\/api\/?$/,
+    ""
+  );
 
   return `${baseUrl}${assetPath.startsWith("/") ? "" : "/"}${assetPath}`;
 };
+
+const TOTAL_FIELDS = FIELD_GROUPS.reduce(
+  (total, group) => total + group.fields.length,
+  0
+);
 
 export default function DynamicCertificateFields({
   onInsert,
@@ -236,6 +148,10 @@ export default function DynamicCertificateFields({
   const [settings, setSettings] = useState(null);
   const [loadingSettings, setLoadingSettings] = useState(true);
   const [uploadingAsset, setUploadingAsset] = useState("");
+  const [brandingOpen, setBrandingOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState(
+    () => new Set(["Student Details", "Course Details"])
+  );
 
   const loadSettings = async () => {
     try {
@@ -258,28 +174,32 @@ export default function DynamicCertificateFields({
     loadSettings();
   }, []);
 
-  const filteredGroups = useMemo(() => {
-    const query = search.trim().toLowerCase();
+  const query = search.trim().toLowerCase();
 
+  const filteredGroups = useMemo(() => {
     if (!query) return FIELD_GROUPS;
 
-    return FIELD_GROUPS
-      .map((group) => ({
-        ...group,
-        fields: group.fields.filter((field) =>
-          [
-            field.label,
-            field.token,
-            field.description,
-            group.title,
-          ]
-            .join(" ")
-            .toLowerCase()
-            .includes(query)
-        ),
-      }))
-      .filter((group) => group.fields.length > 0);
-  }, [search]);
+    return FIELD_GROUPS.map((group) => ({
+      ...group,
+      fields: group.fields.filter((field) =>
+        [field.label, field.token, field.description, group.title]
+          .join(" ")
+          .toLowerCase()
+          .includes(query)
+      ),
+    })).filter((group) => group.fields.length > 0);
+  }, [query]);
+
+  const toggleGroup = (title) => {
+    setOpenGroups((current) => {
+      const next = new Set(current);
+
+      if (next.has(title)) next.delete(title);
+      else next.add(title);
+
+      return next;
+    });
+  };
 
   const handleInsert = (field) => {
     if (disabled || typeof onInsert !== "function") return;
@@ -294,13 +214,7 @@ export default function DynamicCertificateFields({
 
     if (!file) return;
 
-    const allowedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-    ];
-
-    if (!allowedTypes.includes(file.type)) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
       notification.warning("Choose a JPG, PNG, or WEBP image.");
       return;
     }
@@ -313,18 +227,10 @@ export default function DynamicCertificateFields({
     setUploadingAsset(asset.key);
 
     try {
-      let updatedSettings;
-
-      if (asset.type === "logo") {
-        updatedSettings =
-          await instituteSettingsService.uploadLogo(file);
-      } else {
-        updatedSettings =
-          await instituteSettingsService.uploadAsset(
-            asset.type,
-            file
-          );
-      }
+      const updatedSettings =
+        asset.type === "logo"
+          ? await instituteSettingsService.uploadLogo(file)
+          : await instituteSettingsService.uploadAsset(asset.type, file);
 
       setSettings((previous) => ({
         ...(previous || {}),
@@ -343,24 +249,15 @@ export default function DynamicCertificateFields({
     }
   };
 
-  const getAssetValue = (asset) => {
-    return settings?.[asset.key] || "";
-  };
-
   return (
     <section className="dcf-panel">
       <div className="dcf-heading">
         <div>
-          <h3>Dynamic Fields</h3>
-          <p>Insert automatic certificate values</p>
+          <h3>Dynamic fields</h3>
+          <p>Click a field to add it to the certificate</p>
         </div>
 
-        <span className="dcf-count">
-          {FIELD_GROUPS.reduce(
-            (total, group) => total + group.fields.length,
-            0
-          )}
-        </span>
+        <span className="dcf-count">{TOTAL_FIELDS}</span>
       </div>
 
       <div className="dcf-search">
@@ -370,135 +267,156 @@ export default function DynamicCertificateFields({
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search dynamic fields..."
+          placeholder="Search fields..."
           aria-label="Search dynamic certificate fields"
         />
       </div>
 
-      <div className="dcf-branding">
-        <div className="dcf-branding-heading">
-          <div>
-            <strong>Institute Branding Assets</strong>
-            <small>Manage certificate images</small>
-          </div>
-
-          <button
-            type="button"
-            className="dcf-refresh"
-            onClick={loadSettings}
-            disabled={loadingSettings || disabled}
-            title="Refresh branding settings"
-          >
-            <FiRefreshCw />
-          </button>
-        </div>
-
-        {loadingSettings ? (
-          <p className="dcf-status">Loading branding assets...</p>
-        ) : (
-          <div className="dcf-assets">
-            {BRAND_ASSETS.map((asset) => {
-              const value = getAssetValue(asset);
-
-              return (
-                <div className="dcf-asset" key={asset.key}>
-                  <div className="dcf-asset-preview">
-                    {value ? (
-                      <img
-                        src={getAssetUrl(value)}
-                        alt={asset.label}
-                      />
-                    ) : (
-                      <FiImage />
-                    )}
-                  </div>
-
-                  <div className="dcf-asset-info">
-                    <strong>{asset.label}</strong>
-
-                    <small>
-                      {value ? "Uploaded" : "Not uploaded"}
-                    </small>
-
-                    <label className="dcf-upload-button">
-                      <FiUpload />
-                      {uploadingAsset === asset.key
-                        ? "Uploading..."
-                        : "Upload"}
-
-                      <input
-                        type="file"
-                        accept={asset.accept}
-                        hidden
-                        disabled={
-                          disabled ||
-                          loadingSettings ||
-                          Boolean(uploadingAsset)
-                        }
-                        onChange={(event) =>
-                          handleAssetUpload(asset, event)
-                        }
-                      />
-                    </label>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <p className="dcf-branding-note">
-          Uploads are saved in the existing institute settings.
-          They are not shared between institutes.
-        </p>
-      </div>
-
       <div className="dcf-groups">
         {filteredGroups.length === 0 ? (
-          <div className="dcf-empty">
-            No matching fields found.
-          </div>
+          <div className="dcf-empty">No matching fields found.</div>
         ) : (
           filteredGroups.map((group) => {
             const GroupIcon = group.icon;
+            const expanded = Boolean(query) || openGroups.has(group.title);
+            const Chevron = expanded ? FiChevronDown : FiChevronRight;
 
             return (
               <div className="dcf-group" key={group.title}>
-                <div className="dcf-group-title">
+                <button
+                  type="button"
+                  className="dcf-group-title"
+                  onClick={() => toggleGroup(group.title)}
+                  aria-expanded={expanded}
+                >
                   <GroupIcon />
                   <span>{group.title}</span>
-                </div>
+                  <Chevron className="dcf-chevron" />
+                </button>
 
-                <div className="dcf-fields">
-                  {group.fields.map((field) => (
-                    <button
-                      type="button"
-                      className="dcf-field"
-                      key={field.token}
-                      disabled={disabled}
-                      onClick={() => handleInsert(field)}
-                      title={`Insert ${field.token}`}
-                    >
-                      <span className="dcf-field-info">
-                        <strong>{field.label}</strong>
-                        <small>{field.token}</small>
-                      </span>
+                {expanded && (
+                  <div className="dcf-fields">
+                    {group.fields.map((field) => (
+                      <button
+                        type="button"
+                        className="dcf-field"
+                        key={field.token}
+                        disabled={disabled}
+                        onClick={() => handleInsert(field)}
+                        title={`Add ${field.label}`}
+                      >
+                        <span className="dcf-field-info">
+                          <strong>
+                            {field.label}
+                            {isImageToken(field.token) && (
+                              <em className="dcf-badge">Image box</em>
+                            )}
+                          </strong>
+                          <small>{field.token}</small>
+                        </span>
 
-                      <FiPlus className="dcf-add-icon" />
-                    </button>
-                  ))}
-                </div>
+                        <FiPlus className="dcf-add-icon" />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })
         )}
       </div>
 
+      <div className="dcf-branding">
+        <button
+          type="button"
+          className="dcf-branding-heading dcf-branding-toggle"
+          onClick={() => setBrandingOpen((value) => !value)}
+          aria-expanded={brandingOpen}
+        >
+          <span>
+            <strong>Logo and signatures</strong>
+            <small>Upload the images used by image fields</small>
+          </span>
+
+          {brandingOpen ? <FiChevronDown /> : <FiChevronRight />}
+        </button>
+
+        {brandingOpen && (
+          <>
+            <div className="dcf-branding-actions">
+              <button
+                type="button"
+                className="dcf-refresh"
+                onClick={loadSettings}
+                disabled={loadingSettings || disabled}
+                title="Refresh branding settings"
+              >
+                <FiRefreshCw />
+              </button>
+            </div>
+
+            {loadingSettings ? (
+              <p className="dcf-status">Loading images...</p>
+            ) : (
+              <div className="dcf-assets">
+                {BRAND_ASSETS.map((asset) => {
+                  const value = settings?.[asset.key] || "";
+
+                  return (
+                    <div className="dcf-asset" key={asset.key}>
+                      <div className="dcf-asset-preview">
+                        {value ? (
+                          <img src={getAssetUrl(value)} alt={asset.label} />
+                        ) : (
+                          <FiImage />
+                        )}
+                      </div>
+
+                      <div className="dcf-asset-info">
+                        <strong>{asset.label}</strong>
+                        <small>{value ? "Uploaded" : "Not uploaded"}</small>
+
+                        <label className="dcf-upload-button">
+                          <FiUpload />
+                          {uploadingAsset === asset.key
+                            ? "Uploading..."
+                            : value
+                              ? "Replace"
+                              : "Upload"}
+
+                          <input
+                            type="file"
+                            accept={asset.accept}
+                            hidden
+                            disabled={
+                              disabled ||
+                              loadingSettings ||
+                              Boolean(uploadingAsset)
+                            }
+                            onChange={(event) =>
+                              handleAssetUpload(asset, event)
+                            }
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <p className="dcf-branding-note">
+              Saved in your institute settings. Not shared with other
+              institutes.
+            </p>
+          </>
+        )}
+      </div>
+
       <div className="dcf-help">
-        Select a field to insert its placeholder into the
-        certificate canvas. You can move, resize and style it
-        like normal text. Real values and images will be
-        resolved in the certificate preview phase.
+        Text fields can be moved, resized and styled like normal text. Image
+        fields are boxes: resize the box to set the image size. Real values are
+        filled in when you use "Preview with Student Data".
       </div>
     </section>
   );
