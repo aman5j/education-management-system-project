@@ -12,7 +12,7 @@ const certificateAuditSchema = new mongoose.Schema(
         "REVOKED",
         "GENERATION_FAILED",
         "QR_REFRESHED",
-        ],
+      ],
       required: true,
     },
     performedBy: {
@@ -176,6 +176,25 @@ const certificateSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Certificate design snapshot.
+    // This must never be replaced by a later edited/default design.
+    certificateDesignId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "CertificateDesign",
+      default: null,
+    },
+
+    certificateDesignVersion: {
+      type: Number,
+      default: null,
+      min: 1,
+    },
+
+    certificateDesignSnapshot: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+
     // PDF generation lifecycle
     generationState: {
       type: String,
@@ -193,18 +212,49 @@ const certificateSchema = new mongoose.Schema(
       default: Date.now,
     },
 
-    // Extra add    
+    // Secret reservation token. Never expose through API responses.
     generationToken: {
-    type: String,
-    default: "",
-    select: false,
+      type: String,
+      default: "",
+      select: false,
     },
-
 
     generationError: {
       type: String,
       default: "",
       maxlength: 1000,
+    },
+
+    // Private Cloudflare R2 storage metadata.
+    // Never expose certificateStorageKey to frontend clients.
+    certificateStorageKey: {
+      type: String,
+      default: "",
+      select: false,
+    },
+
+    pdfChecksum: {
+      type: String,
+      default: "",
+      select: false,
+    },
+
+    pdfSize: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
+
+    pdfContentType: {
+      type: String,
+      default: "application/pdf",
+    },
+
+    // Keep this as an application route, not an R2 public URL.
+    certificateUrl: {
+      type: String,
+      default: "",
+      trim: true,
     },
 
     // Existing business status
@@ -217,12 +267,6 @@ const certificateSchema = new mongoose.Schema(
       ],
       default: "Generated",
       index: true,
-    },
-
-    certificateUrl: {
-      type: String,
-      default: "",
-      trim: true,
     },
 
     generatedBy: {
@@ -257,6 +301,13 @@ const certificateSchema = new mongoose.Schema(
       type: [certificateAuditSchema],
       default: [],
     },
+
+    // Institute ownership metadata
+    instituteId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      index: true,
+    },
   },
   {
     timestamps: true,
@@ -275,26 +326,20 @@ certificateSchema.index({
 });
 
 certificateSchema.index({
+  instituteId: 1,
+  generationState: 1,
+  generationStartedAt: 1,
+});
+
+certificateSchema.index({
   studentNameSnapshot: "text",
   rollNoSnapshot: "text",
   courseNameSnapshot: "text",
   certificateNo: "text",
 });
 
-// ==========================================
-// Institute ownership metadata
-// Added by EMS Institute Ownership Phase
-// ==========================================
-certificateSchema.add({
-  instituteId: {
-    type: mongoose.Schema.Types.ObjectId,
-    default: null,
-  },
-});
-
-const Certificate = mongoose.model(
-  "Certificate",
-  certificateSchema
-);
+const Certificate =
+  mongoose.models.Certificate ||
+  mongoose.model("Certificate", certificateSchema);
 
 export default Certificate;
