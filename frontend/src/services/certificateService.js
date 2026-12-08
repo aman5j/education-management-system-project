@@ -37,6 +37,31 @@ const certificateService = {
       { silent: true }
     );
   },
+
+  reserveCertificateGeneration(resultId, designId) {
+    return api.post(
+      `/certificates/reserve/${encodeURIComponent(resultId)}`,
+      { designId },
+      { silent: true }
+    );
+  },
+
+  finalizeCertificatePdf(id, blob, reservationToken) {
+    const formData = new FormData();
+    formData.append("pdf", blob, "certificate.pdf");
+
+    return api.post(
+      `/certificates/${encodeURIComponent(id)}/finalize`,
+      formData,
+      {
+        silent: true,
+        timeout: 120000,
+        headers: {
+          "x-certificate-reservation-token": reservationToken,
+        },
+      }
+    );
+  },
 };
 
 export default certificateService;

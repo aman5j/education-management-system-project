@@ -17,6 +17,14 @@ import {
 } from "../controllers/certificateGeneration.controller.js";
 
 import {
+  finalizeCertificatePdfUpload,
+} from "../controllers/certificatePdfUpload.controller.js";
+
+import {
+  uploadCertificatePdfFile,
+} from "../middleware/certificatePdfUpload.middleware.js";
+
+import {
   shareCertificate,
 } from "../controllers/certificateSharing.controller.js";
 
@@ -41,10 +49,16 @@ router.get(
 );
 
 // Reserve browser-based PDF generation.
-// This does not mark the certificate as Generated.
 router.post(
   "/reserve/:resultId",
   reserveCertificateGeneration
+);
+
+// Upload browser-generated PDF and finalize the reservation.
+router.post(
+  "/:id/finalize",
+  uploadCertificatePdfFile,
+  finalizeCertificatePdfUpload
 );
 
 // Existing PDF generation route remains active during migration.
