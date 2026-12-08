@@ -7,7 +7,7 @@ dns.setServers(["1.1.1.1", "8.8.8.8"]);
 
 import Certificate from "./src/models/Certificate.js";
 
-const certificateId = "6b165424b5eade326a6ed6dc";
+const certificateId = "6b17c573c96e0240b0a44f90";
 const instituteId = "6b043c48e57a8a80613964cf";
 
 const run = async () => {
