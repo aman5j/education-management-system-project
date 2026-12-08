@@ -154,8 +154,40 @@ const dispatchSessionExpired = (message) => {
   );
 };
 
+// api.interceptors.request.use(
+
+//   (config) => {
+//     if (accessToken) {
+//       config.headers = config.headers || {};
+
+//       config.headers.Authorization =
+//         `Bearer ${accessToken}`;
+//     }
+
+//     return config;
+//   },
+//   (error) => Promise.reject(error)
+// );
+
+
+
 api.interceptors.request.use(
   (config) => {
+    // FormData must be sent as multipart/form-data.
+    // Remove the global JSON content type so the browser can
+    // generate the correct multipart boundary automatically.
+    if (
+      typeof FormData !== "undefined" &&
+      config.data instanceof FormData
+    ) {
+      if (config.headers?.delete) {
+        config.headers.delete("Content-Type");
+      } else if (config.headers) {
+        delete config.headers["Content-Type"];
+        delete config.headers["content-type"];
+      }
+    }
+
     if (accessToken) {
       config.headers = config.headers || {};
 
@@ -167,6 +199,7 @@ api.interceptors.request.use(
   },
   (error) => Promise.reject(error)
 );
+
 
 api.interceptors.response.use(
   (response) => response,
