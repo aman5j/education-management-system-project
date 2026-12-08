@@ -25,6 +25,7 @@ import {
   FiLock,
   FiMaximize,
   FiMinus,
+  FiGrid,
   FiRotateCcw,
   FiRotateCw,
   FiSave,
@@ -155,7 +156,8 @@ export default function CertificateDesignEditor() {
   const [tab, setTab] = useState("add");
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [canvasReady, setCanvasReady] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [overflow, setOverflow] = useState(null);
@@ -243,14 +245,21 @@ export default function CertificateDesignEditor() {
   /* ---------------------------------------------------------------- */
 
   useEffect(() => {
-    let live = true;
+    // AbortController makes React's double-run harmless.
+    const controller = new AbortController();
+
+    setLoading(true);
+    setLoadError("");
 
     service
-      .getById(id)
+      .getById(id, { signal: controller.signal })
       .then((r) => {
-        if (!live) return;
-
         const d = unwrap(r);
+
+        if (!d?.id) {
+          throw new Error("The server returned an invalid certificate design.");
+        }
+
         const nextSize =
           d.canvas?.width > 0 && d.canvas?.height > 0
             ? { width: Number(d.canvas.width), height: Number(d.canvas.height) }
@@ -262,19 +271,27 @@ export default function CertificateDesignEditor() {
         setSize(nextSize);
         setCustomWidth(String(nextSize.width));
         setCustomHeight(String(nextSize.height));
+        setLoading(false);
       })
       .catch((e) => {
-        notification.error(getApiErrorMessage(e));
-        navigate("/admin/certificate-designs", { replace: true });
-      })
-      .finally(() => {
-        if (live) setLoading(false);
+        if (controller.signal.aborted || e?.code === "ERR_CANCELED") return;
+
+        console.error("Certificate design failed to load:", {
+          status: e?.response?.status,
+          code: e?.code,
+          message: e?.message,
+        });
+
+        setLoadError(
+          e?.code === "ECONNABORTED"
+            ? "Loading the design took too long. The design may be large or the server may be slow."
+            : getApiErrorMessage(e)
+        );
+        setLoading(false);
       });
 
-    return () => {
-      live = false;
-    };
-  }, [id, navigate]);
+    return () => controller.abort();
+  }, [id, loadAttempt]);
 
   /* ---------------------------------------------------------------- */
   /* Create the Fabric canvas                                          */
@@ -1176,7 +1193,27 @@ export default function CertificateDesignEditor() {
     return <div className="cde-loading">Loading editor...</div>;
   }
 
-  if (!design) return null;
+  if (loadError || !design) {
+    return (
+      <div className="cde-loading" role="alert">
+        <p>
+          <strong>The certificate editor could not be opened.</strong>
+        </p>
+        <p>{loadError || "The design could not be loaded."}</p>
+        <div className="cde-load-actions">
+          <button type="button" onClick={() => setLoadAttempt((n) => n + 1)}>
+            Retry
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate("/admin/certificate-designs")}
+          >
+            Back to designs
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const isText = Boolean(selected) && typeof selected.text === "string";
   const isMulti = Boolean(selected) && typeof selected.getObjects === "function";
@@ -1278,6 +1315,18 @@ export default function CertificateDesignEditor() {
                 </button>
                 <button type="button" onClick={() => fileRef.current?.click()}>
                   <FiUpload /> Image
+                </button>
+
+                                <button
+                  type="button"
+                  onClick={() =>
+                    addDynamicField("{{certificate.qr}}", {
+                      label: "Verification QR code",
+                    })
+                  }
+                  title="Adds a QR code that opens this certificate's verification page"
+                >
+                  <FiGrid /> QR code
                 </button>
               </div>
 

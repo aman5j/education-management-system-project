@@ -116,24 +116,58 @@ const validateDesignPayload = (body, creating = false) => {
 };
 
 // GET /api/certificate-designs
+// Never returns the Fabric JSON (can be several MB). Returns `hasLayout`.
 export const getCertificateDesigns = async (req, res, next) => {
   try {
     const instituteId = getInstituteId(req, res);
     if (!instituteId) return;
 
-    const filter = { instituteId };
-
-    if (["Draft", "Active"].includes(req.query.status)) {
-      filter.status = req.query.status;
+    if (!mongoose.isValidObjectId(instituteId)) {
+      return fail(res, 400, "Institute context is invalid.");
     }
 
-    const designs = await CertificateDesign.find(filter)
-      .sort({ isDefault: -1, updatedAt: -1 })
-      .lean();
+    const match = { instituteId: new mongoose.Types.ObjectId(String(instituteId)) };
+
+    if (["Draft", "Active"].includes(req.query.status)) {
+      match.status = req.query.status;
+    }
+
+    const designs = await CertificateDesign.aggregate([
+      { $match: match },
+      { $sort: { isDefault: -1, updatedAt: -1 } },
+      {
+        $project: {
+          name: 1,
+          description: 1,
+          orientation: 1,
+          canvas: 1,
+          status: 1,
+          isDefault: 1,
+          version: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          hasLayout: {
+            $ne: [{ $type: "$designConfiguration.fabric" }, "missing"],
+          },
+        },
+      },
+    ]);
 
     return res.status(200).json({
       success: true,
-      data: designs.map(serialize),
+      data: designs.map((item) => ({
+        id: String(item._id),
+        name: item.name,
+        description: item.description || "",
+        orientation: item.orientation,
+        canvas: item.canvas,
+        status: item.status,
+        isDefault: Boolean(item.isDefault),
+        version: item.version,
+        hasLayout: Boolean(item.hasLayout),
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      })),
     });
   } catch (error) {
     next(error);

@@ -243,7 +243,8 @@ export const getCertificates = async (
       failed,
     ] = await Promise.all([
       populateCertificate(
-        Certificate.find(filter)
+           Certificate.find(filter)
+          .select("-certificateDesignSnapshot")
           .sort({ createdAt: -1 })
           .skip((page - 1) * limit)
           .limit(limit)
@@ -1039,7 +1040,7 @@ export const getCertificateById = async (
     }
 
     const certificate = await populateCertificate(
-      Certificate.findOne({ _id: id, instituteId }),
+      Certificate.findOne({ _id: id, instituteId }).select("-certificateDesignSnapshot"),
       instituteId
     ).lean();
 

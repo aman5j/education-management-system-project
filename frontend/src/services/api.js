@@ -173,18 +173,16 @@ const dispatchSessionExpired = (message) => {
 
 api.interceptors.request.use(
   (config) => {
-    // FormData must be sent as multipart/form-data.
-    // Remove the global JSON content type so the browser can
-    // generate the correct multipart boundary automatically.
+    // Axios turns FormData into JSON when Content-Type is application/json.
+    // Remove it so the browser sends real multipart/form-data.
     if (
       typeof FormData !== "undefined" &&
       config.data instanceof FormData
     ) {
-      if (config.headers?.delete) {
+      if (typeof config.headers?.delete === "function") {
         config.headers.delete("Content-Type");
       } else if (config.headers) {
         delete config.headers["Content-Type"];
-        delete config.headers["content-type"];
       }
     }
 

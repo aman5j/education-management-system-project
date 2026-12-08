@@ -43,7 +43,7 @@ const certificateService = {
     return api.post(
       `/certificates/reserve/${encodeURIComponent(resultId)}`,
       { designId },
-      { silent: true }
+      { silent: true, timeout: 60000 }
     );
   },
 
@@ -105,7 +105,7 @@ const certificateService = {
     return api.post(
       `/certificates/${encodeURIComponent(id)}/refresh-qr/reserve`,
       {},
-      { silent: true }
+      { silent: true, timeout: 60000 }
     );
   },
 

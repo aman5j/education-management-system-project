@@ -78,7 +78,7 @@ const CertificateIssueAction = ({
         ? data.filter(
             (item) =>
               item.status === "Active" &&
-              item.designConfiguration?.fabric
+              item.hasLayout
           )
         : [];
 

@@ -51,6 +51,9 @@ const FIELD_GROUPS = [
     fields: [
       f("Certificate Number", "certificate.number", "Unique certificate number"),
       f("Issue Date", "certificate.issueDate", "Certificate issue date"),
+      f("Verification QR Code", "certificate.qr", "Scannable QR that opens the public verification page"),
+      f("Verification Code", "certificate.verificationCode", "Certificate verification code"),
+      f("Verification URL", "certificate.verificationUrl", "Public verification web address"),
     ],
   },
   {

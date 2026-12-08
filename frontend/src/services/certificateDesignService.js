@@ -8,8 +8,12 @@ const certificateDesignService = {
     return api.get(BASE_URL, { params });
   },
 
-  getById(id) {
-    return api.get(`${BASE_URL}/${id}`);
+  getById(id, config = {}) {
+    return api.get(`${BASE_URL}/${id}`, {
+      silent: true,
+      timeout: 60000,
+      ...config,
+    });
   },
 
   create(payload) {
