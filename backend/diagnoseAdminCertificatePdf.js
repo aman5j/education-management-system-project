@@ -2,6 +2,7 @@
 import "dotenv/config";
 import mongoose from "mongoose";
 import dns from "dns";
+import { createHash } from "crypto";
 
 import Certificate from "./src/models/Certificate.js";
 
@@ -13,42 +14,55 @@ const instituteId = "6b043c48e57a8a80613964cf";
 const run = async () => {
   try {
     if (!process.env.MONGO_URI) {
-      throw new Error("MONGO_URI is missing from backend/.env");
+      throw new Error("MONGO_URI missing in backend/.env");
     }
 
-    console.log("Connecting to MongoDB...");
+    console.log("Connecting to MongoDB using IPv4...");
 
     await mongoose.connect(process.env.MONGO_URI, {
-      serverSelectionTimeoutMS: 15000,
-      connectTimeoutMS: 15000,
-      socketTimeoutMS: 20000,
+      family: 4,
+      serverSelectionTimeoutMS: 30000,
+      connectTimeoutMS: 30000,
+      socketTimeoutMS: 60000,
+      maxPoolSize: 1,
+      minPoolSize: 0,
     });
 
-    console.log("Connected:", mongoose.connection.name);
-    console.log("Collection:", Certificate.collection.name);
-    console.log("Searching by certificate ID and institute ID...");
+    console.log("CONNECTED:", mongoose.connection.name);
+    console.log("COLLECTION:", Certificate.collection.name);
+    console.log("Searching certificate...");
 
-    const scopedCertificate = await Certificate.findOne({
+    const certificate = await Certificate.findOne({
       _id: certificateId,
       instituteId,
     })
       .select(
-        "_id instituteId certificateNo generationState status certificateUrl pdfSize pdfContentType +certificatePdfData +pdfChecksum"
+        [
+          "_id",
+          "instituteId",
+          "certificateNo",
+          "generationState",
+          "status",
+          "certificateUrl",
+          "pdfSize",
+          "pdfContentType",
+          "+certificatePdfData",
+          "+pdfChecksum",
+        ].join(" ")
       )
-      .maxTimeMS(15000)
+      .maxTimeMS(30000)
       .lean();
 
-    if (!scopedCertificate) {
-      console.log("Scoped record not found.");
-      console.log("Checking whether the certificate ID exists...");
+    if (!certificate) {
+      console.log("Certificate not found in requested institute.");
 
-      const idExists = await Certificate.exists({
+      const exists = await Certificate.exists({
         _id: certificateId,
-      }).maxTimeMS(15000);
+      }).maxTimeMS(30000);
 
       console.log(
         "RESULT:",
-        idExists
+        exists
           ? "INSTITUTE_SCOPE_MISMATCH"
           : "CERTIFICATE_ID_NOT_FOUND"
       );
@@ -56,16 +70,26 @@ const run = async () => {
       return;
     }
 
-    console.log("Certificate record found.");
-    console.log("Checking PDF binary...");
+    console.log("CERTIFICATE FOUND.");
+    console.log("Reading PDF binary...");
 
-    const value = scopedCertificate.certificatePdfData;
+    const value = certificate.certificatePdfData;
 
-    const buffer = value
-      ? Buffer.isBuffer(value)
-        ? value
-        : Buffer.from(value.buffer || value)
-      : null;
+    let buffer = null;
+
+    if (value) {
+      if (Buffer.isBuffer(value)) {
+        buffer = value;
+      } else if (value.buffer) {
+        buffer = Buffer.from(value.buffer);
+      } else {
+        buffer = Buffer.from(value);
+      }
+    }
+
+    const checksum = buffer
+      ? createHash("sha256").update(buffer).digest("hex")
+      : "";
 
     const tail = buffer
       ? buffer
@@ -74,46 +98,62 @@ const run = async () => {
       : "";
 
     const checks = {
-      generationState:
-        scopedCertificate.generationState === "Generated",
+      correctInstitute:
+        String(certificate.instituteId) === instituteId,
 
-      certificateUrl:
-        Boolean(scopedCertificate.certificateUrl),
+      generated:
+        certificate.generationState === "Generated",
 
-      pdfBinary:
+      certificateUrlPresent:
+        Boolean(certificate.certificateUrl),
+
+      pdfBinaryPresent:
         Boolean(buffer?.length),
 
-      pdfHeader:
+      pdfHeaderValid:
         buffer?.subarray(0, 5).toString("ascii") === "%PDF-",
 
-      pdfEof:
+      pdfEofValid:
         tail.includes("%%EOF"),
+
+      checksumValid:
+        Boolean(certificate.pdfChecksum) &&
+        checksum === certificate.pdfChecksum,
     };
 
     console.log("\nCERTIFICATE DETAILS:");
     console.log({
-      certificateNo: scopedCertificate.certificateNo,
-      generationState: scopedCertificate.generationState,
-      status: scopedCertificate.status,
-      certificateUrl: scopedCertificate.certificateUrl,
-      pdfSize: scopedCertificate.pdfSize,
-      actualBinarySize: buffer?.length || 0,
+      certificateNo: certificate.certificateNo,
+      generationState: certificate.generationState,
+      status: certificate.status,
+      certificateUrl: certificate.certificateUrl,
+      databasePdfSize: certificate.pdfSize,
+      actualPdfSize: buffer?.length || 0,
+      contentType: certificate.pdfContentType,
     });
 
-    console.log("\nCHECKS:");
+    console.log("\nVALIDATION:");
 
     for (const [name, passed] of Object.entries(checks)) {
       console.log(`${passed ? "PASS" : "FAIL"}: ${name}`);
     }
 
     console.log(
-      "\nRESULT:",
+      "\nFINAL RESULT:",
       Object.values(checks).every(Boolean)
-        ? "PDF_BINARY_PRESENT_AND_VALID"
-        : "PDF_RECORD_REQUIRES_INVESTIGATION"
+        ? "PDF_DATABASE_VALID"
+        : "PDF_DATABASE_REQUIRES_FIX"
     );
   } catch (error) {
-    console.error("\nDIAGNOSTIC_FAILED:", error.message);
+    console.error("\nDIAGNOSTIC FAILED:", error.message);
+
+    if (error.reason) {
+      console.error(
+        "SERVER SELECTION REASON:",
+        error.reason.message || error.reason
+      );
+    }
+
     process.exitCode = 1;
   } finally {
     if (mongoose.connection.readyState !== 0) {
