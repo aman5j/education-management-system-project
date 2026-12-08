@@ -342,6 +342,44 @@ export const getEligibleCertificateResults = async (
 
     const filter = await buildResultFilter(search, instituteId);
 
+    // Release expired browser-generation reservations so they can be retried.
+    // The active reservation window matches the generation endpoint's lock.
+    const generationLockMinutes = Math.max(
+      Number(process.env.CERTIFICATE_GENERATION_LOCK_MINUTES || 15),
+      1
+    );
+
+    const staleGenerationBefore = new Date(
+      Date.now() - generationLockMinutes * 60 * 1000
+    );
+
+    await Certificate.updateMany(
+      {
+        instituteId,
+        generationState: "Generating",
+        generationStartedAt: { $lte: staleGenerationBefore },
+      },
+      {
+        $set: {
+          generationState: "Failed",
+          generationError:
+            "The previous PDF generation did not finish. Please retry certificate generation.",
+          certificateUrl: "",
+        },
+        $unset: {
+          generationToken: 1,
+        },
+        $push: {
+          auditHistory: {
+            action: "GENERATION_FAILED",
+            performedAt: new Date(),
+            remarks:
+              "An expired browser PDF generation reservation was released for retry.",
+          },
+        },
+      }
+    );
+
     // Include both successful and currently active reservations.
     // Failed reservations remain retryable.
     const existingIds = await Certificate.distinct(

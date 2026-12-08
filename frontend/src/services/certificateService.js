@@ -100,6 +100,19 @@ const certificateService = {
     );
   },
 
+  failCertificateGeneration(id, reservationToken, message) {
+    return api.post(
+      `/certificates/${encodeURIComponent(id)}/fail`,
+      { message },
+      {
+        silent: true,
+        headers: {
+          "x-certificate-reservation-token": reservationToken,
+        },
+      }
+    );
+  },
+
 };
 
 export default certificateService;

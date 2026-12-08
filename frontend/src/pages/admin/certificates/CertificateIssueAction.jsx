@@ -143,6 +143,7 @@ const CertificateIssueAction = ({
     setGenerating(true);
 
     let renderedCanvas = null;
+    let reservation = null;
 
     try {
       // Step 1: Reserve generation and obtain the immutable design snapshot.
@@ -152,7 +153,7 @@ const CertificateIssueAction = ({
           selectedDesignId
         );
 
-      const reservation = unwrap(reserveResponse);
+        reservation = unwrap(reserveResponse);
 
       if (
         !reservation?.certificateId ||
@@ -225,7 +226,37 @@ const CertificateIssueAction = ({
         await onGenerated();
       }
     } catch (error) {
-      notification.error(getApiErrorMessage(error));
+      const errorMessage = getApiErrorMessage(error);
+
+      // Release only the reservation created by this browser request.
+      if (
+        reservation?.certificateId &&
+        reservation?.reservationToken
+      ) {
+        try {
+          await certificateService.failCertificateGeneration(
+            reservation.certificateId,
+            reservation.reservationToken,
+            errorMessage
+          );
+        } catch (releaseError) {
+          console.error(
+            "Could not release certificate generation reservation:",
+            releaseError
+          );
+        }
+      }
+
+      notification.error(errorMessage);
+
+      // Refresh the list so the Failed state and retry eligibility appear.
+      if (onGenerated) {
+        try {
+          await onGenerated();
+        } catch (refreshError) {
+          console.error("Certificate list refresh failed:", refreshError);
+        }
+      }
     } finally {
       if (renderedCanvas) {
         renderedCanvas.dispose();

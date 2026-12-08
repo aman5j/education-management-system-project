@@ -22,6 +22,10 @@ import {
 } from "../controllers/certificatePdfUpload.controller.js";
 
 import {
+  failCertificateGeneration,
+} from "../controllers/certificateGenerationFailure.controller.js";
+
+import {
   getAdminCertificatePdf,
 } from "../controllers/certificatePdf.controller.js";
 
@@ -64,6 +68,12 @@ router.post(
   "/:id/finalize",
   uploadCertificatePdfFile,
   finalizeCertificatePdfUpload
+);
+
+// Release a failed browser-based PDF generation reservation.
+router.post(
+  "/:id/fail",
+  failCertificateGeneration
 );
 
 // Protected Admin PDF stream.
