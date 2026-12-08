@@ -43,7 +43,9 @@ const certificateService = {
     return api.post(
       `/certificates/reserve/${encodeURIComponent(resultId)}`,
       { designId },
-      { silent: true, timeout: 60000 }
+      { silent: true, 
+        // timeout: 60000 
+      }
     );
   },
 
@@ -69,7 +71,7 @@ const certificateService = {
       formData,
       {
         silent: true,
-        timeout: 120000,
+        // timeout: 120000,
         headers: {
           "x-certificate-reservation-token": reservationToken,
         },
@@ -96,7 +98,7 @@ const certificateService = {
       {
         responseType: "blob",
         silent: true,
-        timeout: 60000,
+        // timeout: 60000,
       }
     );
   },
@@ -105,7 +107,9 @@ const certificateService = {
     return api.post(
       `/certificates/${encodeURIComponent(id)}/refresh-qr/reserve`,
       {},
-      { silent: true, timeout: 60000 }
+      { silent: true, 
+        // timeout: 60000
+       }
     );
   },
 
@@ -127,7 +131,7 @@ const certificateService = {
       formData,
       {
         silent: true,
-        timeout: 120000,
+        // timeout: 120000,
         headers: {
           "x-certificate-qr-refresh-token": refreshToken,
         },

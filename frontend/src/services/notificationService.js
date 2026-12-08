@@ -9,11 +9,11 @@ export const getNotifications =
       }
     );
 
-export const getUnreadNotificationCount =
-  () =>
-    api.get(
-      "/notifications/unread-count"
-    );
+export const getUnreadNotificationCount = () =>
+  api.get("/notifications/unread-count", {
+    silent: true,
+    // timeout: 8000,
+  });
 
 export const markNotificationAsRead =
   (id) =>

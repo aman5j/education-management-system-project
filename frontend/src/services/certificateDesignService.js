@@ -11,7 +11,7 @@ const certificateDesignService = {
   getById(id, config = {}) {
     return api.get(`${BASE_URL}/${id}`, {
       silent: true,
-      timeout: 60000,
+      // timeout: 60000,
       ...config,
     });
   },

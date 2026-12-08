@@ -144,6 +144,7 @@ export default function CertificateDesignEditor() {
   const sizeRef = useRef(LANDSCAPE);
 
   const [design, setDesign] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [size, setSize] = useState(LANDSCAPE);
   const [customWidth, setCustomWidth] = useState(String(LANDSCAPE.width));
   const [customHeight, setCustomHeight] = useState(String(LANDSCAPE.height));
