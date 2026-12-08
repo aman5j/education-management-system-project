@@ -62,6 +62,18 @@ const certificateService = {
       }
     );
   },
+
+  getCertificatePdf(id) {
+    return api.get(
+      `/certificates/${encodeURIComponent(id)}/pdf`,
+      {
+        responseType: "blob",
+        silent: true,
+        timeout: 60000,
+      }
+    );
+  },
+  
 };
 
 export default certificateService;
