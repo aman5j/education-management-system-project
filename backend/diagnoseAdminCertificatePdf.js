@@ -8,140 +8,97 @@ import Certificate from "./src/models/Certificate.js";
 
 dns.setServers(["1.1.1.1", "8.8.8.8"]);
 
-const [, , certificateId, instituteId] = process.argv;
-
-const getPdfBuffer = (value) => {
-  if (!value) return null;
-  if (Buffer.isBuffer(value)) return value;
-
-  if (Buffer.isBuffer(value.buffer)) {
-    return Buffer.from(value.buffer);
-  }
-
-  if (typeof value.value === "function") {
-    return Buffer.from(value.value(true));
-  }
-
-  try {
-    return Buffer.from(value);
-  } catch {
-    return null;
-  }
-};
+const certificateId = "6b17c573c96e0240b0a44f90";
+const instituteId = "6b043c48e57a8a80613964cf";
 
 const run = async () => {
   try {
+    console.log("Certificate ID:", certificateId, certificateId.length);
+    console.log("Institute ID:", instituteId, instituteId.length);
+
     if (!process.env.MONGO_URI) {
       throw new Error("MONGO_URI is missing from backend/.env");
     }
 
-    if (!mongoose.isValidObjectId(certificateId)) {
-      throw new Error("Pass a valid certificate ID as argument 1.");
-    }
-
-    if (!mongoose.isValidObjectId(instituteId)) {
-      throw new Error("Pass a valid institute ID as argument 2.");
-    }
-
     await mongoose.connect(process.env.MONGO_URI);
 
-    console.log("\n========== ADMIN CERTIFICATE PDF DIAGNOSTIC ==========");
-    console.log("Database:", mongoose.connection.name);
-    console.log("Collection:", Certificate.collection.name);
+    console.log("\nConnected database:", mongoose.connection.name);
+    console.log("Certificate collection:", Certificate.collection.name);
 
-    // Exact query used by the Admin PDF controller.
     const certificate = await Certificate.findOne({
       _id: certificateId,
       instituteId,
     })
       .select(
-        [
-          "_id",
-          "instituteId",
-          "certificateNo",
-          "generationState",
-          "status",
-          "certificateUrl",
-          "pdfSize",
-          "pdfContentType",
-          "+certificatePdfData",
-          "+pdfChecksum",
-        ].join(" ")
+        "_id instituteId certificateNo generationState status certificateUrl pdfSize pdfContentType +certificatePdfData +pdfChecksum"
       )
       .lean();
 
     if (!certificate) {
-      // Read-only check: determine whether this ID exists under
-      // a different institute. Never print the other institute ID.
-      const existsOutsideScope = await Certificate.exists({
+      const exists = await Certificate.exists({
         _id: certificateId,
       });
 
       console.log(
-        "RESULT:",
-        existsOutsideScope
+        "\nRESULT:",
+        exists
           ? "INSTITUTE_SCOPE_MISMATCH"
           : "CERTIFICATE_ID_NOT_FOUND"
       );
-
-      console.log("Certificate found in requested institute: NO");
-      console.log(
-        "Certificate ID exists somewhere in collection:",
-        Boolean(existsOutsideScope)
-      );
-
       return;
     }
 
-    const pdfBuffer = getPdfBuffer(certificate.certificatePdfData);
+    const value = certificate.certificatePdfData;
 
-    const actualChecksum = pdfBuffer
-      ? createHash("sha256").update(pdfBuffer).digest("hex")
+    const buffer = value
+      ? Buffer.isBuffer(value)
+        ? value
+        : Buffer.from(value.buffer || value)
+      : null;
+
+    const checksum = buffer
+      ? createHash("sha256").update(buffer).digest("hex")
       : "";
 
-    const headerValid =
-      pdfBuffer?.subarray(0, 5).toString("ascii") === "%PDF-";
-
-    const eofValid = pdfBuffer
-      ? pdfBuffer
-          .subarray(Math.max(0, pdfBuffer.length - 2048))
+    const tail = buffer
+      ? buffer
+          .subarray(Math.max(0, buffer.length - 2048))
           .toString("latin1")
-          .includes("%%EOF")
-      : false;
-
-    const checksumValid =
-      Boolean(certificate.pdfChecksum) &&
-      actualChecksum === certificate.pdfChecksum;
-
-    const stateValid = certificate.generationState === "Generated";
-    const urlPresent = Boolean(
-      String(certificate.certificateUrl || "").trim()
-    );
-    const binaryPresent = Boolean(pdfBuffer?.length);
-
-    console.log("\nRESULT: CERTIFICATE_FOUND_IN_REQUESTED_INSTITUTE");
-    console.log("Generation state:", certificate.generationState);
-    console.log("Business status:", certificate.status);
-    console.log("PDF URL present:", urlPresent);
-    console.log("PDF binary present:", binaryPresent);
-    console.log("Database PDF size:", certificate.pdfSize);
-    console.log("Actual PDF size:", pdfBuffer?.length || 0);
-    console.log("PDF content type:", certificate.pdfContentType);
-    console.log("PDF header valid:", headerValid);
-    console.log("PDF EOF marker valid:", eofValid);
-    console.log("PDF checksum present:", Boolean(certificate.pdfChecksum));
-    console.log("PDF checksum valid:", checksumValid);
+      : "";
 
     const checks = {
-      stateValid,
-      urlPresent,
-      binaryPresent,
-      headerValid,
-      eofValid,
-      checksumValid,
+      generationStateGenerated:
+        certificate.generationState === "Generated",
+
+      certificateUrlPresent:
+        Boolean(certificate.certificateUrl),
+
+      pdfBinaryPresent:
+        Boolean(buffer?.length),
+
+      pdfHeaderValid:
+        buffer?.subarray(0, 5).toString("ascii") === "%PDF-",
+
+      pdfEofValid:
+        tail.includes("%%EOF"),
+
+      checksumValid:
+        Boolean(certificate.pdfChecksum) &&
+        checksum === certificate.pdfChecksum,
     };
 
-    console.log("\nCHECK SUMMARY:");
+    console.log("\nCERTIFICATE:", {
+      certificateNo: certificate.certificateNo,
+      generationState: certificate.generationState,
+      status: certificate.status,
+      certificateUrl: certificate.certificateUrl,
+      pdfSizeInDatabase: certificate.pdfSize,
+      actualBinarySize: buffer?.length || 0,
+      instituteMatches: String(certificate.instituteId) === instituteId,
+    });
+
+    console.log("\nPDF CHECKS:");
+
     for (const [name, passed] of Object.entries(checks)) {
       console.log(`${passed ? "PASS" : "FAIL"}: ${name}`);
     }
