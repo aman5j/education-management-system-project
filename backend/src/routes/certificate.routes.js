@@ -1,7 +1,9 @@
+
 import express from "express";
 
 import {
-  refreshCertificateQr,
+  reserveCertificateQrRefresh,
+  finalizeCertificateQrRefresh,
 } from "../controllers/certificateQr.controller.js";
 
 import {
@@ -10,6 +12,26 @@ import {
   generateCertificate,
   getCertificateById,
 } from "../controllers/certificate.controller.js";
+
+import {
+  reserveCertificateGeneration,
+} from "../controllers/certificateGeneration.controller.js";
+
+import {
+  finalizeCertificatePdfUpload,
+} from "../controllers/certificatePdfUpload.controller.js";
+
+import {
+  failCertificateGeneration,
+} from "../controllers/certificateGenerationFailure.controller.js";
+
+import {
+  getAdminCertificatePdf,
+} from "../controllers/certificatePdf.controller.js";
+
+import {
+  uploadCertificateFile,
+} from "../middleware/certificatePdfUpload.middleware.js";
 
 import {
   shareCertificate,
@@ -35,7 +57,33 @@ router.get(
   getEligibleCertificateResults
 );
 
-// Generate PDF certificate.
+// Reserve browser-based PDF generation.
+router.post(
+  "/reserve/:resultId",
+  reserveCertificateGeneration
+);
+
+// Upload browser-generated PDF and finalize the reservation.
+router.post(
+  "/:id/finalize",
+  uploadCertificateFile,
+  finalizeCertificatePdfUpload
+);
+
+// Release a failed browser-based PDF generation reservation.
+router.post(
+  "/:id/fail",
+  failCertificateGeneration
+);
+
+// Protected Admin PDF stream.
+// Register before the general /:id detail route.
+router.get(
+  "/:id/pdf",
+  getAdminCertificatePdf
+);
+
+// Existing PDF generation route remains active during migration.
 router.post(
   "/generate/:resultId",
   generateCertificate
@@ -47,10 +95,17 @@ router.patch(
   shareCertificate
 );
 
-
+// Reserve QR refresh using the original saved design snapshot.
 router.post(
-  "/:id/refresh-qr",
-  refreshCertificateQr
+  "/:id/refresh-qr/reserve",
+  reserveCertificateQrRefresh
+);
+
+// Upload the browser-rendered replacement PDF.
+router.post(
+  "/:id/refresh-qr/finalize",
+  uploadCertificateFile,
+  finalizeCertificateQrRefresh
 );
 
 // Certificate detail.

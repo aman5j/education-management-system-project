@@ -1,6 +1,7 @@
-
+﻿
 import mongoose from "mongoose";
 import { randomBytes, randomUUID } from "crypto";
+import fs from "fs/promises";
 
 import Certificate from "../models/Certificate.js";
 import ExamResult from "../models/ExamResult.js";
@@ -15,6 +16,7 @@ import {
   deleteCertificatePdf,
   generateCertificatePdf,
 } from "../services/certificatePdf.service.js";
+import { storeCertificatePdf } from "../services/certificatePdfStorage.service.js";
 
 const fail = (res, status, message) =>
   res.status(status).json({
@@ -243,7 +245,8 @@ export const getCertificates = async (
       failed,
     ] = await Promise.all([
       populateCertificate(
-        Certificate.find(filter)
+           Certificate.find(filter)
+          .select("-certificateDesignSnapshot")
           .sort({ createdAt: -1 })
           .skip((page - 1) * limit)
           .limit(limit)
@@ -341,6 +344,44 @@ export const getEligibleCertificateResults = async (
     ).trim();
 
     const filter = await buildResultFilter(search, instituteId);
+
+    // Release expired browser-generation reservations so they can be retried.
+    // The active reservation window matches the generation endpoint's lock.
+    const generationLockMinutes = Math.max(
+      Number(process.env.CERTIFICATE_GENERATION_LOCK_MINUTES || 15),
+      1
+    );
+
+    const staleGenerationBefore = new Date(
+      Date.now() - generationLockMinutes * 60 * 1000
+    );
+
+    await Certificate.updateMany(
+      {
+        instituteId,
+        generationState: "Generating",
+        generationStartedAt: { $lte: staleGenerationBefore },
+      },
+      {
+        $set: {
+          generationState: "Failed",
+          generationError:
+            "The previous PDF generation did not finish. Please retry certificate generation.",
+          certificateUrl: "",
+        },
+        $unset: {
+          generationToken: 1,
+        },
+        $push: {
+          auditHistory: {
+            action: "GENERATION_FAILED",
+            performedAt: new Date(),
+            remarks:
+              "An expired browser PDF generation reservation was released for retry.",
+          },
+        },
+      }
+    );
 
     // Include both successful and currently active reservations.
     // Failed reservations remain retryable.
@@ -869,45 +910,39 @@ export const generateCertificate = async (
     |--------------------------------------------------------------------------
     */
 
-    const completed =
-      await Certificate.findOneAndUpdate(
-        {
-          _id: certificate._id,
-          instituteId,
-          generationState: "Generating",
-          generationToken,
+    const pdfBuffer = await fs.readFile(pdf.absolutePath);
+    const completed = await storeCertificatePdf({
+      certificateId: certificate._id,
+      instituteId,
+      buffer: pdfBuffer,
+      conditions: {
+        generationState: "Generating",
+        generationToken,
+        status: { $ne: "Revoked" },
+      },
+      set: {
+        generationState: "Generated",
+        certificateUrl: `/api/certificates/${certificate._id}/pdf`,
+        generationError: "",
+      },
+      unset: { generationToken: 1 },
+      push: {
+        auditHistory: {
+          action: "GENERATED",
+          performedBy: performer,
+          remarks: "PDF created and stored in the Certificate record successfully.",
         },
-        {
-          $set: {
-            generationState: "Generated",
-            certificateUrl: pdf.url,
-            generationError: "",
-          },
-
-          $unset: {
-            generationToken: 1,
-          },
-
-          $push: {
-            auditHistory: {
-              action: "GENERATED",
-              performedBy: performer,
-              remarks:
-                "PDF created and stored successfully.",
-            },
-          },
-        },
-        {
-          new: true,
-          runValidators: true,
-        }
-      );
+      },
+    });
 
     if (!completed) {
       throw new Error(
         "Generation lock was lost before completion."
       );
     }
+
+    await deleteCertificatePdf(pdf.url);
+    createdPdfUrl = "";
 
     return res.status(201).json({
       success: true,
@@ -1001,7 +1036,7 @@ export const getCertificateById = async (
     }
 
     const certificate = await populateCertificate(
-      Certificate.findOne({ _id: id, instituteId }),
+      Certificate.findOne({ _id: id, instituteId }).select("-certificateDesignSnapshot"),
       instituteId
     ).lean();
 

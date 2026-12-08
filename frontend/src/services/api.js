@@ -17,7 +17,6 @@ const API_URL = (
 const api = axios.create({
   baseURL: API_URL,
   withCredentials: true,
-  timeout: 15000,
   headers: {
     "Content-Type": "application/json",
   },
@@ -98,7 +97,6 @@ const performInstituteRefresh = async () => {
       {},
       {
         withCredentials: true,
-        timeout: 15000,
         headers: {
           "Content-Type": "application/json",
         },
@@ -154,8 +152,38 @@ const dispatchSessionExpired = (message) => {
   );
 };
 
+// api.interceptors.request.use(
+
+//   (config) => {
+//     if (accessToken) {
+//       config.headers = config.headers || {};
+
+//       config.headers.Authorization =
+//         `Bearer ${accessToken}`;
+//     }
+
+//     return config;
+//   },
+//   (error) => Promise.reject(error)
+// );
+
+
+
 api.interceptors.request.use(
   (config) => {
+    // Axios turns FormData into JSON when Content-Type is application/json.
+    // Remove it so the browser sends real multipart/form-data.
+    if (
+      typeof FormData !== "undefined" &&
+      config.data instanceof FormData
+    ) {
+      if (typeof config.headers?.delete === "function") {
+        config.headers.delete("Content-Type");
+      } else if (config.headers) {
+        delete config.headers["Content-Type"];
+      }
+    }
+
     if (accessToken) {
       config.headers = config.headers || {};
 
@@ -167,6 +195,7 @@ api.interceptors.request.use(
   },
   (error) => Promise.reject(error)
 );
+
 
 api.interceptors.response.use(
   (response) => response,

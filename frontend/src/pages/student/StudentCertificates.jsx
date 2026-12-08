@@ -13,7 +13,10 @@ import {
 } from "react-icons/fi";
 
 import studentPortalService from "../../services/studentPortalService";
-import { getAssetUrl } from "../../utils/assetUrl";
+// import { getAssetUrl } from "../../utils/assetUrl";
+import notification, {
+  getApiErrorMessage,
+} from "../../utils/notification";
 import certificateimage from "../../assets/certificate.png";
 
 import "./StudentCertificates.css";
@@ -48,6 +51,7 @@ export default function StudentCertificates() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [certificateFilter, setCertificateFilter] = useState("all");
+  const [openingCertificateId, setOpeningCertificateId] = useState("");
 
   const loadCertificates = useCallback(async (isRefresh = false) => {
     if (isRefresh) {
@@ -77,17 +81,69 @@ export default function StudentCertificates() {
     loadCertificates();
   }, [loadCertificates]);
 
-  const openCertificate = (pdfUrl) => {
-    if (!pdfUrl) {
-      setError("Certificate PDF is not available.");
+  const openCertificate = async (certificate, mode = "view") => {
+    if (!certificate?.id || openingCertificateId) {
       return;
     }
 
-    window.open(
-      getAssetUrl(pdfUrl),
-      "_blank",
-      "noopener,noreferrer"
-    );
+    // Open a blank tab immediately for View so browser popup blocking
+    // does not prevent the authenticated PDF request from opening.
+    const newTab =
+      mode === "view"
+        ? window.open("about:blank", "_blank")
+        : null;
+
+    if (mode === "view" && !newTab) {
+      notification.warning(
+        "Your browser blocked the PDF window. Allow pop-ups and try again."
+      );
+      return;
+    }
+
+    setOpeningCertificateId(certificate.id);
+
+    try {
+      const blob = await studentPortalService.getMyCertificatePdf(
+        certificate.id
+      );
+
+      if (!(blob instanceof Blob) || blob.size === 0) {
+        throw new Error("The certificate PDF is empty or unavailable.");
+      }
+
+      const pdfBlob = new Blob([blob], {
+        type: "application/pdf",
+      });
+
+      const objectUrl = URL.createObjectURL(pdfBlob);
+
+      if (mode === "download") {
+        const link = document.createElement("a");
+
+        link.href = objectUrl;
+        link.download = `${String(
+          certificate.certificateNo || "certificate"
+        ).replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
+
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      } else if (newTab) {
+        newTab.location.href = objectUrl;
+      }
+
+      window.setTimeout(() => {
+        URL.revokeObjectURL(objectUrl);
+      }, 60000);
+    } catch (error) {
+      if (newTab && !newTab.closed) {
+        newTab.close();
+      }
+
+      notification.error(getApiErrorMessage(error));
+    } finally {
+      setOpeningCertificateId("");
+    }
   };
 
   const filteredCertificates = certificates.filter((certificate) => {
@@ -253,21 +309,25 @@ export default function StudentCertificates() {
                   <button
                     type="button"
                     className="themebtn themebtnline"
-                    onClick={() => openCertificate(certificate.pdfUrl)}
-                    disabled={!certificate.pdfUrl}
+                    onClick={() => openCertificate(certificate, "view")}
+                    disabled={openingCertificateId === certificate.id}
                   >
                     <FiEye />
-                    View Certificate
+                    {openingCertificateId === certificate.id
+                      ? "Opening..."
+                      : "View Certificate"}
                   </button>
 
                   <button
                     type="button"
                     className="themebtn"
-                    onClick={() => openCertificate(certificate.pdfUrl)}
-                    disabled={!certificate.pdfUrl}
+                    onClick={() => openCertificate(certificate, "download")}
+                    disabled={openingCertificateId === certificate.id}
                   >
                     <FiDownload />
-                    Download Certificate
+                    {openingCertificateId === certificate.id
+                      ? "Preparing..."
+                      : "Download Certificate"}
                   </button>
                 </div>
               </div>

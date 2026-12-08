@@ -13,6 +13,7 @@ import {
   Textbox,
   classRegistry,
 } from "fabric";
+import QRCode from "qrcode";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -42,7 +43,22 @@ export const IMAGE_TOKEN_SIZES = {
   "{{institute.ownerSignature}}": { width: 180, height: 80 },
   "{{student.photo}}": { width: 120, height: 150 },
   "{{student.signature}}": { width: 160, height: 70 },
+  "{{certificate.qr}}": { width: 140, height: 140 },
 };
+
+// The design stores only a placeholder box with this token.
+// The real QR is drawn at render time from the certificate's verification URL.
+export const QR_TOKEN = "{{certificate.qr}}";
+const QR_URL_TOKEN = "{{certificate.verificationUrl}}";
+const QR_PREVIEW_TEXT = "PREVIEW-ONLY-NOT-A-VALID-CERTIFICATE";
+
+export const buildQrDataUrl = (text) =>
+  QRCode.toDataURL(text, {
+    errorCorrectionLevel: "M",
+    margin: 2,
+    width: 600,
+    color: { dark: "#000000", light: "#ffffff" },
+  });
 
 export const isImageToken = (token) =>
   Object.prototype.hasOwnProperty.call(IMAGE_TOKEN_SIZES, token);
@@ -333,7 +349,27 @@ const resolveTokens = async ({
 
     if (imageToken) {
       const label = object.dynamicFieldLabel || imageToken;
-      const path = resolveTokenValue(tokenValues, imageToken);
+      let path = "";
+
+      if (imageToken === QR_TOKEN) {
+        const verificationUrl = resolveTokenValue(tokenValues, QR_URL_TOKEN);
+
+        try {
+          path = await buildQrDataUrl(verificationUrl || QR_PREVIEW_TEXT);
+        } catch {
+          warnings.push("The verification QR code could not be created.");
+          canvas.remove(object);
+          continue;
+        }
+
+        if (!verificationUrl) {
+          warnings.push(
+            "The QR code is a sample. A real verification QR is created when the certificate is issued."
+          );
+        }
+      } else {
+        path = resolveTokenValue(tokenValues, imageToken);
+      }
 
       if (!path) {
         missing.add(label);

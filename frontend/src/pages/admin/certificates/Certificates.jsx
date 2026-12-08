@@ -18,6 +18,8 @@ import {
 
 import certificateService from "../../../services/certificateService";
 import CertificateShareAction from "./CertificateShareAction";
+import CertificateIssueAction from "./CertificateIssueAction";
+import CertificateQrRefreshAction from "./CertificateQrRefreshAction";
 import Pagination from "../../../components/common/Pagination";
 import { getAssetUrl } from "../../../utils/assetUrl";
 import notification, {
@@ -341,24 +343,36 @@ const Certificates = () => {
     }
   };
 
-  const handleOpenPdf = (certificateUrl) => {
-    if (!certificateUrl) {
-      notification.warning(
-        "PDF is not available for this certificate."
-      );
+  const handleOpenPdf = async (certificate) => {
+    if (!certificate?._id) {
+      notification.warning("Certificate is not available.");
       return;
     }
 
-    const url = getAssetUrl(certificateUrl);
-
-    if (!url) {
-      notification.error(
-        "Unable to resolve the certificate PDF URL."
+    try {
+      const response = await certificateService.getCertificatePdf(
+        certificate._id
       );
-      return;
-    }
 
-    window.open(url, "_blank", "noopener,noreferrer");
+      const blob = new Blob([response.data], {
+        type: "application/pdf",
+      });
+
+      const url = URL.createObjectURL(blob);
+      const opened = window.open(url, "_blank");
+
+      if (!opened) {
+        URL.revokeObjectURL(url);
+        notification.warning(
+          "Your browser blocked the PDF window. Allow pop-ups and try again."
+        );
+        return;
+      }
+
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+    }
   };
 
   const handlePageChange = (nextPage) => {
@@ -688,7 +702,7 @@ const Certificates = () => {
                     {formatDate(item.result?.publishedAt)}
                   </td>
                   <td className="cg-right">
-                    <button
+                    {/* <button
                       type="button"
                       className="cg-btn cg-btn-primary cg-btn-generate"
                       onClick={() => handleGenerate(item)}
@@ -696,7 +710,12 @@ const Certificates = () => {
                     >
                       {busy ? <FiRefreshCw className="cg-spin" /> : <FiAward />}
                       {busy ? "Generating..." : "Generate"}
-                    </button>
+                    </button> */}
+                    <CertificateIssueAction
+                      result={item}
+                      disabled={Boolean(generatingId)}
+                      onGenerated={() => loadData(true)}
+                    />
                   </td>
                 </tr>
               );
@@ -784,6 +803,11 @@ const Certificates = () => {
                           onShared={() => loadData(true)}
                         />
 
+                      <CertificateQrRefreshAction
+                        certificate={item}
+                        onRefreshed={() => loadData(true)}
+                      />
+
                       <button
                         type="button"
                         className="tablebtn accept"
@@ -794,7 +818,7 @@ const Certificates = () => {
                       <button
                         type="button"
                         className="tablebtn cancle"
-                        onClick={() => handleOpenPdf(item.certificateUrl)}
+                        onClick={() => handleOpenPdf(item)}
                         disabled={!hasPdf}
                       >
                         <FiDownload /> PDF
@@ -859,7 +883,7 @@ const Certificates = () => {
                   <FiAward /> {getCertificateTypeLabel(item.certificateType)}
                 </p>
 
-                <button
+                {/* <button
                   type="button"
                   className="themebtn"
                   onClick={() => handleGenerate(item)}
@@ -867,7 +891,12 @@ const Certificates = () => {
                 >
                   {busy ? <FiRefreshCw className="cg-spin" /> : <FiAward />}
                   {busy ? "Generating..." : "Generate Certificate"}
-                </button>
+                </button> */}
+                <CertificateIssueAction
+                  result={item}
+                  disabled={Boolean(generatingId)}
+                  onGenerated={() => loadData(true)}
+                />
               </article>
             );
           })}
@@ -933,19 +962,24 @@ const Certificates = () => {
                     <button
                       type="button"
                       className="tablebtn cancle"
-                      onClick={() => handleOpenPdf(item.certificateUrl)}
+                      onClick={() => handleOpenPdf(item)}
                     >
                       <FiDownload /> Open PDF
                     </button>
                   )}
 
-                 
-                    <CertificateShareAction
-                      certificate={item}
-                      onShared={() => loadData(true)}
-                    />
-                  
+                  <CertificateShareAction
+                    certificate={item}
+                    onShared={() => loadData(true)}
+                  />
+
+                  <CertificateQrRefreshAction
+                    certificate={item}
+                    onRefreshed={() => loadData(true)}
+                  />
                 </div>
+
+
               </article>
             );
           })}
@@ -1176,11 +1210,7 @@ const Certificates = () => {
                       <button
                         type="button"
                         className="cg-btn cg-btn-primary"
-                        onClick={() =>
-                          handleOpenPdf(
-                            selected.certificateUrl
-                          )
-                        }
+                        onClick={() => handleOpenPdf(selected)}
                       >
                         <FiExternalLink />
                         Open Certificate PDF

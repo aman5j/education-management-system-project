@@ -56,6 +56,12 @@ import {
   getMySharedCertificates,
 } from "../controllers/certificateSharing.controller.js";
 
+
+import {
+  getStudentCertificatePdf,
+} from "../controllers/certificatePdf.controller.js";
+
+
 import {
   authenticate,
   authorizeRoles,
@@ -146,6 +152,13 @@ router.get(
   "/certificates",
   getMySharedCertificates
 );
+
+
+router.get(
+  "/certificates/:id/pdf",
+  getStudentCertificatePdf
+);
+
 
 router.get("/exams", getMyExams);
 router.get("/exams/results", getMyExamResults);

@@ -1,0 +1,423 @@
+diff --git a/backend/src/controllers/certificate.controller.js b/backend/src/controllers/certificate.controller.js
+index dd6acb1..d04ad51 100644
+--- a/backend/src/controllers/certificate.controller.js
++++ b/backend/src/controllers/certificate.controller.js
+@@ -244,6 +244,7 @@ export const getCertificates = async (
+     ] = await Promise.all([
+       populateCertificate(
+         Certificate.find(filter)
++          .select("-certificateDesignSnapshot")
+           .sort({ createdAt: -1 })
+           .skip((page - 1) * limit)
+           .limit(limit)
+@@ -1039,7 +1040,7 @@ export const getCertificateById = async (
+     }
+ 
+     const certificate = await populateCertificate(
+-      Certificate.findOne({ _id: id, instituteId }),
++      Certificate.findOne({ _id: id, instituteId }).select("-certificateDesignSnapshot"),
+       instituteId
+     ).lean();
+ 
+diff --git a/backend/src/controllers/certificateDesign.controller.js b/backend/src/controllers/certificateDesign.controller.js
+index b8b1781..956fcc1 100644
+--- a/backend/src/controllers/certificateDesign.controller.js
++++ b/backend/src/controllers/certificateDesign.controller.js
+@@ -116,24 +116,61 @@ const validateDesignPayload = (body, creating = false) => {
+ };
+ 
+ // GET /api/certificate-designs
++//
++// The list never returns the Fabric JSON (it can be several MB per design and
++// made list requests time out). Each item carries `hasLayout` instead. The
++// full design is loaded by GET /:id (editor) or the reservation snapshot.
+ export const getCertificateDesigns = async (req, res, next) => {
+   try {
+     const instituteId = getInstituteId(req, res);
+     if (!instituteId) return;
+ 
+-    const filter = { instituteId };
++    if (!mongoose.isValidObjectId(instituteId)) {
++      return fail(res, 400, "Institute context is invalid.");
++    }
++
++    const match = { instituteId: new mongoose.Types.ObjectId(String(instituteId)) };
+ 
+     if (["Draft", "Active"].includes(req.query.status)) {
+-      filter.status = req.query.status;
++      match.status = req.query.status;
+     }
+ 
+-    const designs = await CertificateDesign.find(filter)
+-      .sort({ isDefault: -1, updatedAt: -1 })
+-      .lean();
++    const designs = await CertificateDesign.aggregate([
++      { $match: match },
++      { $sort: { isDefault: -1, updatedAt: -1 } },
++      {
++        $project: {
++          name: 1,
++          description: 1,
++          orientation: 1,
++          canvas: 1,
++          status: 1,
++          isDefault: 1,
++          version: 1,
++          createdAt: 1,
++          updatedAt: 1,
++          hasLayout: {
++            $ne: [{ $type: "$designConfiguration.fabric" }, "missing"],
++          },
++        },
++      },
++    ]);
+ 
+     return res.status(200).json({
+       success: true,
+-      data: designs.map(serialize),
++      data: designs.map((item) => ({
++        id: String(item._id),
++        name: item.name,
++        description: item.description || "",
++        orientation: item.orientation,
++        canvas: item.canvas,
++        status: item.status,
++        isDefault: Boolean(item.isDefault),
++        version: item.version,
++        hasLayout: Boolean(item.hasLayout),
++        createdAt: item.createdAt,
++        updatedAt: item.updatedAt,
++      })),
+     });
+   } catch (error) {
+     next(error);
+diff --git a/frontend/src/pages/admin/certificate-designs/CertificateDesignEditor.css b/frontend/src/pages/admin/certificate-designs/CertificateDesignEditor.css
+index d2ade13..e0d705a 100644
+--- a/frontend/src/pages/admin/certificate-designs/CertificateDesignEditor.css
++++ b/frontend/src/pages/admin/certificate-designs/CertificateDesignEditor.css
+@@ -506,4 +506,26 @@
+   .cde-statusbar span:last-child {
+     display: none;
+   }
+-}
+\ No newline at end of file
++}
++.cde-load-actions {
++  display: flex;
++  justify-content: center;
++  gap: 8px;
++  margin-top: 14px;
++}
++
++.cde-load-actions button {
++  padding: 9px 16px;
++  border: 1px solid #2563eb;
++  border-radius: 8px;
++  background: #2563eb;
++  color: #fff;
++  font-weight: 700;
++  cursor: pointer;
++}
++
++.cde-load-actions button + button {
++  background: #fff;
++  color: #334155;
++  border-color: #dce3ec;
++}
+diff --git a/frontend/src/pages/admin/certificate-designs/CertificateDesignEditor.jsx b/frontend/src/pages/admin/certificate-designs/CertificateDesignEditor.jsx
+index a37ab85..2cf4ab3 100644
+--- a/frontend/src/pages/admin/certificate-designs/CertificateDesignEditor.jsx
++++ b/frontend/src/pages/admin/certificate-designs/CertificateDesignEditor.jsx
+@@ -25,6 +25,7 @@ import {
+   FiLock,
+   FiMaximize,
+   FiMinus,
++  FiGrid,
+   FiRotateCcw,
+   FiRotateCw,
+   FiSave,
+@@ -156,6 +157,8 @@ export default function CertificateDesignEditor() {
+   const [busy, setBusy] = useState(false);
+   const [exporting, setExporting] = useState(false);
+   const [loading, setLoading] = useState(true);
++  const [loadError, setLoadError] = useState("");
++  const [loadAttempt, setLoadAttempt] = useState(0);
+   const [canvasReady, setCanvasReady] = useState(false);
+   const [dirty, setDirty] = useState(false);
+   const [overflow, setOverflow] = useState(null);
+@@ -243,14 +246,22 @@ export default function CertificateDesignEditor() {
+   /* ---------------------------------------------------------------- */
+ 
+   useEffect(() => {
+-    let live = true;
++    // AbortController makes the React StrictMode double-run harmless: the
++    // first request is cancelled instead of racing the second one.
++    const controller = new AbortController();
++
++    setLoading(true);
++    setLoadError("");
+ 
+     service
+-      .getById(id)
++      .getById(id, { signal: controller.signal })
+       .then((r) => {
+-        if (!live) return;
+-
+         const d = unwrap(r);
++
++        if (!d?.id) {
++          throw new Error("The server returned an invalid certificate design.");
++        }
++
+         const nextSize =
+           d.canvas?.width > 0 && d.canvas?.height > 0
+             ? { width: Number(d.canvas.width), height: Number(d.canvas.height) }
+@@ -262,19 +273,27 @@ export default function CertificateDesignEditor() {
+         setSize(nextSize);
+         setCustomWidth(String(nextSize.width));
+         setCustomHeight(String(nextSize.height));
++        setLoading(false);
+       })
+       .catch((e) => {
+-        notification.error(getApiErrorMessage(e));
+-        navigate("/admin/certificate-designs", { replace: true });
+-      })
+-      .finally(() => {
+-        if (live) setLoading(false);
++        if (controller.signal.aborted || e?.code === "ERR_CANCELED") return;
++
++        console.error("Certificate design failed to load:", {
++          status: e?.response?.status,
++          code: e?.code,
++          message: e?.message,
++        });
++
++        setLoadError(
++          e?.code === "ECONNABORTED"
++            ? "Loading the design took too long. The design may be large or the server may be slow."
++            : getApiErrorMessage(e)
++        );
++        setLoading(false);
+       });
+ 
+-    return () => {
+-      live = false;
+-    };
+-  }, [id, navigate]);
++    return () => controller.abort();
++  }, [id, loadAttempt]);
+ 
+   /* ---------------------------------------------------------------- */
+   /* Create the Fabric canvas                                          */
+@@ -1176,7 +1195,27 @@ export default function CertificateDesignEditor() {
+     return <div className="cde-loading">Loading editor...</div>;
+   }
+ 
+-  if (!design) return null;
++  if (loadError || !design) {
++    return (
++      <div className="cde-loading" role="alert">
++        <p>
++          <strong>The certificate editor could not be opened.</strong>
++        </p>
++        <p>{loadError || "The design could not be loaded."}</p>
++        <div className="cde-load-actions">
++          <button type="button" onClick={() => setLoadAttempt((n) => n + 1)}>
++            Retry
++          </button>
++          <button
++            type="button"
++            onClick={() => navigate("/admin/certificate-designs")}
++          >
++            Back to designs
++          </button>
++        </div>
++      </div>
++    );
++  }
+ 
+   const isText = Boolean(selected) && typeof selected.text === "string";
+   const isMulti = Boolean(selected) && typeof selected.getObjects === "function";
+@@ -1279,6 +1318,17 @@ export default function CertificateDesignEditor() {
+                 <button type="button" onClick={() => fileRef.current?.click()}>
+                   <FiUpload /> Image
+                 </button>
++                <button
++                  type="button"
++                  onClick={() =>
++                    addDynamicField("{{certificate.qr}}", {
++                      label: "Verification QR code",
++                    })
++                  }
++                  title="Adds a QR code that opens this certificate's verification page"
++                >
++                  <FiGrid /> QR code
++                </button>
+               </div>
+ 
+               <button
+diff --git a/frontend/src/pages/admin/certificate-designs/DynamicCertificateFields.jsx b/frontend/src/pages/admin/certificate-designs/DynamicCertificateFields.jsx
+index ce069dc..d35d6ce 100644
+--- a/frontend/src/pages/admin/certificate-designs/DynamicCertificateFields.jsx
++++ b/frontend/src/pages/admin/certificate-designs/DynamicCertificateFields.jsx
+@@ -51,6 +51,9 @@ const FIELD_GROUPS = [
+     fields: [
+       f("Certificate Number", "certificate.number", "Unique certificate number"),
+       f("Issue Date", "certificate.issueDate", "Certificate issue date"),
++      f("Verification QR Code", "certificate.qr", "Scannable QR that opens the public verification page"),
++      f("Verification Code", "certificate.verificationCode", "Certificate verification code"),
++      f("Verification URL", "certificate.verificationUrl", "Public verification web address"),
+     ],
+   },
+   {
+diff --git a/frontend/src/pages/admin/certificate-designs/certificateCanvasUtils b/frontend/src/pages/admin/certificate-designs/certificateCanvasUtils.js
+similarity index 92%
+rename from frontend/src/pages/admin/certificate-designs/certificateCanvasUtils
+rename to frontend/src/pages/admin/certificate-designs/certificateCanvasUtils.js
+index e9daaf4..e7cbd67 100644
+--- a/frontend/src/pages/admin/certificate-designs/certificateCanvasUtils
++++ b/frontend/src/pages/admin/certificate-designs/certificateCanvasUtils.js
+@@ -6,6 +6,7 @@
+  *    SAME way. Before, each had its own copy of the logic and they drifted.
+  *  - Editor zoom is a screen setting only. It is never stored in the design.
+  */
++import QRCode from "qrcode";
+ import {
+   FabricImage,
+   Rect,
+@@ -42,6 +43,23 @@ export const IMAGE_TOKEN_SIZES = {
+   "{{institute.ownerSignature}}": { width: 180, height: 80 },
+   "{{student.photo}}": { width: 120, height: 150 },
+   "{{student.signature}}": { width: 160, height: 70 },
++  "{{certificate.qr}}": { width: 140, height: 140 },
++};
++
++// The QR is NOT stored in the design as a picture. The design stores a
++// placeholder box carrying this token; the real QR is drawn at render time
++// from the certificate's own verification URL.
++export const QR_TOKEN = "{{certificate.qr}}";
++const QR_URL_TOKEN = "{{certificate.verificationUrl}}";
++const QR_PREVIEW_TEXT = "PREVIEW-ONLY-NOT-A-VALID-CERTIFICATE";
++
++export const buildQrDataUrl = async (text) => {
++  return QRCode.toDataURL(text, {
++    errorCorrectionLevel: "M",
++    margin: 2,
++    width: 600,
++    color: { dark: "#000000", light: "#ffffff" },
++  });
+ };
+ 
+ export const isImageToken = (token) =>
+@@ -333,7 +351,27 @@ const resolveTokens = async ({
+ 
+     if (imageToken) {
+       const label = object.dynamicFieldLabel || imageToken;
+-      const path = resolveTokenValue(tokenValues, imageToken);
++      let path = "";
++
++      if (imageToken === QR_TOKEN) {
++        const verificationUrl = resolveTokenValue(tokenValues, QR_URL_TOKEN);
++
++        try {
++          path = await buildQrDataUrl(verificationUrl || QR_PREVIEW_TEXT);
++        } catch {
++          warnings.push("The verification QR code could not be created.");
++          canvas.remove(object);
++          continue;
++        }
++
++        if (!verificationUrl) {
++          warnings.push(
++            "The QR code is a sample. A real verification QR is created when the certificate is issued."
++          );
++        }
++      } else {
++        path = resolveTokenValue(tokenValues, imageToken);
++      }
+ 
+       if (!path) {
+         missing.add(label);
+diff --git a/frontend/src/pages/admin/certificates/CertificateIssueAction.jsx b/frontend/src/pages/admin/certificates/CertificateIssueAction.jsx
+index e1c197f..4bac2b1 100644
+--- a/frontend/src/pages/admin/certificates/CertificateIssueAction.jsx
++++ b/frontend/src/pages/admin/certificates/CertificateIssueAction.jsx
+@@ -78,7 +78,7 @@ const CertificateIssueAction = ({
+         ? data.filter(
+             (item) =>
+               item.status === "Active" &&
+-              item.designConfiguration?.fabric
++              item.hasLayout
+           )
+         : [];
+ 
+diff --git a/frontend/src/services/api.js b/frontend/src/services/api.js
+index 8710844..b5884e3 100644
+--- a/frontend/src/services/api.js
++++ b/frontend/src/services/api.js
+@@ -156,6 +156,21 @@ const dispatchSessionExpired = (message) => {
+ 
+ api.interceptors.request.use(
+   (config) => {
++    // Axios converts FormData into JSON when the Content-Type header contains
++    // "application/json" (our global default), which turns an uploaded PDF
++    // into {"pdf":{}}. Remove the header so the browser sends real
++    // multipart/form-data with its own boundary.
++    if (
++      typeof FormData !== "undefined" &&
++      config.data instanceof FormData
++    ) {
++      if (typeof config.headers?.delete === "function") {
++        config.headers.delete("Content-Type");
++      } else if (config.headers) {
++        delete config.headers["Content-Type"];
++      }
++    }
++
+     if (accessToken) {
+       config.headers = config.headers || {};
+ 
+diff --git a/frontend/src/services/certificateDesignService.js b/frontend/src/services/certificateDesignService.js
+index e20e58e..5bdf26f 100644
+--- a/frontend/src/services/certificateDesignService.js
++++ b/frontend/src/services/certificateDesignService.js
+@@ -8,8 +8,15 @@ const certificateDesignService = {
+     return api.get(BASE_URL, { params });
+   },
+ 
+-  getById(id) {
+-    return api.get(`${BASE_URL}/${id}`);
++  // The full design includes the Fabric JSON and can be several MB, so it
++  // gets a longer timeout. The editor shows its own error and Retry state,
++  // so the global toast is silenced for this request.
++  getById(id, config = {}) {
++    return api.get(`${BASE_URL}/${id}`, {
++      silent: true,
++      timeout: 60000,
++      ...config,
++    });
+   },
+ 
+   create(payload) {
+diff --git a/frontend/src/services/certificateService.js b/frontend/src/services/certificateService.js
+index a10d923..be9cc1d 100644
+--- a/frontend/src/services/certificateService.js
++++ b/frontend/src/services/certificateService.js
+@@ -42,7 +42,8 @@ const certificateService = {
+     return api.post(
+       `/certificates/reserve/${encodeURIComponent(resultId)}`,
+       { designId },
+-      { silent: true }
++      // The response contains the full design snapshot, which can be large.
++      { silent: true, timeout: 60000 }
+     );
+   },
+ 
+@@ -79,7 +80,7 @@ const certificateService = {
+     return api.post(
+       `/certificates/${encodeURIComponent(id)}/refresh-qr/reserve`,
+       {},
+-      { silent: true }
++      { silent: true, timeout: 60000 }
+     );
+   },
