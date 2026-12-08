@@ -223,7 +223,14 @@ const CertificateIssueAction = ({
       setSelectedDesignId("");
 
       if (onGenerated) {
-        await onGenerated();
+        try {
+          await onGenerated();
+        } catch (refreshError) {
+          console.error(
+            "Certificate was generated, but the list could not be refreshed:",
+            refreshError
+          );
+        }
       }
     } catch (error) {
       const errorMessage = getApiErrorMessage(error);

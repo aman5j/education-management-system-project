@@ -17,7 +17,6 @@ const API_URL = (
 const api = axios.create({
   baseURL: API_URL,
   withCredentials: true,
-  timeout: 15000,
   headers: {
     "Content-Type": "application/json",
   },
@@ -98,7 +97,6 @@ const performInstituteRefresh = async () => {
       {},
       {
         withCredentials: true,
-        timeout: 15000,
         headers: {
           "Content-Type": "application/json",
         },
