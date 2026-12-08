@@ -1,18 +1,18 @@
-
 import mongoose from "mongoose";
 import { randomUUID } from "crypto";
+import fs from "fs/promises";
+import path from "path";
 
 import Certificate from "../models/Certificate.js";
 import InstituteSettings from "../models/InstituteSettings.js";
 
-import {
-  buildCertificateVerificationUrl,
-} from "../services/certificateVerificationUrl.service.js";
+import { buildCertificateVerificationUrl } from "../services/certificateVerificationUrl.service.js";
 
+import { getCertificateOutputDirectory } from "../services/certificatePdf.service.js";
 import {
-  uploadCertificatePdf,
-  deleteCertificatePdfObject,
-} from "../services/certificateStorage.service.js";
+  storeCertificatePdf,
+  validateCertificatePdfBuffer,
+} from "../services/certificatePdfStorage.service.js";
 
 const fail = (res, status, message) =>
   res.status(status).json({
@@ -20,8 +20,7 @@ const fail = (res, status, message) =>
     message,
   });
 
-const actorId = (req) =>
-  req.user?._id || req.user?.id || null;
+const actorId = (req) => req.user?._id || req.user?.id || null;
 
 const getStudentName = (certificate) =>
   String(certificate.studentNameSnapshot || "").trim();
@@ -29,28 +28,29 @@ const getStudentName = (certificate) =>
 const getRefreshToken = (req) =>
   String(req.get("x-certificate-qr-refresh-token") || "").trim();
 
-const validatePdfBuffer = (buffer) => {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 100) {
-    return "The uploaded PDF is missing or incomplete.";
+const releaseRefreshLock = (certificateId, instituteId, refreshToken) =>
+  Certificate.updateOne(
+    { _id: certificateId, instituteId, qrRefreshToken: refreshToken },
+    { $unset: { qrRefreshToken: 1, qrRefreshStartedAt: 1 } }
+  );
+
+const hasLegacyPdf = async (url) => {
+  const fileName = path.basename(String(url || ""));
+  if (
+    !String(url || "").startsWith("/uploads/certificates/") ||
+    !fileName ||
+    !fileName.endsWith(".pdf")
+  )
+    return false;
+  const directory = path.resolve(getCertificateOutputDirectory());
+  const target = path.resolve(directory, fileName);
+  if (!target.startsWith(directory + path.sep)) return false;
+  try {
+    const stat = await fs.stat(target);
+    return stat.isFile() && stat.size >= 100;
+  } catch {
+    return false;
   }
-
-  if (buffer.length > 25 * 1024 * 1024) {
-    return "Certificate PDF cannot exceed 25 MB.";
-  }
-
-  if (buffer.subarray(0, 5).toString("ascii") !== "%PDF-") {
-    return "The uploaded file is not a valid PDF.";
-  }
-
-  const tail = buffer
-    .subarray(Math.max(0, buffer.length - 2048))
-    .toString("latin1");
-
-  if (!tail.includes("%%EOF")) {
-    return "The uploaded PDF is incomplete.";
-  }
-
-  return "";
 };
 
 const buildRefreshTokenValues = ({
@@ -70,26 +70,22 @@ const buildRefreshTokenValues = ({
     "{{institute.country}}": settings.country || "",
     "{{institute.logo}}": settings.logoUrl || "",
 
-    "{{institute.controllerName}}":
-      settings.controllerName || "",
+    "{{institute.controllerName}}": settings.controllerName || "",
 
-    "{{institute.controllerDesignation}}":
-      settings.controllerDesignation || "",
+    "{{institute.controllerDesignation}}": settings.controllerDesignation || "",
 
     "{{institute.controllerSignature}}":
       settings.showControllerSignatureOnCertificate
         ? settings.controllerSignatureUrl || ""
         : "",
 
-    "{{institute.ownerName}}":
-      settings.showOwnerOnCertificate
-        ? settings.ownerName || ""
-        : "",
+    "{{institute.ownerName}}": settings.showOwnerOnCertificate
+      ? settings.ownerName || ""
+      : "",
 
-    "{{institute.ownerSignature}}":
-      settings.showOwnerOnCertificate
-        ? settings.ownerSignatureUrl || ""
-        : "",
+    "{{institute.ownerSignature}}": settings.showOwnerOnCertificate
+      ? settings.ownerSignatureUrl || ""
+      : "",
 
     "{{student.name}}": getStudentName(certificate),
     "{{student.rollNo}}": certificate.rollNoSnapshot || "",
@@ -126,11 +122,7 @@ const buildRefreshTokenValues = ({
  * Creates a short-lived, single-use refresh reservation.
  * Returns the original saved design snapshot, never the current default.
  */
-export const reserveCertificateQrRefresh = async (
-  req,
-  res,
-  next
-) => {
+export const reserveCertificateQrRefresh = async (req, res, next) => {
   const refreshToken = randomUUID();
 
   try {
@@ -149,7 +141,7 @@ export const reserveCertificateQrRefresh = async (
       _id: id,
       instituteId,
     })
-      .select("+certificateStorageKey")
+      .select("+pdfChecksum")
       .lean();
 
     if (!certificate) {
@@ -172,16 +164,10 @@ export const reserveCertificateQrRefresh = async (
     }
 
     if (
-      !certificate.certificateStorageKey ||
-      !certificate.certificateStorageKey.startsWith(
-        `certificates/${instituteId}/`
-      )
+      !certificate.pdfChecksum &&
+      !(await hasLegacyPdf(certificate.certificateUrl))
     ) {
-      return fail(
-        res,
-        409,
-        "This certificate is not stored in private R2. Legacy PDF migration is required before QR refresh."
-      );
+      return fail(res, 409, "The existing certificate PDF is unavailable.");
     }
 
     const design = certificate.certificateDesignSnapshot;
@@ -217,7 +203,8 @@ export const reserveCertificateQrRefresh = async (
       return fail(
         res,
         500,
-        error.message || "Certificate verification URL configuration is invalid."
+        error.message ||
+          "Certificate verification URL configuration is invalid."
       );
     }
 
@@ -231,9 +218,7 @@ export const reserveCertificateQrRefresh = async (
       1
     );
 
-    const staleBefore = new Date(
-      now.getTime() - lockMinutes * 60 * 1000
-    );
+    const staleBefore = new Date(now.getTime() - lockMinutes * 60 * 1000);
 
     const updated = await Certificate.findOneAndUpdate(
       {
@@ -241,7 +226,7 @@ export const reserveCertificateQrRefresh = async (
         instituteId,
         generationState: "Generated",
         status: { $ne: "Revoked" },
-        certificateStorageKey: certificate.certificateStorageKey,
+        pdfChecksum: certificate.pdfChecksum || "",
         $or: [
           { qrRefreshToken: "" },
           { qrRefreshToken: { $exists: false } },
@@ -293,20 +278,16 @@ export const reserveCertificateQrRefresh = async (
 /**
  * POST /api/certificates/:id/refresh-qr/finalize
  *
- * Uploads a browser-rendered PDF to a new private R2 object.
- * The existing R2 object is deleted only after the database swap succeeds.
+ * Atomically replaces the saved PDF in the existing Certificate document.
  */
-export const finalizeCertificateQrRefresh = async (
-  req,
-  res,
-  next
-) => {
-  let newObjectKey = "";
+export const finalizeCertificateQrRefresh = async (req, res, next) => {
+  let certificate = null;
+  let refreshToken = "";
 
   try {
     const { id } = req.params;
     const instituteId = req.institute?.instituteId;
-    const refreshToken = getRefreshToken(req);
+    refreshToken = getRefreshToken(req);
     const pdfFile = req.file;
 
     if (!mongoose.isValidObjectId(id)) {
@@ -329,20 +310,22 @@ export const finalizeCertificateQrRefresh = async (
       return fail(res, 400, "Please upload the refreshed certificate PDF.");
     }
 
-    const pdfError = validatePdfBuffer(pdfFile.buffer);
-
-    if (pdfError) {
-      return fail(res, 400, pdfError);
+    if (pdfFile.mimetype !== "application/pdf")
+      return fail(res, 400, "Only PDF certificate files are allowed.");
+    try {
+      validateCertificatePdfBuffer(pdfFile.buffer);
+    } catch (error) {
+      return fail(res, error.statusCode || 400, error.message);
     }
 
-    const certificate = await Certificate.findOne({
+    certificate = await Certificate.findOne({
       _id: id,
       instituteId,
       generationState: "Generated",
       status: { $ne: "Revoked" },
       qrRefreshToken: refreshToken,
     })
-      .select("+qrRefreshToken +certificateStorageKey")
+      .select("+qrRefreshToken +pdfChecksum")
       .lean();
 
     if (!certificate) {
@@ -353,64 +336,58 @@ export const finalizeCertificateQrRefresh = async (
       );
     }
 
-    const oldObjectKey = certificate.certificateStorageKey;
+    const savedPdf = await Certificate.findOne({
+      _id: certificate._id,
+      instituteId,
+      generationState: "Generated",
+      status: { $ne: "Revoked" },
+      qrRefreshToken: refreshToken,
+    })
+      .select("certificateUrl pdfChecksum +certificatePdfData")
+      .lean();
 
-    if (
-      !oldObjectKey ||
-      !oldObjectKey.startsWith(`certificates/${instituteId}/`)
-    ) {
-      return fail(res, 409, "The original private PDF is unavailable.");
+    const hadMongoPdf = Boolean(savedPdf?.certificatePdfData);
+    if (hadMongoPdf) {
+      try {
+        validateCertificatePdfBuffer(savedPdf.certificatePdfData);
+      } catch {
+        await releaseRefreshLock(certificate._id, instituteId, refreshToken);
+        return fail(res, 409, "The existing certificate PDF is unavailable.");
+      }
+    } else if (!(await hasLegacyPdf(savedPdf?.certificateUrl))) {
+      await releaseRefreshLock(certificate._id, instituteId, refreshToken);
+      return fail(res, 409, "The existing certificate PDF is unavailable.");
     }
 
-    const uploaded = await uploadCertificatePdf({
+    const previousChecksum = savedPdf.pdfChecksum || "";
+    const updated = await storeCertificatePdf({
+      certificateId: certificate._id,
       instituteId,
-      certificateNo: certificate.certificateNo,
       buffer: pdfFile.buffer,
-    });
-
-    newObjectKey = uploaded.objectKey;
-
-    const updated = await Certificate.findOneAndUpdate(
-      {
-        _id: certificate._id,
-        instituteId,
+      conditions: {
         generationState: "Generated",
         status: { $ne: "Revoked" },
         qrRefreshToken: refreshToken,
-        certificateStorageKey: oldObjectKey,
+        pdfChecksum: previousChecksum,
+        ...(hadMongoPdf ? {} : { certificatePdfData: { $exists: false } }),
       },
-      {
-        $set: {
-          certificateStorageKey: newObjectKey,
-          pdfChecksum: uploaded.checksum,
-          pdfSize: uploaded.size,
-          pdfContentType: "application/pdf",
-        },
-        $unset: {
-          qrRefreshToken: 1,
-          qrRefreshStartedAt: 1,
-        },
-        $push: {
-          auditHistory: {
-            action: "QR_REFRESHED",
-            performedBy: actorId(req),
-            performedAt: new Date(),
-            remarks:
-              "Certificate PDF was re-rendered from its original saved design snapshot and safely replaced in private R2 storage.",
-          },
+      set: { certificateUrl: `/api/certificates/${certificate._id}/pdf` },
+      unset: { qrRefreshToken: 1, qrRefreshStartedAt: 1 },
+      push: {
+        auditHistory: {
+          action: "QR_REFRESHED",
+          performedBy: actorId(req),
+          performedAt: new Date(),
+          remarks:
+            "Certificate PDF was re-rendered from its original saved design snapshot and atomically replaced in MongoDB.",
         },
       },
-      {
-        new: true,
-        runValidators: true,
-      }
-    ).select(
-      "_id certificateNo verificationCode status generationState certificateUrl pdfSize"
-    );
+      select:
+        "_id certificateNo verificationCode status generationState certificateUrl pdfSize issueDate certificateDesignSnapshot",
+    });
 
     if (!updated) {
-      await deleteCertificatePdfObject(newObjectKey).catch(() => {});
-      newObjectKey = "";
+      await releaseRefreshLock(certificate._id, instituteId, refreshToken);
 
       return fail(
         res,
@@ -419,20 +396,6 @@ export const finalizeCertificateQrRefresh = async (
       );
     }
 
-    // The database now points to the new object. Only now delete the old one.
-    try {
-      await deleteCertificatePdfObject(oldObjectKey);
-    } catch (cleanupError) {
-      // Keep the successful replacement. The old object is an orphan
-      // and can be cleaned up later; do not roll back the new PDF.
-      console.error(
-        "Old certificate PDF cleanup failed after QR refresh:",
-        cleanupError.message
-      );
-    }
-
-    newObjectKey = "";
-
     return res.status(200).json({
       success: true,
       message:
@@ -440,8 +403,12 @@ export const finalizeCertificateQrRefresh = async (
       data: updated,
     });
   } catch (error) {
-    if (newObjectKey) {
-      await deleteCertificatePdfObject(newObjectKey).catch(() => {});
+    if (certificate && refreshToken) {
+      await releaseRefreshLock(
+        certificate._id,
+        req.institute?.instituteId,
+        refreshToken
+      ).catch(() => {});
     }
 
     next(error);

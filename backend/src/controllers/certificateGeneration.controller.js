@@ -1,4 +1,4 @@
-
+﻿
 import mongoose from "mongoose";
 import { randomBytes, randomUUID } from "crypto";
 
@@ -348,11 +348,6 @@ export const reserveCertificateGeneration = async (
             generationError: "",
             ...snapshotFields,
           },
-          $unset: {
-            certificateStorageKey: 1,
-            pdfChecksum: 1,
-            pdfSize: 1,
-          },
           $push: {
             auditHistory: {
               action: "GENERATING",
@@ -394,11 +389,6 @@ export const reserveCertificateGeneration = async (
             generationError: "",
             certificateUrl: "",
             ...snapshotFields,
-          },
-          $unset: {
-            certificateStorageKey: 1,
-            pdfChecksum: 1,
-            pdfSize: 1,
           },
           $push: {
             auditHistory: {

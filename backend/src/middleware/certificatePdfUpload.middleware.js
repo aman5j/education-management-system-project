@@ -1,7 +1,6 @@
-
 import multer from "multer";
 
-const MAX_PDF_SIZE = 25 * 1024 * 1024;
+const MAX_PDF_SIZE = 10 * 1024 * 1024;
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -24,7 +23,7 @@ const upload = multer({
   },
 });
 
-export const uploadCertificatePdfFile = (req, res, next) => {
+export const uploadCertificateFile = (req, res, next) => {
   upload.single("pdf")(req, res, (error) => {
     if (!error) {
       return next();
@@ -34,7 +33,7 @@ export const uploadCertificatePdfFile = (req, res, next) => {
       if (error.code === "LIMIT_FILE_SIZE") {
         return res.status(413).json({
           success: false,
-          message: "Certificate PDF cannot exceed 25 MB.",
+          message: "Certificate PDF cannot exceed 10 MB.",
         });
       }
 

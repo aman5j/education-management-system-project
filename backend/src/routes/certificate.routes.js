@@ -30,7 +30,7 @@ import {
 } from "../controllers/certificatePdf.controller.js";
 
 import {
-  uploadCertificatePdfFile,
+  uploadCertificateFile,
 } from "../middleware/certificatePdfUpload.middleware.js";
 
 import {
@@ -66,7 +66,7 @@ router.post(
 // Upload browser-generated PDF and finalize the reservation.
 router.post(
   "/:id/finalize",
-  uploadCertificatePdfFile,
+  uploadCertificateFile,
   finalizeCertificatePdfUpload
 );
 
@@ -104,7 +104,7 @@ router.post(
 // Upload the browser-rendered replacement PDF.
 router.post(
   "/:id/refresh-qr/finalize",
-  uploadCertificatePdfFile,
+  uploadCertificateFile,
   finalizeCertificateQrRefresh
 );
 

@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 
 const certificateAuditSchema = new mongoose.Schema(
@@ -81,10 +80,7 @@ const certificateSchema = new mongoose.Schema(
 
     certificateType: {
       type: String,
-      enum: [
-        "COURSE_COMPLETION",
-        "EXAM_PARTICIPATION",
-      ],
+      enum: ["COURSE_COMPLETION", "EXAM_PARTICIPATION"],
       required: true,
     },
 
@@ -198,11 +194,7 @@ const certificateSchema = new mongoose.Schema(
     // PDF generation lifecycle
     generationState: {
       type: String,
-      enum: [
-        "Generating",
-        "Generated",
-        "Failed",
-      ],
+      enum: ["Generating", "Generated", "Failed"],
       default: "Generating",
       index: true,
     },
@@ -239,11 +231,10 @@ const certificateSchema = new mongoose.Schema(
       maxlength: 1000,
     },
 
-    // Private Cloudflare R2 storage metadata.
-    // Never expose certificateStorageKey to frontend clients.
-    certificateStorageKey: {
-      type: String,
-      default: "",
+    // Private PDF binary. Selected only for protected streaming/storage operations.
+    certificatePdfData: {
+      type: Buffer,
+      default: undefined,
       select: false,
     },
 
@@ -274,11 +265,7 @@ const certificateSchema = new mongoose.Schema(
     // Existing business status
     status: {
       type: String,
-      enum: [
-        "Generated",
-        "Shared",
-        "Revoked",
-      ],
+      enum: ["Generated", "Shared", "Revoked"],
       default: "Generated",
       index: true,
     },

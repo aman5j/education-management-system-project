@@ -107,7 +107,7 @@ export default function CertificateQrRefreshAction({
         multiplier: 3,
       });
 
-      // Step 4: Upload the replacement. Backend swaps R2 object safely.
+      // Step 4: Upload the replacement. The backend atomically swaps the saved PDF.
       const finalizeResponse =
         await certificateService.finalizeCertificateQrRefresh(
           reservation.certificateId,

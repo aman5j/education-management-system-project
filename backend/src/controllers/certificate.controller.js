@@ -1,6 +1,7 @@
-
+﻿
 import mongoose from "mongoose";
 import { randomBytes, randomUUID } from "crypto";
+import fs from "fs/promises";
 
 import Certificate from "../models/Certificate.js";
 import ExamResult from "../models/ExamResult.js";
@@ -15,6 +16,7 @@ import {
   deleteCertificatePdf,
   generateCertificatePdf,
 } from "../services/certificatePdf.service.js";
+import { storeCertificatePdf } from "../services/certificatePdfStorage.service.js";
 
 const fail = (res, status, message) =>
   res.status(status).json({
@@ -908,45 +910,39 @@ export const generateCertificate = async (
     |--------------------------------------------------------------------------
     */
 
-    const completed =
-      await Certificate.findOneAndUpdate(
-        {
-          _id: certificate._id,
-          instituteId,
-          generationState: "Generating",
-          generationToken,
+    const pdfBuffer = await fs.readFile(pdf.absolutePath);
+    const completed = await storeCertificatePdf({
+      certificateId: certificate._id,
+      instituteId,
+      buffer: pdfBuffer,
+      conditions: {
+        generationState: "Generating",
+        generationToken,
+        status: { $ne: "Revoked" },
+      },
+      set: {
+        generationState: "Generated",
+        certificateUrl: `/api/certificates/${certificate._id}/pdf`,
+        generationError: "",
+      },
+      unset: { generationToken: 1 },
+      push: {
+        auditHistory: {
+          action: "GENERATED",
+          performedBy: performer,
+          remarks: "PDF created and stored in the Certificate record successfully.",
         },
-        {
-          $set: {
-            generationState: "Generated",
-            certificateUrl: pdf.url,
-            generationError: "",
-          },
-
-          $unset: {
-            generationToken: 1,
-          },
-
-          $push: {
-            auditHistory: {
-              action: "GENERATED",
-              performedBy: performer,
-              remarks:
-                "PDF created and stored successfully.",
-            },
-          },
-        },
-        {
-          new: true,
-          runValidators: true,
-        }
-      );
+      },
+    });
 
     if (!completed) {
       throw new Error(
         "Generation lock was lost before completion."
       );
     }
+
+    await deleteCertificatePdf(pdf.url);
+    createdPdfUrl = "";
 
     return res.status(201).json({
       success: true,
