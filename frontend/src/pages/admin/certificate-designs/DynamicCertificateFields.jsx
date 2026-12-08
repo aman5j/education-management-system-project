@@ -16,7 +16,7 @@ import {
 import instituteSettingsService from "../../../services/instituteSettingsService";
 import api from "../../../services/api";
 import notification from "../../../utils/notification";
-import { isImageToken } from "./certificateCanvasUtils";
+import { isImageToken } from "./certificateCanvasUtils.js";
 
 import "./DynamicCertificateFields.css";
 

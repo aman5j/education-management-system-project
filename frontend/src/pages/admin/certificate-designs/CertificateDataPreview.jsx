@@ -11,7 +11,7 @@ import {
   explainExportError,
   renderCertificate,
   slugify,
-} from "./certificateCanvasUtils";
+} from "./certificateCanvasUtils.js";
 import "./CertificateDataPreview.css";
 
 const unwrap = (response) =>

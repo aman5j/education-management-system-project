@@ -8,7 +8,7 @@ import api from "../../../services/api";
 
 import {
   renderCertificate,
-} from "../certificate-designs/certificateCanvasUtils";
+} from "../certificate-designs/certificateCanvasUtils.js";
 
 import {
   createCertificatePdfBlob,

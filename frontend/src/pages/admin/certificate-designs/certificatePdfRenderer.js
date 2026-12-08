@@ -1,6 +1,6 @@
 
 import { jsPDF } from "jspdf";
-import { canvasToPngBlob, getSafeMultiplier } from "./certificateCanvasUtils";
+import { canvasToPngBlob, getSafeMultiplier } from "./certificateCanvasUtils.js";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const PRINT_MULTIPLIER = 3;

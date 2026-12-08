@@ -64,7 +64,7 @@ import {
   scaleObjects,
   serializeCanvas,
   slugify,
-} from "./certificateCanvasUtils";
+} from "./certificateCanvasUtils.js";
 import "./CertificateDesignEditor.css";
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
