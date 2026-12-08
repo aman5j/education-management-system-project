@@ -21,6 +21,10 @@ import {
 } from "../controllers/certificatePdfUpload.controller.js";
 
 import {
+  getAdminCertificatePdf,
+} from "../controllers/certificatePdf.controller.js";
+
+import {
   uploadCertificatePdfFile,
 } from "../middleware/certificatePdfUpload.middleware.js";
 
@@ -59,6 +63,13 @@ router.post(
   "/:id/finalize",
   uploadCertificatePdfFile,
   finalizeCertificatePdfUpload
+);
+
+// Protected Admin PDF stream.
+// Register before the general /:id detail route.
+router.get(
+  "/:id/pdf",
+  getAdminCertificatePdf
 );
 
 // Existing PDF generation route remains active during migration.

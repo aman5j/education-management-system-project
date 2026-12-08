@@ -261,7 +261,7 @@ export const getMySharedCertificates = async (
       sharedAt: item.sharedAt,
 
       status: "Shared",
-      pdfUrl: item.certificateUrl,
+      pdfUrl: `/api/student-portal/certificates/${item._id}/pdf`,
     }));
 
     return res.status(200).json({
