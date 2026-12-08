@@ -414,6 +414,7 @@
   background: linear-gradient(90deg, var(--marigold), var(--cobalt), #7c3bf5, var(--marigold));
   background-size: 200% 100%;
   animation: lg-slide 5s linear infinite;
+  display: none;
 }
 
 @keyframes lg-slide { to { background-position: 200% 0; } }
