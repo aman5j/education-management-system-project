@@ -401,9 +401,53 @@ const Dashboard = () => {
       )}
 
       {loading ? (
-        <div className="dashboard-loading">
-          <div className="dashboard-spinner" />
-          <span>Loading dashboard...</span>
+        <div className="dbskel" role="status" aria-busy="true" aria-label="Loading dashboard">
+          <div className="dbskel-box dbskel-hero" />
+
+          <div className="db-kpis">
+            {Array.from({ length: 8 }, (_, i) => (
+              <div key={i} className="dbskel-card">
+                <div className="dbskel-box dbskel-icon" />
+                <div className="dbskel-box dbskel-line dbskel-w50" />
+                <div className="dbskel-box dbskel-value" />
+                <div className="dbskel-box dbskel-line dbskel-w70" />
+              </div>
+            ))}
+          </div>
+
+          <div className="db-grid db-g-3-2">
+            <div className="dbskel-card">
+              <div className="dbskel-box dbskel-title" />
+              <div className="dbskel-box dbskel-input" />
+            </div>
+            <div className="dbskel-card">
+              <div className="dbskel-box dbskel-title" />
+              {Array.from({ length: 5 }, (_, i) => (
+                <div key={i} className="dbskel-box dbskel-row" />
+              ))}
+            </div>
+          </div>
+
+          <div className="db-modules">
+            {Array.from({ length: 12 }, (_, i) => (
+              <div key={i} className="dbskel-card">
+                <div className="dbskel-box dbskel-icon" />
+                <div className="dbskel-box dbskel-line dbskel-w70" />
+                <div className="dbskel-box dbskel-value" />
+              </div>
+            ))}
+          </div>
+
+          <div className="db-grid db-g-2-1">
+            <div className="dbskel-card">
+              <div className="dbskel-box dbskel-title" />
+              <div className="dbskel-box dbskel-chart" />
+            </div>
+            <div className="dbskel-card">
+              <div className="dbskel-box dbskel-title" />
+              <div className="dbskel-box dbskel-circle" />
+            </div>
+          </div>
         </div>
       ) : (
         <>
@@ -483,6 +527,7 @@ const Dashboard = () => {
                     </button>
                   )}
                 </div>
+
 
                 {searchOpen && studentSearch.trim().length >= 2 && (
                   <div className="db-results" role="listbox" aria-label="Matching students">

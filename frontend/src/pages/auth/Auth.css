@@ -398,9 +398,9 @@ input:-webkit-autofill:active {
 }
 
 .page-header p {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   color: #64748b;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .themebtn{

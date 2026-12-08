@@ -1,4 +1,3 @@
-
 import React, { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 
@@ -17,6 +16,7 @@ import notification, {
 } from "../../../utils/notification";
 
 import "../../../styles/BatchManagement.css";
+
 
 const DEFAULT_PAGE_SIZE = 10;
 
@@ -53,6 +53,17 @@ const Batches = () => {
     total: 0,
     totalPages: 0,
   });
+
+  // Typing rukne ke 400ms baad hi search chalegi.
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(filters.search), 400);
+    return () => clearTimeout(timer);
+  }, [filters.search]);
+
+  const { course_id: courseId, status } = filters;
+  const hasFilters = Boolean(filters.search || courseId || status);
 
   // Load courses for the course filter.
   useEffect(() => {
@@ -108,7 +119,9 @@ const Batches = () => {
 
       try {
         const response = await getBatches({
-          ...filters,
+          search,
+          course_id: courseId,
+          status,
           page,
           limit,
           sortBy: "createdAt",
@@ -159,7 +172,7 @@ const Batches = () => {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, user, canView, filters, page, limit, refreshKey]);
+  }, [authLoading, user, canView, search, courseId, status, page, limit, refreshKey]);
 
   const handleFilterChange = (event) => {
     const { name, value } = event.target;
@@ -218,11 +231,7 @@ const Batches = () => {
   );
 
   if (authLoading) {
-    return (
-      <div className="batch-page">
-        Checking permissions...
-      </div>
-    );
+    return <div className="batchx-page batchx-message">Checking permissions...</div>;
   }
 
   if (!user) {
@@ -231,62 +240,101 @@ const Batches = () => {
 
   if (!canView) {
     return (
-      <div className="batch-page">
-        <div className="batch-list-error" role="alert">
+      <div className="batchx-page">
+        <div className="batchx-message batchx-denied" role="alert">
           You do not have permission to view batches.
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="batch-page">
-      <div className="batch-page-header">
-        <div>
-          <h1>Batch Management</h1>
-          <p>Manage course batches and seat capacity.</p>
-        </div>
+  // Pehli baar skeleton, uske baad purana data halka dikhta rahega.
+  const firstLoad = loading && batches.length === 0;
+  const isEmpty = !loading && batches.length === 0;
 
-        {canCreate && (
-          <Link to={`${basePath}/add`} className="batch-add-button">
+  return (
+    <div className="batchx-page">
+      
+          <div className="page-header">
+           <div>
+             <h1>Batches</h1>
+                       <p>Manage course batches and seat capacity.</p>
+           </div>
+             {canCreate && (
+          <Link to={`${basePath}/add`} className="themebtn">
             + Add Batch
           </Link>
         )}
-      </div>
+            
+          </div>
+        
 
-      <div className="batch-card">
+      
+      
+
+      
         <BatchFilters
           filters={filters}
           courses={courses}
           onChange={handleFilterChange}
           onReset={handleReset}
         />
+    
 
-        {loading ? (
-          <div className="batch-loading">
-            Loading batches...
+      <div className="batchx-panel common-card" aria-busy={loading}>
+        {firstLoad ? (
+          <div className="batchx-skeletons">
+            <p className="batchx-sr">Loading batches...</p>
+            {[1, 2, 3, 4, 5].map((row) => (
+              <div key={row} className="batchx-skeleton" />
+            ))}
+          </div>
+        ) : isEmpty ? (
+          <div className="batchx-empty">
+            <span className="batchx-empty-icon" aria-hidden="true">📚</span>
+            <h2>{hasFilters ? "No matching batches" : "No batches yet"}</h2>
+            <p>
+              {hasFilters
+                ? "Try a different search or clear the filters."
+                : "Your batches will appear here."}
+            </p>
+            {hasFilters ? (
+              <button type="button" className="batchx-add" onClick={handleReset}>
+                Clear filters
+              </button>
+            ) : (
+              canCreate && (
+                <Link to={`${basePath}/add`} className="batchx-add">
+                  + Add your first batch
+                </Link>
+              )
+            )}
           </div>
         ) : (
           <>
-            <BatchTable
-              batches={batches}
-              onDelete={handleDelete}
-              canView={canView}
-              canEdit={canEdit}
-              canDelete={canDelete}
-            />
+            <div className={`batchx-table ${loading ? "batchx-busy" : ""}`}>
+              <BatchTable
+                batches={batches}
+                onDelete={handleDelete}
+                canView={canView}
+                canEdit={canEdit}
+                canDelete={canDelete}
+              />
+            </div>
 
-            <Pagination
-              page={pagination.page}
-              totalPages={pagination.totalPages}
-              total={pagination.total}
-              itemCount={batches.length}
-              itemLabel="batches"
-              limit={limit}
-              loading={loading}
-              onPageChange={setPage}
-              onLimitChange={handleLimitChange}
-            />
+            <div className="batchx-pager">
+              <Pagination
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                total={pagination.total}
+                itemCount={batches.length}
+                itemLabel="batches"
+                limit={limit}
+                loading={loading}
+                onPageChange={setPage}
+                onLimitChange={handleLimitChange}
+              />
+            </div>
           </>
         )}
       </div>
