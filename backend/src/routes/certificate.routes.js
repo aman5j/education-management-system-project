@@ -2,7 +2,8 @@
 import express from "express";
 
 import {
-  refreshCertificateQr,
+  reserveCertificateQrRefresh,
+  finalizeCertificateQrRefresh,
 } from "../controllers/certificateQr.controller.js";
 
 import {
@@ -84,10 +85,17 @@ router.patch(
   shareCertificate
 );
 
-// Existing QR refresh route remains active during migration.
+// Reserve QR refresh using the original saved design snapshot.
 router.post(
-  "/:id/refresh-qr",
-  refreshCertificateQr
+  "/:id/refresh-qr/reserve",
+  reserveCertificateQrRefresh
+);
+
+// Upload the browser-rendered replacement PDF.
+router.post(
+  "/:id/refresh-qr/finalize",
+  uploadCertificatePdfFile,
+  finalizeCertificateQrRefresh
 );
 
 // Certificate detail.

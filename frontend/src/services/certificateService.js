@@ -73,7 +73,33 @@ const certificateService = {
       }
     );
   },
-  
+
+
+  reserveCertificateQrRefresh(id) {
+    return api.post(
+      `/certificates/${encodeURIComponent(id)}/refresh-qr/reserve`,
+      {},
+      { silent: true }
+    );
+  },
+
+  finalizeCertificateQrRefresh(id, blob, refreshToken) {
+    const formData = new FormData();
+    formData.append("pdf", blob, "certificate-qr-refreshed.pdf");
+
+    return api.post(
+      `/certificates/${encodeURIComponent(id)}/refresh-qr/finalize`,
+      formData,
+      {
+        silent: true,
+        timeout: 120000,
+        headers: {
+          "x-certificate-qr-refresh-token": refreshToken,
+        },
+      }
+    );
+  },
+
 };
 
 export default certificateService;

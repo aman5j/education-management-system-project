@@ -222,6 +222,20 @@ const studentPortalService = {
   },
 
 
+  async getMyCertificatePdf(certificateId) {
+    const response = await api.get(
+      `/student-portal/certificates/${encodeURIComponent(certificateId)}/pdf`,
+      {
+        responseType: "blob",
+        silent: true,
+        timeout: 60000,
+      }
+    );
+
+    return response.data;
+  },
+
+
 };
 
 export default studentPortalService;

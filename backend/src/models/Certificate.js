@@ -219,6 +219,20 @@ const certificateSchema = new mongoose.Schema(
       select: false,
     },
 
+    // Separate lock for QR refresh. Does not alter the original
+    // certificate generation lifecycle or generation timestamp.
+    qrRefreshToken: {
+      type: String,
+      default: "",
+      select: false,
+    },
+
+    qrRefreshStartedAt: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+
     generationError: {
       type: String,
       default: "",
