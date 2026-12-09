@@ -1,0 +1,88 @@
+
+.de-print-guides {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 8;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.de-safe-area-guide {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed #16a34a;
+  background: rgba(22, 163, 74, 0.035);
+}
+
+.de-bleed-guide {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed #e11d48;
+  pointer-events: none;
+}
+
+.de-print-guide-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 12px;
+  color: #64748b;
+  font-size: 10px;
+}
+
+.de-print-guide-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.de-print-guide-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 2px dashed;
+}
+
+.de-print-guide-swatch-safe {
+  border-color: #16a34a;
+}
+
+.de-print-guide-swatch-bleed {
+  border-color: #e11d48;
+}
+
+.de-margin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.de-margin-grid label {
+  min-width: 0;
+}
+
+.de-margin-grid input {
+  width: 100%;
+}
+
+.de-print-warning {
+  margin: 8px 0 12px;
+  padding: 9px;
+  color: #9a3412;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 7px;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.de-print-info {
+  margin: 8px 0 12px;
+  padding: 9px;
+  color: #166534;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 7px;
+  font-size: 10px;
+  line-height: 1.5;
+}
