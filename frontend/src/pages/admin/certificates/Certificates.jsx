@@ -19,7 +19,7 @@ import {
 import certificateService from "../../../services/certificateService";
 import CertificateShareAction from "./CertificateShareAction";
 import CertificateIssueAction from "./CertificateIssueAction";
-import CertificateQrRefreshAction from "./CertificateQrRefreshAction";
+// import CertificateQrRefreshAction from "./CertificateQrRefreshAction";
 import Pagination from "../../../components/common/Pagination";
 import { getAssetUrl } from "../../../utils/assetUrl";
 import notification, {
@@ -803,10 +803,10 @@ const Certificates = () => {
                           onShared={() => loadData(true)}
                         />
 
-                      <CertificateQrRefreshAction
-                        certificate={item}
-                        onRefreshed={() => loadData(true)}
-                      />
+                      {/* <CertificateQrRefreshAction
+                            certificate={item}
+                            onRefreshed={() => loadData(true)}
+                          /> */}
 
                       <button
                         type="button"
@@ -973,10 +973,10 @@ const Certificates = () => {
                     onShared={() => loadData(true)}
                   />
 
-                  <CertificateQrRefreshAction
-                    certificate={item}
-                    onRefreshed={() => loadData(true)}
-                  />
+                  {/* <CertificateQrRefreshAction
+                        certificate={item}
+                        onRefreshed={() => loadData(true)}
+                      /> */}
                 </div>
 
 
