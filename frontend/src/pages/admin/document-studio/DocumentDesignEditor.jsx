@@ -1003,6 +1003,7 @@ const DocumentDesignEditor = () => {
     saveHistory();
   };
 
+useEffect(() => {
   actionsRef.current = {
     saveDesign,
     undo,
@@ -1011,6 +1012,14 @@ const DocumentDesignEditor = () => {
     duplicateSelected,
     nudgeSelected,
   };
+}, [
+  saveDesign,
+  undo,
+  redo,
+  deleteSelected,
+  duplicateSelected,
+  nudgeSelected,
+]);
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -1122,8 +1131,8 @@ const DocumentDesignEditor = () => {
             <h1>{design.name}</h1>
             <p>
               {design.documentType} ·{" "}
-              {canvasRef.current?.getWidth() || design.canvas?.width} ×{" "}
-              {canvasRef.current?.getHeight() || design.canvas?.height} px
+              {pageWidth} ×{" "}
+              {pageHeight} px
               {dirty ? " · Unsaved changes" : ""}
             </p>
           </div>
@@ -1460,8 +1469,8 @@ const DocumentDesignEditor = () => {
         <main className="de-canvas-area">
           {showRulers && (
             <div className="de-ruler-note">
-              Page: {canvasRef.current?.getWidth() || design.canvas?.width} ×{" "}
-              {canvasRef.current?.getHeight() || design.canvas?.height} px
+              Page: {pageWidth} ×{" "}
+              {pageHeight} px
             </div>
           )}
 
@@ -1473,8 +1482,8 @@ const DocumentDesignEditor = () => {
 
           <div className="de-canvas-statusbar">
             <span>
-              {canvasRef.current?.getWidth() || design.canvas?.width} ×{" "}
-              {canvasRef.current?.getHeight() || design.canvas?.height} px
+              {pageWidth} ×{" "}
+              {pageHeight} px
             </span>
             <span>
               Arrow keys: move · Shift + Arrow: 10 px · Ctrl + D: duplicate · Delete: remove
