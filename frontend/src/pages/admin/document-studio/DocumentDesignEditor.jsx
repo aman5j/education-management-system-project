@@ -12,12 +12,12 @@ import {
   FiDownload,
   FiImage,
   FiPlus,
-  FiRedo,
+  FiRotateCw,
   FiSave,
   FiSquare,
   FiTrash2,
   FiType,
-  FiUndo,
+  FiRotateCcw,
   FiZoomIn,
   FiZoomOut,
 } from "react-icons/fi";
@@ -650,7 +650,7 @@ const DocumentDesignEditor = () => {
             onClick={undo}
             disabled={historyIndexRef.current <= 0}
           >
-            <FiUndo /> Undo
+            <FiRotateCcw /> Undo
           </button>
 
           <button
@@ -660,7 +660,7 @@ const DocumentDesignEditor = () => {
               historyIndexRef.current >= historyRef.current.length - 1
             }
           >
-            <FiRedo /> Redo
+            <FiRotateCw /> Redo
           </button>
 
           <div className="de-panel-divider" />
