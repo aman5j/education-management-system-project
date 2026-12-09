@@ -40,6 +40,7 @@ import {
 import documentDesignService from "../../../services/documentDesignService";
 import DocumentRulers from "./components/DocumentRulers";
 import SmartAlignmentGuides from "./components/SmartAlignmentGuides";
+import PrintLayoutGuides from "./components/PrintLayoutGuides";
 
 import {
   serializeDocumentCanvas,
@@ -168,6 +169,17 @@ const DocumentDesignEditor = () => {
   const [scaleOnResize, setScaleOnResize] = useState(true);
   const [showGrid, setShowGrid] = useState(false);
   const [showRulers, setShowRulers] = useState(false);
+  const [showSafeArea, setShowSafeArea] = useState(true);
+  const [showBleed, setShowBleed] = useState(true);
+
+  const [printMargins, setPrintMargins] = useState({
+    top: 40,
+    right: 40,
+    bottom: 40,
+    left: 40,
+  });
+
+  const [bleedSize, setBleedSize] = useState(10);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [snapTolerance, setSnapTolerance] = useState(8);
   const [alignmentGuides, setAlignmentGuides] = useState({
@@ -983,6 +995,15 @@ const DocumentDesignEditor = () => {
     if (preset) applyPageSize(preset.width, preset.height);
   };
 
+  const updatePrintMargin = (side, value) => {
+    const nextValue = clamp(value, 0, 500);
+
+    setPrintMargins((current) => ({
+      ...current,
+      [side]: nextValue,
+    }));
+  };
+
   const fitDesignToPage = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1631,6 +1652,104 @@ const DocumentDesignEditor = () => {
                 <FiMaximize /> Fit design to page
               </button>
 
+              <div className="de-panel-divider" />
+
+              <h2>Print layout guides</h2>
+
+              <label className="de-check-row">
+                <input
+                  type="checkbox"
+                  checked={showSafeArea}
+                  onChange={(event) => setShowSafeArea(event.target.checked)}
+                />
+                Show safe print area
+              </label>
+
+              <label className="de-check-row">
+                <input
+                  type="checkbox"
+                  checked={showBleed}
+                  onChange={(event) => setShowBleed(event.target.checked)}
+                />
+                Show bleed boundary
+              </label>
+
+              <h2>Safe margins (px)</h2>
+
+              <div className="de-margin-grid">
+                {["top", "right", "bottom", "left"].map((side) => (
+                  <label key={side}>
+                    {side.charAt(0).toUpperCase() + side.slice(1)}
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      value={printMargins[side]}
+                      onChange={(event) =>
+                        updatePrintMargin(side, event.target.value)
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+
+              {(() => {
+                const overflowCount = layers.filter(({ object }) => {
+                  const left = Number(object.left) || 0;
+                  const top = Number(object.top) || 0;
+                  const width = object.getScaledWidth?.() || 0;
+                  const height = object.getScaledHeight?.() || 0;
+
+                  return (
+                    left < 0 ||
+                    top < 0 ||
+                    left + width > Number(pageWidth) ||
+                    top + height > Number(pageHeight)
+                  );
+                }).length;
+
+                return overflowCount > 0 ? (
+                  <p className="de-print-warning">
+                    {overflowCount} element(s) may extend outside the page boundary.
+                    Check their position and size before exporting.
+                  </p>
+                ) : (
+                  <p className="de-print-info">
+                    No obvious page overflow detected.
+                  </p>
+                );
+              })()}
+
+              <label>
+                Bleed size (px)
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={bleedSize}
+                  onChange={(event) =>
+                    setBleedSize(clamp(event.target.value, 0, 100))
+                  }
+                />
+              </label>
+
+              <div className="de-print-guide-legend">
+                <span>
+                  <i className="de-print-guide-swatch de-print-guide-swatch-safe" />
+                  Safe area
+                </span>
+                <span>
+                  <i className="de-print-guide-swatch de-print-guide-swatch-bleed" />
+                  Bleed boundary
+                </span>
+              </div>
+
+              <p className="de-help-text">
+                These are visual design guides only. They are not included in saved
+                layouts or exported PDFs. Confirm actual print bleed requirements
+                with your printer.
+              </p>
+
               <p className="de-help-text">
                 The page dimensions are saved with the design. PDF export uses the page dimensions.
               </p>
@@ -1674,6 +1793,16 @@ const DocumentDesignEditor = () => {
                     guides={alignmentGuides}
                     pageWidth={Number(pageWidth)}
                     pageHeight={Number(pageHeight)}
+                />
+
+                <PrintLayoutGuides
+                    pageWidth={Number(pageWidth)}
+                    pageHeight={Number(pageHeight)}
+                    zoom={zoom}
+                    margins={printMargins}
+                    bleed={bleedSize}
+                    showSafeArea={showSafeArea}
+                    showBleed={showBleed}
                 />
             </div>
             </div>

@@ -802,3 +802,30 @@
 }
 
 
+/* Phase 5.3.3 - Print layout guides */
+
+.de-canvas-frame {
+  position: relative;
+  overflow: visible;
+}
+
+.de-canvas-frame .de-print-guides {
+  pointer-events: none;
+}
+
+.de-canvas-scroll {
+  overflow: auto;
+}
+
+.de-margin-grid input {
+  box-sizing: border-box;
+}
+
+.de-print-guide-legend {
+  align-items: center;
+}
+
+.de-print-warning,
+.de-print-info {
+  overflow-wrap: anywhere;
+}
