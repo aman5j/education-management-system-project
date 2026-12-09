@@ -164,6 +164,11 @@ const menuSections = [
         icon: FiGlobe,
         children: [
           { label: "Website Editor", path: "/admin/website-editor" },
+          {
+            label: "Document Studio",
+            path: "/admin/document-studio",
+            icon: FiClipboard,
+          },
           { label: "Pages", path: "/admin/pages" },
           { label: "Media", path: "/admin/media" },
           { label: "SEO", path: "/admin/seo" },
@@ -214,6 +219,7 @@ const PATH_PERMISSION_MAP = {
   "/admin/users": "users.view",
   "/admin/roles": "roles.view",
   "/admin/system-settings": "settings.manage",
+  "/admin/document-studio": "settings.manage",
 };
 
 const canAccessPath = (path, permissions) => {

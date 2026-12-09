@@ -150,6 +150,7 @@ import ExamAnswerSheet from "./pages/admin/exams/ExamAnswerSheet";
 import Certificates from "./pages/admin/certificates/Certificates";
 import CertificateDesigns from "./pages/admin/certificate-designs/CertificateDesigns";
 import CertificateDesignEditor from "./pages/admin/certificate-designs/CertificateDesignEditor";
+import DocumentStudio from "./pages/admin/document-studio/DocumentStudio";
 
 
 // !!!!!!!!_REMOVE_START_!!!!!!!!
@@ -371,6 +372,12 @@ const App = () => {
               <WebsiteEditor />
             </PermissionRoute>
           }
+        />
+
+        {/* Document Studio */}
+        <Route
+          path="document-studio"
+          element={<DocumentStudio />}
         />
 
         <Route
