@@ -42,6 +42,7 @@ import DocumentRulers from "./components/DocumentRulers";
 import SmartAlignmentGuides from "./components/SmartAlignmentGuides";
 import PrintLayoutGuides from "./components/PrintLayoutGuides";
 import WorkspaceGrid from "./components/WorkspaceGrid";
+import DynamicFieldLibrary from "./components/DynamicFieldLibrary";
 
 import {
   DEFAULT_GRID_SPACING,
@@ -94,6 +95,9 @@ const CUSTOM_PROPERTIES = [
   "studioName",
   "studioLocked",
   "studioHidden",
+  "dynamicFieldToken",
+  "dynamicFieldLabel",
+  "dynamicFieldKind",
 ];
 
 const DEFAULT_PROPERTIES = {
@@ -631,6 +635,29 @@ const handleObjectMoving = useCallback((event) => {
 
     refreshSelection();
     saveHistory();
+  };
+
+  const addDynamicField = (field) => {
+    const canvas = canvasRef.current;
+
+    if (!canvas || !field?.token) return;
+
+    const fieldObject = new IText(field.token, {
+      left: Math.max(0, canvas.getWidth() / 2 - 120),
+      top: Math.max(0, canvas.getHeight() / 2 - 15),
+      width: 240,
+      fontFamily: "Arial",
+      fontSize: field.kind === "image" ? 15 : 20,
+      fill: "#3157d5",
+      backgroundColor: "#eef2ff",
+      padding: 5,
+      editable: false,
+      dynamicFieldToken: field.token,
+      dynamicFieldLabel: field.label,
+      dynamicFieldKind: field.kind,
+    });
+
+    addObject(fieldObject, field.label);
   };
 
   const addText = () => {
@@ -1577,6 +1604,12 @@ const handleObjectMoving = useCallback((event) => {
               <button type="button" onClick={() => backgroundInputRef.current?.click()} disabled={!canvasReady}>
                 <FiImage /> Background Image
               </button>
+
+              <DynamicFieldLibrary
+                documentType={design?.documentType}
+                onAddField={addDynamicField}
+                disabled={!canvasReady}
+              />
 
               <input
                 ref={imageInputRef}
