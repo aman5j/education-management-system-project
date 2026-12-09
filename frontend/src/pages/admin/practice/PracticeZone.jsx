@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  FiArchive,
+  FiArrowLeft,
   FiBookOpen,
   FiCheckCircle,
   FiEdit2,
   FiFileText,
   FiPlus,
   FiRefreshCw,
+  FiSave,
   FiSearch,
   FiTrash2,
   FiX,
@@ -30,7 +31,9 @@ import notification, {
 
 import "../../../styles/PracticeZone.css";
 
+
 const DEFAULT_LIMIT = 10;
+const SKELETON_ROWS = 6;
 
 const EMPTY_FORM = {
   title: "",
@@ -42,20 +45,20 @@ const EMPTY_FORM = {
   marksPerQuestion: "1",
 };
 
+/* ---------------------------------------------------------
+   Small helpers
+--------------------------------------------------------- */
+
 const unwrap = (response) => response?.data ?? response;
 
 const getArray = (response, keys = []) => {
   const root = unwrap(response);
   const data = root?.data ?? root;
 
-  if (Array.isArray(data)) {
-    return data;
-  }
+  if (Array.isArray(data)) return data;
 
   for (const key of keys) {
-    if (Array.isArray(data?.[key])) {
-      return data[key];
-    }
+    if (Array.isArray(data?.[key])) return data[key];
   }
 
   return [];
@@ -68,10 +71,7 @@ const formatDate = (value) => {
   if (!value) return "—";
 
   const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "—";
-  }
+  if (Number.isNaN(date.getTime())) return "—";
 
   return date.toLocaleDateString("en-IN", {
     day: "2-digit",
@@ -80,8 +80,8 @@ const formatDate = (value) => {
   });
 };
 
-const getStatusClass = (status) =>
-  `practice-status practice-status-${String(status || "")
+const getBadgeClass = (status) =>
+  `pz-badge pz-badge-${String(status || "")
     .toLowerCase()
     .replace(/\s+/g, "-")}`;
 
@@ -91,6 +91,96 @@ const getInitialStats = () => ({
   draft: 0,
   archived: 0,
 });
+
+// Short plain-language hint shown on hover over each status badge.
+const STATUS_HINT = {
+  Published: "Students can attempt this test",
+  Draft: "Not visible to students yet",
+  Archived: "Hidden from students",
+};
+
+// Fetch the subjects linked to a course (shared by create + edit).
+const fetchLinkedSubjects = async (courseId) => {
+  const courseResponse = await getCourse(courseId);
+  const root = unwrap(courseResponse);
+  const course = root?.data?.course ?? root?.data ?? root;
+
+  if (!Array.isArray(course?.subjects)) return [];
+
+  // Subjects already populated as objects
+  if (course.subjects.some((item) => typeof item === "object")) {
+    return course.subjects;
+  }
+
+  // Subjects are only IDs: look them up
+  const ids = course.subjects.map((item) => String(getId(item)));
+
+  const response = await getSubjects({
+    page: 1,
+    limit: 100,
+    status: "Active",
+  });
+
+  return getArray(response, ["subjects"]).filter((subject) =>
+    ids.includes(String(subject._id))
+  );
+};
+
+/* ---------------------------------------------------------
+   Skeleton loader (table rows shown while tests are loading)
+--------------------------------------------------------- */
+
+function SkeletonRows() {
+  return Array.from({ length: SKELETON_ROWS }).map((_, index) => (
+    <tr key={`skeleton-${index}`} className="pz-skel-row" aria-hidden="true">
+      <td>
+        <span className="pz-skel pz-skel-xs" />
+      </td>
+
+      <td>
+        <span className="pz-skel pz-skel-lg" />
+        <span className="pz-skel pz-skel-sm" />
+      </td>
+
+      <td>
+        <span className="pz-skel pz-skel-md" />
+        <span className="pz-skel pz-skel-sm" />
+      </td>
+
+      <td>
+        <span className="pz-skel pz-skel-xs" />
+      </td>
+
+      <td>
+        <span className="pz-skel pz-skel-xs" />
+      </td>
+
+      <td>
+        <span className="pz-skel pz-skel-xs" />
+      </td>
+
+      <td>
+        <span className="pz-skel pz-skel-pill" />
+      </td>
+
+      <td>
+        <span className="pz-skel pz-skel-md" />
+      </td>
+
+      <td>
+        <div className="pz-row-actions">
+          <span className="pz-skel pz-skel-btn" />
+          <span className="pz-skel pz-skel-btn" />
+          <span className="pz-skel pz-skel-btn" />
+        </div>
+      </td>
+    </tr>
+  ));
+}
+
+/* ---------------------------------------------------------
+   Component
+--------------------------------------------------------- */
 
 export default function PracticeZone() {
   const [courses, setCourses] = useState([]);
@@ -124,6 +214,8 @@ export default function PracticeZone() {
 
   const [error, setError] = useState("");
 
+  const formRef = useRef(null);
+
   const totalQuestions = Number(form.totalQuestions);
   const durationMinutes = Number(form.durationMinutes);
   const marksPerQuestion = Number(form.marksPerQuestion);
@@ -135,19 +227,13 @@ export default function PracticeZone() {
       ? Number((totalQuestions * marksPerQuestion).toFixed(2))
       : 0;
 
-  // ---------------------------------------------------------
-  // LOAD COURSES
-  // ---------------------------------------------------------
+  /* ----------------------- LOAD COURSES ----------------------- */
 
   const loadCourses = useCallback(async () => {
     setLoadingCourses(true);
 
     try {
-      const response = await getCourses({
-        page: 1,
-        limit: 100,
-      });
-
+      const response = await getCourses({ page: 1, limit: 100 });
       setCourses(getArray(response, ["courses"]));
     } catch (err) {
       setError(getApiErrorMessage(err));
@@ -156,28 +242,18 @@ export default function PracticeZone() {
     }
   }, []);
 
-  // ---------------------------------------------------------
-  // LOAD PRACTICE TESTS
-  // Server-side pagination and search
-  // ---------------------------------------------------------
+  /* ------------------- LOAD PRACTICE TESTS -------------------- */
+  // Server-side pagination, search and status filter
 
   const loadTests = useCallback(async () => {
     setLoading(true);
     setError("");
 
     try {
-      const params = {
-        page,
-        limit,
-      };
+      const params = { page, limit };
 
-      if (search.trim()) {
-        params.search = search.trim();
-      }
-
-      if (statusFilter) {
-        params.status = statusFilter;
-      }
+      if (search.trim()) params.search = search.trim();
+      if (statusFilter) params.status = statusFilter;
 
       const response = await getPracticeTests(params);
       const root = unwrap(response);
@@ -201,12 +277,7 @@ export default function PracticeZone() {
     } catch (err) {
       setError(getApiErrorMessage(err));
       setTests([]);
-      setPagination({
-        page,
-        limit,
-        total: 0,
-        totalPages: 0,
-      });
+      setPagination({ page, limit, total: 0, totalPages: 0 });
     } finally {
       setLoading(false);
     }
@@ -224,15 +295,20 @@ export default function PracticeZone() {
   // move back to the last page that still exists.
   useEffect(() => {
     const lastPage = Math.max(pagination.totalPages, 1);
-
-    if (page > lastPage) {
-      setPage(lastPage);
-    }
+    if (page > lastPage) setPage(lastPage);
   }, [page, pagination.totalPages]);
 
-  // ---------------------------------------------------------
-  // COURSE / SUBJECT HANDLING
-  // ---------------------------------------------------------
+  // Bring the form into view when it opens.
+  useEffect(() => {
+    if (formOpen) {
+      formRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }
+  }, [formOpen]);
+
+  /* ------------------ COURSE / SUBJECT HANDLING ------------------ */
 
   const loadSubjectsForCourse = async (courseId) => {
     setSubjects([]);
@@ -243,53 +319,22 @@ export default function PracticeZone() {
       subject_id: "",
     }));
 
-    if (!courseId) {
-      return;
-    }
+    if (!courseId) return;
 
     setLoadingSubjects(true);
     setError("");
 
     try {
-      const courseResponse = await getCourse(courseId);
-      const root = unwrap(courseResponse);
-      const course = root?.data?.course ?? root?.data ?? root;
-
-      let linkedSubjects = [];
-
-      if (Array.isArray(course?.subjects)) {
-        const ids = course.subjects.map((item) =>
-          String(getId(item))
-        );
-
-        if (
-          course.subjects.some(
-            (item) => typeof item === "object"
-          )
-        ) {
-          linkedSubjects = course.subjects;
-        } else {
-          const response = await getSubjects({
-            page: 1,
-            limit: 100,
-            status: "Active",
-          });
-
-          linkedSubjects = getArray(response, ["subjects"]).filter(
-            (subject) => ids.includes(String(subject._id))
-          );
-        }
-      }
-
-      const activeSubjects = linkedSubjects.filter(
+      const linked = await fetchLinkedSubjects(courseId);
+      const active = linked.filter(
         (subject) => subject.status === "Active"
       );
 
-      setSubjects(activeSubjects);
+      setSubjects(active);
 
-      if (!activeSubjects.length) {
+      if (!active.length) {
         setError(
-          "No active linked subjects found. Add subjects to this course first."
+          "No active subjects found for this course. Add subjects to the course first."
         );
       }
     } catch (err) {
@@ -299,52 +344,19 @@ export default function PracticeZone() {
     }
   };
 
-  const loadSubjectsForEdit = async (
-    courseId,
-    selectedSubjectId
-  ) => {
+  const loadSubjectsForEdit = async (courseId, selectedSubjectId) => {
     if (!courseId) return;
 
     setLoadingSubjects(true);
 
     try {
-      const courseResponse = await getCourse(courseId);
-      const root = unwrap(courseResponse);
-      const course = root?.data?.course ?? root?.data ?? root;
+      const linked = [...(await fetchLinkedSubjects(courseId))];
 
-      let linkedSubjects = [];
-
-      if (Array.isArray(course?.subjects)) {
-        const ids = course.subjects.map((item) =>
-          String(getId(item))
-        );
-
-        if (
-          course.subjects.some(
-            (item) => typeof item === "object"
-          )
-        ) {
-          linkedSubjects = course.subjects;
-        } else {
-          const response = await getSubjects({
-            page: 1,
-            limit: 100,
-            status: "Active",
-          });
-
-          linkedSubjects = getArray(response, ["subjects"]).filter(
-            (subject) => ids.includes(String(subject._id))
-          );
-        }
-      }
-
-      // Keep the selected subject available when editing,
-      // provided it is still active.
+      // Keep the already-selected subject available while editing.
       if (
         selectedSubjectId &&
-        !linkedSubjects.some(
-          (subject) =>
-            String(subject._id) === String(selectedSubjectId)
+        !linked.some(
+          (subject) => String(subject._id) === String(selectedSubjectId)
         )
       ) {
         const response = await getSubjects({
@@ -353,23 +365,14 @@ export default function PracticeZone() {
           status: "Active",
         });
 
-        const allSubjects = getArray(response, ["subjects"]);
-
-        const selectedSubject = allSubjects.find(
-          (subject) =>
-            String(subject._id) === String(selectedSubjectId)
+        const selected = getArray(response, ["subjects"]).find(
+          (subject) => String(subject._id) === String(selectedSubjectId)
         );
 
-        if (selectedSubject) {
-          linkedSubjects.push(selectedSubject);
-        }
+        if (selected) linked.push(selected);
       }
 
-      setSubjects(
-        linkedSubjects.filter(
-          (subject) => subject.status === "Active"
-        )
-      );
+      setSubjects(linked.filter((subject) => subject.status === "Active"));
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {
@@ -377,9 +380,7 @@ export default function PracticeZone() {
     }
   };
 
-  // ---------------------------------------------------------
-  // FORM HANDLING
-  // ---------------------------------------------------------
+  /* ------------------------ FORM HANDLING ------------------------ */
 
   const resetForm = () => {
     setForm(EMPTY_FORM);
@@ -417,53 +418,41 @@ export default function PracticeZone() {
 
   const handleChange = (event) => {
     const { name, value } = event.target;
-
-    setForm((current) => ({
-      ...current,
-      [name]: value,
-    }));
+    setForm((current) => ({ ...current, [name]: value }));
   };
 
   const validateForm = () => {
-    if (!form.title.trim()) {
-      return "Please enter a test title.";
-    }
+    if (!form.title.trim()) return "Please enter a test title.";
 
-    if (form.title.trim().length > 150) {
+    if (form.title.trim().length > 150)
       return "Test title cannot exceed 150 characters.";
-    }
 
-    if (form.description.length > 1000) {
+    if (form.description.length > 1000)
       return "Description cannot exceed 1000 characters.";
-    }
 
-    if (!form.course_id || !form.subject_id) {
+    if (!form.course_id || !form.subject_id)
       return "Please select a course and subject.";
-    }
 
     if (
       !Number.isInteger(totalQuestions) ||
       totalQuestions < 1 ||
       totalQuestions > 500
-    ) {
+    )
       return "Questions must be between 1 and 500.";
-    }
 
     if (
       !Number.isInteger(durationMinutes) ||
       durationMinutes < 1 ||
       durationMinutes > 300
-    ) {
+    )
       return "Duration must be between 1 and 300 minutes.";
-    }
 
     if (
       !Number.isFinite(marksPerQuestion) ||
       marksPerQuestion <= 0 ||
       marksPerQuestion > 1000
-    ) {
+    )
       return "Marks per question must be greater than zero.";
-    }
 
     return "";
   };
@@ -494,9 +483,7 @@ export default function PracticeZone() {
     try {
       if (editingId) {
         await updatePracticeTest(editingId, payload);
-        notification.success(
-          "Practice test updated successfully."
-        );
+        notification.success("Practice test updated successfully.");
       } else {
         await createPracticeTest(payload);
         notification.success(
@@ -507,8 +494,7 @@ export default function PracticeZone() {
       resetForm();
       setPage(1);
 
-      // The page state change triggers the list reload.
-      // If already on page 1, explicitly reload.
+      // Changing page triggers a reload. If already on page 1, reload here.
       if (page === 1) {
         await loadTests();
       }
@@ -519,23 +505,17 @@ export default function PracticeZone() {
     }
   };
 
-  // ---------------------------------------------------------
-  // STATUS ACTIONS
-  // ---------------------------------------------------------
+  /* ------------------------ STATUS ACTIONS ------------------------ */
 
   const handleStatusChange = async (test, status) => {
     let confirmed = false;
     let actionLabel = "";
 
     if (status === "Published") {
-      confirmed = await notification.confirmPublish(
-        `"${test.title}"`
-      );
+      confirmed = await notification.confirmPublish(`"${test.title}"`);
       actionLabel = "published";
     } else if (status === "Archived") {
-      confirmed = await notification.confirmArchive(
-        `"${test.title}"`
-      );
+      confirmed = await notification.confirmArchive(`"${test.title}"`);
       actionLabel = "archived";
     } else {
       confirmed = await notification.confirm({
@@ -555,11 +535,7 @@ export default function PracticeZone() {
 
     try {
       await updatePracticeTestStatus(test._id, status);
-
-      notification.success(
-        `Practice test ${actionLabel} successfully.`
-      );
-
+      notification.success(`Practice test ${actionLabel} successfully.`);
       await loadTests();
     } catch (err) {
       notification.error(getApiErrorMessage(err));
@@ -568,14 +544,10 @@ export default function PracticeZone() {
     }
   };
 
-  // ---------------------------------------------------------
-  // DELETE
-  // ---------------------------------------------------------
+  /* ---------------------------- DELETE ---------------------------- */
 
   const handleDelete = async (test) => {
-    const confirmed = await notification.confirmDelete(
-      `"${test.title}"`
-    );
+    const confirmed = await notification.confirmDelete(`"${test.title}"`);
 
     if (!confirmed) return;
 
@@ -584,11 +556,7 @@ export default function PracticeZone() {
 
     try {
       await deletePracticeTest(test._id);
-
-      notification.success(
-        "Practice test deleted successfully."
-      );
-
+      notification.success("Practice test deleted successfully.");
       await loadTests();
     } catch (err) {
       notification.error(getApiErrorMessage(err));
@@ -597,17 +565,15 @@ export default function PracticeZone() {
     }
   };
 
-  // ---------------------------------------------------------
-  // SEARCH / FILTER / PAGINATION
-  // ---------------------------------------------------------
+  /* ------------------ SEARCH / FILTER / PAGINATION ------------------ */
 
   const handleSearchChange = (event) => {
     setSearch(event.target.value);
     setPage(1);
   };
 
-  const handleStatusFilterChange = (event) => {
-    setStatusFilter(event.target.value);
+  const handleTabChange = (value) => {
+    setStatusFilter(value);
     setPage(1);
   };
 
@@ -616,154 +582,106 @@ export default function PracticeZone() {
     setPage(1);
   };
 
-  const handleRefresh = () => {
-    loadTests();
-  };
-
   const totalPages = Math.max(pagination.totalPages, 1);
+  const busy = Boolean(actionId) || saving || loading;
+
+  const tabs = [
+    { value: "", label: "All", count: stats.total },
+    { value: "Published", label: "Published", count: stats.published },
+    { value: "Draft", label: "Draft", count: stats.draft },
+    { value: "Archived", label: "Archived", count: stats.archived },
+  ];
+
+  /* ------------------------------ UI ------------------------------ */
 
   return (
-    <main className="practice-page">
-      <header className="practice-page-header">
-        <div>
-          <span className="practice-eyebrow">
-            PRACTICE / MANAGEMENT
-          </span>
+    <main className="pz-page">
+      {/* ---------- Header ---------- */}
+      {!formOpen && (
+        <header className="page-header">
+          <div>
+            <h1>Practice Zone</h1>
+            <p>
+              Create practice tests for students. Questions are picked
+              automatically from the subject's Question Bank.
+            </p>
+          </div>
 
-          <h1>Practice Zone</h1>
+          <div className="pz-header-actions">
+            <button
+              type="button"
+              className="themebtn themebtnline"
+              onClick={loadTests}
+              disabled={loading}
+            >
+              <FiRefreshCw />
+              Refresh
+            </button>
 
-          <p>
-            Create and manage practice tests using your existing
-            Subject Question Bank.
-          </p>
-        </div>
+            <button
+              type="button"
+              className="themebtn"
+              onClick={openCreate}
+              disabled={saving}
+            >
+              <FiPlus />
+              New Practice Test
+            </button>
+          </div>
+        </header>
+      )}
 
-        <div className="practice-header-actions">
-          <button
-            type="button"
-            className="practice-secondary-btn"
-            onClick={handleRefresh}
-            disabled={loading}
-          >
-            <FiRefreshCw />
-            Refresh
-          </button>
-
-          <button
-            type="button"
-            className="practice-primary-btn"
-            onClick={openCreate}
-            disabled={saving}
-          >
-            <FiPlus />
-            Create Practice Test
-          </button>
-        </div>
-      </header>
-
+      {/* ---------- Error ---------- */}
       {error && (
-        <div
-          className="practice-alert practice-alert-error"
-          role="alert"
-        >
+        <div className="pz-alert" role="alert">
           <span>{error}</span>
 
           <button
             type="button"
             onClick={() => setError("")}
-            aria-label="Dismiss error"
+            aria-label="Dismiss message"
           >
             <FiX />
           </button>
         </div>
       )}
 
-      {/* DATABASE-WIDE STATISTICS */}
-      <section className="practice-stats-grid">
-        <article className="practice-stat-card">
-          <span className="practice-stat-icon">
-            <FiFileText />
-          </span>
-
-          <div>
-            <small>Total Tests</small>
-            <strong>{stats.total}</strong>
-          </div>
-        </article>
-
-        <article className="practice-stat-card">
-          <span className="practice-stat-icon practice-stat-green">
-            <FiCheckCircle />
-          </span>
-
-          <div>
-            <small>Published</small>
-            <strong>{stats.published}</strong>
-          </div>
-        </article>
-
-        <article className="practice-stat-card">
-          <span className="practice-stat-icon practice-stat-orange">
-            <FiEdit2 />
-          </span>
-
-          <div>
-            <small>Draft</small>
-            <strong>{stats.draft}</strong>
-          </div>
-        </article>
-
-        <article className="practice-stat-card">
-          <span className="practice-stat-icon practice-stat-grey">
-            <FiArchive />
-          </span>
-
-          <div>
-            <small>Archived</small>
-            <strong>{stats.archived}</strong>
-          </div>
-        </article>
-      </section>
-
-      {/* CREATE / EDIT FORM */}
+      {/* ---------- Create / Edit form ---------- */}
       {formOpen && (
-        <section className="practice-card practice-form-card">
-          <div className="practice-section-heading">
+
+        
+        <section className="pz-card " ref={formRef}>
+           <div className="page-header">
             <div>
-              <span className="practice-eyebrow">
-                {editingId
-                  ? "EDIT PRACTICE TEST"
-                  : "NEW PRACTICE TEST"}
-              </span>
-
-              <h2>
-                {editingId
-                  ? "Edit Practice Test"
-                  : "Create Practice Test"}
-              </h2>
-
+              <h1>
+                {editingId ? "Edit Practice Test" : "New Practice Test"}
+              </h1>
               <p>
-                Questions will be randomly selected from the
-                selected subject when a student starts an attempt.
+                {editingId
+                  ? "Change the details below and save."
+                  : "Fill in the details below. The test is saved as a Draft, so students cannot see it until you publish it."}
               </p>
             </div>
 
             <button
               type="button"
-              className="practice-icon-btn"
+              className="themebtn"
               onClick={resetForm}
-              aria-label="Close form"
               disabled={saving}
             >
-              <FiX />
+              <FiArrowLeft />
+              Back to list
             </button>
           </div>
 
-          <form onSubmit={handleSubmit}>
-            <div className="practice-form-grid">
-              <label className="practice-field practice-field-wide">
-                Test Title <span>*</span>
+          <form className="common-card" onSubmit={handleSubmit}>
+            {/* Step 1 */}
+            
 
+           <div className="cardbody">
+             <div className="pz-grid pz-grid-2">
+              <div className="input-felid admission-form-full ">
+                <label> Test title <span className="required">*</span></label>
                 <input
                   name="title"
                   value={form.title}
@@ -773,91 +691,79 @@ export default function PracticeZone() {
                   required
                   disabled={saving}
                 />
-              </label>
+              </div>
 
-              <label className="practice-field practice-field-wide">
-                Description
-
+              <div className="input-felid admission-form-full">
+                <label>
+                  Description <em>(optional)</em>
+                </label>
                 <textarea
                   name="description"
                   value={form.description}
                   onChange={handleChange}
-                  rows={3}
+                  rows={2}
                   maxLength={1000}
-                  placeholder="Enter a short description..."
+                  placeholder="A short note students will see about this test"
                   disabled={saving}
                 />
-              </label>
+              </div>
 
-              <label className="practice-field">
-                Select Course <span>*</span>
-
+              <div className="input-felid">
+                <label className="pz-label">
+                  Course  <span className="required">*</span>
+                </label>
                 <select
                   value={form.course_id}
                   onChange={(event) =>
                     loadSubjectsForCourse(event.target.value)
                   }
-                  disabled={
-                    loadingCourses ||
-                    loadingSubjects ||
-                    saving
-                  }
+                  disabled={loadingCourses || loadingSubjects || saving}
                   required
                 >
                   <option value="">
-                    {loadingCourses
-                      ? "Loading courses..."
-                      : "Select course"}
+                    {loadingCourses ? "Loading courses..." : "Choose a course"}
                   </option>
 
                   {courses.map((course) => (
-                    <option
-                      key={course._id}
-                      value={course._id}
-                    >
+                    <option key={course._id} value={course._id}>
                       {course.courseTitle}
                     </option>
                   ))}
                 </select>
-              </label>
+              </div>
 
-              <label className="practice-field">
-                Select Subject <span>*</span>
-
+              <div className="input-felid">
+                <label >
+                  Subject  <span className="required">*</span>
+                </label>
                 <select
                   name="subject_id"
                   value={form.subject_id}
                   onChange={handleChange}
-                  disabled={
-                    !form.course_id ||
-                    loadingSubjects ||
-                    saving
-                  }
+                  disabled={!form.course_id || loadingSubjects || saving}
                   required
                 >
                   <option value="">
                     {loadingSubjects
                       ? "Loading subjects..."
-                      : "Select subject"}
+                      : form.course_id
+                        ? "Choose a subject"
+                        : "Choose a course first"}
                   </option>
 
                   {subjects.map((subject) => (
-                    <option
-                      key={subject._id}
-                      value={subject._id}
-                    >
+                    <option key={subject._id} value={subject._id}>
                       {subject.subjectName}
-                      {subject.subjectCode
-                        ? ` (${subject.subjectCode})`
-                        : ""}
+                      {subject.subjectCode ? ` (${subject.subjectCode})` : ""}
                     </option>
                   ))}
                 </select>
-              </label>
+              </div>
 
-              <label className="practice-field">
-                Number of Questions <span>*</span>
-
+               <div className="input-felid">
+                <label>
+                  Number of questions<span className="required">*</span>
+                </label>
                 <input
                   type="number"
                   name="totalQuestions"
@@ -869,11 +775,12 @@ export default function PracticeZone() {
                   required
                   disabled={saving}
                 />
-              </label>
+              </div>
 
-              <label className="practice-field">
-                Duration (Minutes) <span>*</span>
-
+              <div className="input-felid">
+                <label >
+                  Time limit (minutes) <span className="required">*</span>
+                </label>
                 <input
                   type="number"
                   name="durationMinutes"
@@ -885,11 +792,12 @@ export default function PracticeZone() {
                   required
                   disabled={saving}
                 />
-              </label>
+              </div>
 
-              <label className="practice-field">
-                Marks per Question <span>*</span>
-
+              <div className="input-felid">
+                <label>
+                  Marks for each question  <span className="required">*</span>
+                </label>
                 <input
                   type="number"
                   name="marksPerQuestion"
@@ -901,38 +809,25 @@ export default function PracticeZone() {
                   required
                   disabled={saving}
                 />
-              </label>
-
-              <div className="practice-calculated-card">
-                <span>Total Marks</span>
-                <strong>{totalMarks || "—"}</strong>
-                <small>Automatically calculated</small>
               </div>
             </div>
+           
 
-            <div className="practice-form-note">
+          
+            <p className="pz-note">
               <FiBookOpen />
-
               <span>
-                Make sure the selected subject has enough MCQs in
-                its Question Bank. The backend checks the available
-                question count before saving and publishing.
+                The selected subject needs enough MCQs in its Question Bank.
+                We check this when you save and when you publish.
               </span>
-            </div>
+            </p>
 
-            <div className="practice-form-actions">
-              <button
-                type="button"
-                className="practice-secondary-btn"
-                onClick={resetForm}
-                disabled={saving}
-              >
-                Cancel
-              </button>
-
+           
+           </div>
+            <div className="pz-form-actions">
               <button
                 type="submit"
-                className="practice-primary-btn"
+                className="themebtn"
                 disabled={
                   saving ||
                   loadingSubjects ||
@@ -941,249 +836,206 @@ export default function PracticeZone() {
                   totalMarks <= 0
                 }
               >
-                {saving
-                  ? "Saving..."
-                  : editingId
-                    ? "Update Test"
-                    : "Create Draft"}
+                {saving ? (
+                  "Saving..."
+                ) : editingId ? (
+                  <>
+                    <FiSave />
+                    Save changes
+                  </>
+                ) : (
+                  <>
+                    <FiPlus />
+                    Create test
+                  </>
+                )}
               </button>
             </div>
           </form>
         </section>
       )}
 
-      {/* PRACTICE TEST LIST */}
-      <section className="practice-card">
-        <div className="practice-section-heading practice-list-heading">
-          <div>
-            <h2>Practice Tests</h2>
-
-            <p>
-              {loading
-                ? "Loading practice tests..."
-                : `${pagination.total} test(s) found`}
-            </p>
-          </div>
-
-          <div className="practice-list-filters">
-            <label className="practice-search">
-              <FiSearch />
-
-              <input
-                type="search"
-                value={search}
-                onChange={handleSearchChange}
-                placeholder="Search title, course or subject..."
-                aria-label="Search practice tests"
-              />
-            </label>
-
-            <select
-              value={statusFilter}
-              onChange={handleStatusFilterChange}
+      {/* ---------- Tests list ---------- */}
+      {!formOpen && (
+        <section className="pz-card common-card">
+          <div className="panel-header">
+            <div
+              className="student-profile__tabs"
+              role="group"
               aria-label="Filter by status"
             >
-              <option value="">All Statuses</option>
-              <option value="Draft">Draft</option>
-              <option value="Published">Published</option>
-              <option value="Archived">Archived</option>
-            </select>
+              {tabs.map((tab) => (
+                <button
+                  key={tab.label}
+                  type="button"
+                  className={`pz-tab ${
+                    statusFilter === tab.value ? "active" : ""
+                  }`}
+                  aria-pressed={statusFilter === tab.value}
+                  onClick={() => handleTabChange(tab.value)}
+                >
+                  {tab.label}
+                  <span>{tab.count}</span>
+                </button>
+              ))}
+            </div>
+
+            <div>
+              <div className="input-search">
+                <FiSearch />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={handleSearchChange}
+                  placeholder="Search by title, course or subject"
+                  aria-label="Search practice tests"
+                />
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div className="practice-table-wrap">
-          <table className="practice-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Test</th>
-                <th>Course / Subject</th>
-                <th>Questions</th>
-                <th>Duration</th>
-                <th>Total Marks</th>
-                <th>Status</th>
-                <th>Created</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {loading ? (
+          <div className="common-table-wrapper">
+            <table className="common-table" aria-busy={loading}>
+              <thead>
                 <tr>
-                  <td
-                    colSpan="9"
-                    className="practice-empty"
-                  >
-                    Loading practice tests...
-                  </td>
+                  <th>Test</th>
+                  <th>Course / Subject</th>
+                  <th>Questions</th>
+                  <th>Time</th>
+                  <th>Total Marks</th>
+                  <th>Status</th>
+                  <th>Created</th>
+                  <th>Actions</th>
                 </tr>
-              ) : tests.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan="9"
-                    className="practice-empty"
-                  >
-                    {search.trim() || statusFilter
-                      ? "No practice tests match your search or filter."
-                      : "No practice tests found. Create your first practice test."}
-                  </td>
-                </tr>
-              ) : (
-                tests.map((test, index) => (
-                  <tr key={test._id}>
-                    <td>
-                      {(page - 1) * limit + index + 1}
-                    </td>
+              </thead>
 
-                    <td>
-                      <strong>{test.title}</strong>
-
-                      {test.description && (
-                        <small className="practice-description">
-                          {test.description}
-                        </small>
-                      )}
-                    </td>
-
-                    <td>
+              <tbody>
+                {loading ? (
+                  <SkeletonRows />
+                ) : tests.length === 0 ? (
+                  <tr>
+                    <td colSpan="9" className="pz-empty">
                       <strong>
-                        {test.course_id?.courseTitle || "—"}
+                        {search.trim() || statusFilter
+                          ? "No tests match your search"
+                          : "No practice tests yet"}
                       </strong>
-
-                      <small className="practice-description">
-                        {test.subject_id?.subjectName || "—"}
-                      </small>
-                    </td>
-
-                    <td>{test.totalQuestions}</td>
-
-                    <td>{test.durationMinutes} min</td>
-
-                    <td>{test.totalMarks}</td>
-
-                    <td>
-                      <span className={getStatusClass(test.status)}>
-                        {test.status}
-                      </span>
-                    </td>
-
-                    <td>{formatDate(test.createdAt)}</td>
-
-                    <td>
-                      <div className="practice-row-actions">
-                        <button
-                          type="button"
-                          className="practice-icon-btn"
-                          title="Edit test"
-                          aria-label={`Edit ${test.title}`}
-                          onClick={() => openEdit(test)}
-                          disabled={
-                            Boolean(actionId) ||
-                            saving ||
-                            loading
-                          }
-                        >
-                          <FiEdit2 />
-                        </button>
-
-                        {test.status !== "Published" && (
-                          <button
-                            type="button"
-                            className="practice-icon-btn practice-action-publish"
-                            title="Publish test"
-                            aria-label={`Publish ${test.title}`}
-                            onClick={() =>
-                              handleStatusChange(
-                                test,
-                                "Published"
-                              )
-                            }
-                            disabled={
-                              Boolean(actionId) ||
-                              saving ||
-                              loading
-                            }
-                          >
-                            <FiCheckCircle />
-                          </button>
-                        )}
-
-                        {test.status === "Published" && (
-                          <button
-                            type="button"
-                            className="practice-icon-btn"
-                            title="Move to Draft"
-                            aria-label={`Move ${test.title} to Draft`}
-                            onClick={() =>
-                              handleStatusChange(test, "Draft")
-                            }
-                            disabled={
-                              Boolean(actionId) ||
-                              saving ||
-                              loading
-                            }
-                          >
-                            <FiEdit2 />
-                          </button>
-                        )}
-
-                        {test.status !== "Archived" && (
-                          <button
-                            type="button"
-                            className="practice-icon-btn"
-                            title="Archive test"
-                            aria-label={`Archive ${test.title}`}
-                            onClick={() =>
-                              handleStatusChange(
-                                test,
-                                "Archived"
-                              )
-                            }
-                            disabled={
-                              Boolean(actionId) ||
-                              saving ||
-                              loading
-                            }
-                          >
-                            <FiArchive />
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          className="practice-icon-btn practice-action-delete"
-                          title="Delete test"
-                          aria-label={`Delete ${test.title}`}
-                          onClick={() => handleDelete(test)}
-                          disabled={
-                            Boolean(actionId) ||
-                            saving ||
-                            loading
-                          }
-                        >
-                          <FiTrash2 />
-                        </button>
-                      </div>
+                      {search.trim() || statusFilter
+                        ? "Try a different word or choose another status tab."
+                        : "Click “New Practice Test” to create your first one."}
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                ) : (
+                  tests.map((test, index) => {
+                    const isWorking = actionId === test._id;
 
-        <Pagination
-          page={page}
-          totalPages={totalPages}
-          total={pagination.total}
-          itemCount={tests.length}
-          itemLabel="practice tests"
-          limit={limit}
-          loading={loading}
-          onPageChange={setPage}
-          onLimitChange={handleLimitChange}
-        />
-      </section>
+                    return (
+                      <tr key={test._id}>
+                        
+
+                        <td>
+                          <strong className="tabletitle">{test.title}</strong>
+                          {test.description && (
+                            <small className="pz-cell-sub">
+                              {test.description}
+                            </small>
+                          )}
+                        </td>
+
+                        <td>
+                          <strong className="tabletitle">
+                            {test.course_id?.courseTitle || "—"}
+                          </strong>
+                          <small className="pz-cell-sub">
+                            {test.subject_id?.subjectName || "—"}
+                          </small>
+                        </td>
+
+                        <td>{test.totalQuestions}</td>
+                        <td>{test.durationMinutes} min</td>
+                        <td>{test.totalMarks}</td>
+
+                        <td>
+                          <span
+                            className={getBadgeClass(test.status)}
+                            title={STATUS_HINT[test.status] || ""}
+                          >
+                            {test.status}
+                          </span>
+                        </td>
+
+                        <td>{formatDate(test.createdAt)}</td>
+
+                        <td>
+                          <div className="pz-row-actions">
+                            <button
+                              type="button"
+                              className="tablebtn pending"
+                              onClick={() => openEdit(test)}
+                              disabled={busy}
+                            >
+                              <FiEdit2 />
+                              Edit
+                            </button>
+
+                            {test.status !== "Published" ? (
+                              <button
+                                type="button"
+                                className="tablebtn accept"
+                                onClick={() =>
+                                  handleStatusChange(test, "Published")
+                                }
+                                disabled={busy}
+                              >
+                                <FiCheckCircle />
+                                {isWorking ? "Please wait..." : "Publish"}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="tablebtn "
+                                onClick={() =>
+                                  handleStatusChange(test, "Draft")
+                                }
+                                disabled={busy}
+                              >
+                                <FiFileText />
+                                {isWorking ? "Please wait..." : "Move to Draft"}
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              className="tablebtn cancle"
+                              onClick={() => handleDelete(test)}
+                              disabled={busy}
+                            >
+                              <FiTrash2 />
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            total={pagination.total}
+            itemCount={tests.length}
+            itemLabel="practice tests"
+            limit={limit}
+            loading={loading}
+            onPageChange={setPage}
+            onLimitChange={handleLimitChange}
+          />
+        </section>
+      )}
     </main>
   );
 }
