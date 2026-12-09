@@ -39,6 +39,7 @@ import {
 
 import documentDesignService from "../../../services/documentDesignService";
 import DocumentRulers from "./components/DocumentRulers";
+import SmartAlignmentGuides from "./components/SmartAlignmentGuides";
 
 import {
   serializeDocumentCanvas,
@@ -167,6 +168,12 @@ const DocumentDesignEditor = () => {
   const [scaleOnResize, setScaleOnResize] = useState(true);
   const [showGrid, setShowGrid] = useState(false);
   const [showRulers, setShowRulers] = useState(false);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [snapTolerance, setSnapTolerance] = useState(8);
+  const [alignmentGuides, setAlignmentGuides] = useState({
+    x: [],
+    y: [],
+  });
   const [properties, setProperties] = useState(DEFAULT_PROPERTIES);
 
   const updateHistoryState = useCallback(() => {
@@ -269,6 +276,123 @@ const DocumentDesignEditor = () => {
     refreshSelection();
   }, [refreshSelection]);
 
+  const handleObjectMoving = useCallback((event) => {
+    const canvas = canvasRef.current;
+    const target = event?.target;
+
+    if (!canvas || !target || target.studioLocked) return;
+
+    if (!snapEnabled) {
+      setAlignmentGuides({ x: [], y: [] });
+      return;
+    }
+
+    const pageWidth = canvas.getWidth();
+    const pageHeight = canvas.getHeight();
+
+    const targetBounds = target.getBoundingRect();
+
+    const targetX = [
+      { value: targetBounds.left, offset: 0 },
+      {
+        value: targetBounds.left + targetBounds.width / 2,
+        offset: targetBounds.width / 2,
+      },
+      {
+        value: targetBounds.left + targetBounds.width,
+        offset: targetBounds.width,
+      },
+    ];
+
+    const targetY = [
+      { value: targetBounds.top, offset: 0 },
+      {
+        value: targetBounds.top + targetBounds.height / 2,
+        offset: targetBounds.height / 2,
+      },
+      {
+        value: targetBounds.top + targetBounds.height,
+        offset: targetBounds.height,
+      },
+    ];
+
+    const otherObjects = canvas
+      .getObjects()
+      .filter(
+        (object) =>
+          object !== target &&
+          object.visible !== false &&
+          !object.studioHidden
+      )
+      .map((object) => object.getBoundingRect());
+
+    const xCandidates = [
+      { value: 0, type: "page" },
+      { value: pageWidth / 2, type: "page" },
+      { value: pageWidth, type: "page" },
+      ...otherObjects.flatMap((bounds) => [
+        { value: bounds.left, type: "object" },
+        { value: bounds.left + bounds.width / 2, type: "object" },
+        { value: bounds.left + bounds.width, type: "object" },
+      ]),
+    ];
+
+    const yCandidates = [
+      { value: 0, type: "page" },
+      { value: pageHeight / 2, type: "page" },
+      { value: pageHeight, type: "page" },
+      ...otherObjects.flatMap((bounds) => [
+        { value: bounds.top, type: "object" },
+        { value: bounds.top + bounds.height / 2, type: "object" },
+        { value: bounds.top + bounds.height, type: "object" },
+      ]),
+    ];
+
+    const findSnap = (targetPoints, candidates) => {
+      let best = null;
+
+      targetPoints.forEach((point) => {
+        candidates.forEach((candidate) => {
+          const difference = candidate.value - point.value;
+          const distance = Math.abs(difference);
+
+          if (
+            distance <= snapTolerance &&
+            (!best || distance < best.distance)
+          ) {
+            best = {
+              difference,
+              distance,
+              guide: candidate.value,
+            };
+          }
+        });
+      });
+
+      return best;
+    };
+
+    const snapX = findSnap(targetX, xCandidates);
+    const snapY = findSnap(targetY, yCandidates);
+
+    if (snapX) {
+      target.set("left", (target.left || 0) + snapX.difference);
+      target.setCoords();
+    }
+
+    if (snapY) {
+      target.set("top", (target.top || 0) + snapY.difference);
+      target.setCoords();
+    }
+
+    setAlignmentGuides({
+      x: snapX ? [snapX.guide] : [],
+      y: snapY ? [snapY.guide] : [],
+    });
+
+    canvas.requestRenderAll();
+  }, [snapEnabled, snapTolerance]);
+
   // Load the existing institute-scoped generic document design.
   useEffect(() => {
     let active = true;
@@ -338,10 +462,16 @@ const DocumentDesignEditor = () => {
       saveHistory();
     };
 
+    const clearAlignmentGuides = () => {
+      setAlignmentGuides({ x: [], y: [] });
+    };
+
     canvas.on("selection:created", onSelection);
     canvas.on("selection:updated", onSelection);
     canvas.on("selection:cleared", onSelection);
     canvas.on("object:modified", onObjectChanged);
+    canvas.on("object:moving", handleObjectMoving);
+    canvas.on("mouse:up", clearAlignmentGuides);
     canvas.on("object:added", refreshLayers);
     canvas.on("object:removed", refreshLayers);
 
@@ -383,6 +513,9 @@ const DocumentDesignEditor = () => {
       canvas.off("selection:updated", onSelection);
       canvas.off("selection:cleared", onSelection);
       canvas.off("object:modified", onObjectChanged);
+      canvas.off("object:moving", handleObjectMoving);
+      canvas.off("mouse:up", clearAlignmentGuides);
+      setAlignmentGuides({ x: [], y: [] });
       canvas.off("object:added", refreshLayers);
       canvas.off("object:removed", refreshLayers);
       canvas.dispose();
@@ -395,6 +528,7 @@ const DocumentDesignEditor = () => {
     refreshSelection,
     saveHistory,
     updateHistoryState,
+    handleObjectMoving,
   ]);
 
   useEffect(() => {
@@ -1319,6 +1453,31 @@ const DocumentDesignEditor = () => {
                 <input type="checkbox" checked={showRulers} onChange={(event) => setShowRulers(event.target.checked)} />
                 Show rulers
               </label>
+              
+              <label className="de-check-row">
+                <input
+                  type="checkbox"
+                  checked={snapEnabled}
+                  onChange={(event) => {
+                    setSnapEnabled(event.target.checked);
+                    setAlignmentGuides({ x: [], y: [] });
+                  }}
+                />
+                Smart snapping
+              </label>
+
+              <label className="de-snap-tolerance">
+                Snap tolerance: {snapTolerance} px
+                <input
+                  type="range"
+                  min="2"
+                  max="20"
+                  step="1"
+                  value={snapTolerance}
+                  onChange={(event) => setSnapTolerance(Number(event.target.value))}
+                />
+              </label>
+
               <p className="de-help-text">
                 Grid, rulers and snap controls are workspace settings. Smart snapping guides will be added in the next refinement.
               </p>
@@ -1510,6 +1669,12 @@ const DocumentDesignEditor = () => {
             >
             <div className="de-canvas-frame">
                 <canvas ref={canvasElementRef} />
+
+                <SmartAlignmentGuides
+                    guides={alignmentGuides}
+                    pageWidth={Number(pageWidth)}
+                    pageHeight={Number(pageHeight)}
+                />
             </div>
             </div>
         </div>
