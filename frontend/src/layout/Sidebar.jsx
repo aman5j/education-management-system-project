@@ -171,15 +171,15 @@ const menuSections = [
         icon: FiGlobe,
         children: [
           { label: "Website Editor", path: "/admin/website-editor" },
-          {
-            label: "Document Studio",
-            path: "/admin/document-studio",
-            icon: FiClipboard,
-          },
           { label: "Pages", path: "/admin/pages" },
           { label: "Media", path: "/admin/media" },
           { label: "SEO", path: "/admin/seo" },
         ],
+      },
+      {
+        label: "Document Studio",
+        path: "/admin/document-studio",
+        icon: FiClipboard,
       },
       { label: "Reports", path: "/admin/reports", icon: FiBarChart2 },
       { label: "Settings/Profile", path: "/admin/profile", icon: FiSettings },
