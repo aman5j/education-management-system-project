@@ -227,3 +227,65 @@
 @media (max-width: 560px) {
   .pa-facts { grid-template-columns: 1fr; }
 }
+/* =====================================================
+   SKELETON LOADER + CENTERED EMPTY STATE
+   ===================================================== */
+
+/* Shimmer block */
+.pa-sk {
+  display: block;
+  background: linear-gradient(90deg, #eceef3 25%, #f7f8fb 37%, #eceef3 63%);
+  background-size: 400% 100%;
+  animation: pa-shimmer 1.4s ease infinite;
+}
+
+@keyframes pa-shimmer {
+  0%   { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+/* Vertical stack of skeleton lines */
+.pa-sk-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+/* Skeleton page header / question header row */
+.pa-sk-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.pa-sk-row td {
+  vertical-align: middle;
+}
+
+/* Centered "no result" message */
+.pa-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 220px;
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--muted, #6b7280);
+}
+
+.pa-empty-state svg {
+  font-size: 38px;
+  opacity: 0.6;
+}
+
+.pa-empty-state p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}

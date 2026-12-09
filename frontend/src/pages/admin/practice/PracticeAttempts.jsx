@@ -9,8 +9,6 @@ import {
   FiMinusCircle,
   FiRefreshCw,
   FiSearch,
-  FiSliders,
-  FiX,
   FiXCircle,
 } from "react-icons/fi";
 
@@ -102,6 +100,119 @@ const getAnswerState = (q) => {
   if (!q.selectedAnswer) return "unanswered";
   return q.selectedAnswer === q.correctAnswer ? "correct" : "incorrect";
 };
+
+/* ------------------------------------------------------------------ */
+/* Skeleton loaders                                                    */
+/* ------------------------------------------------------------------ */
+
+function Sk({ w = "100%", h = 12, r = 6, style }) {
+  return (
+    <span
+      className="pa-sk"
+      style={{ width: w, height: h, borderRadius: r, ...style }}
+    />
+  );
+}
+
+function TableSkeleton({ rows = DEFAULT_LIMIT }) {
+  return Array.from({ length: rows }).map((_, i) => (
+    <tr key={i} className="pa-sk-row">
+      <td>
+        <div className="pa-student">
+          <Sk w={38} h={38} r="50%" />
+          <div className="pa-sk-stack">
+            <Sk w={120} h={12} />
+            <Sk w={80} h={10} />
+          </div>
+        </div>
+      </td>
+
+      <td>
+        <div className="pa-sk-stack">
+          <Sk w={140} h={12} />
+          <Sk w={100} h={10} />
+        </div>
+      </td>
+
+      <td>
+        <Sk w={110} h={12} />
+      </td>
+
+      <td>
+        <Sk w={80} h={24} r={99} />
+      </td>
+
+      <td>
+        <div className="pa-sk-stack">
+          <Sk w={110} h={12} />
+          <Sk w={140} h={7} r={99} />
+          <Sk w={90} h={10} />
+        </div>
+      </td>
+
+      <td>
+        <Sk w={70} h={32} r={8} />
+      </td>
+    </tr>
+  ));
+}
+
+function DetailSkeleton() {
+  return (
+    <section className="pa-detail">
+      {/* header */}
+      <div className="pa-sk-header">
+        <div className="pa-sk-stack">
+          <Sk w={220} h={22} />
+          <Sk w={340} h={12} />
+        </div>
+        <Sk w={150} h={38} r={8} />
+      </div>
+
+      {/* score hero */}
+      <section className="common-card">
+        <div className="cardbody">
+          <div className="pa-score-hero">
+            <Sk w={130} h={130} r="50%" style={{ flex: "none" }} />
+
+            <div className="pa-score-info pa-sk-stack">
+              <Sk w={180} h={22} />
+              <Sk h={12} r={99} />
+              <Sk w={260} h={12} />
+              <Sk w={300} h={12} />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* review heading */}
+      <div className="pa-review-head">
+        <Sk w={200} h={20} />
+        <Sk w={260} h={36} r={8} />
+      </div>
+
+      {/* question cards */}
+      <div className="pa-questions">
+        {[1, 2, 3].map((n) => (
+          <article className="pa-question" key={n}>
+            <div className="pa-sk-header">
+              <Sk w={110} h={16} />
+              <Sk w={90} h={14} />
+            </div>
+
+            <Sk w="70%" h={16} style={{ margin: "14px 0" }} />
+
+            <div className="pa-options">
+              {[1, 2, 3, 4].map((o) => (
+                <Sk key={o} h={46} r={5} />
+              ))}
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* Small components                                                    */
@@ -223,7 +334,6 @@ export default function PracticeAttempts() {
   const [pagination, setPagination] = useState({ total: 0, totalPages: 0 });
 
   const [filters, setFilters] = useState(EMPTY_FILTERS);
-  const [showFilters, setShowFilters] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
 
@@ -298,21 +408,6 @@ export default function PracticeAttempts() {
     setPage(1);
   };
 
-  const clearFilters = () => {
-    setFilters(EMPTY_FILTERS);
-    setSearchInput("");
-    setSearch("");
-    setPage(1);
-  };
-
-  const dropdownFilterCount = [
-    "test_id",
-    "course_id",
-    "subject_id",
-    "student_id",
-    "status",
-  ].filter((k) => filters[k]).length;
-
   const hasActiveFilters =
     Object.values(filters).some(Boolean) || Boolean(searchInput.trim());
 
@@ -366,151 +461,141 @@ export default function PracticeAttempts() {
   return (
     <main className="practice-attempts-page">
       {inListView && (
-      <header className="page-header">
-        <div>
-          <h1>Attempts &amp; Results</h1>
-          <p>Monitor student practice attempts, scores and question-wise answers.</p>
-        </div>
-
-        <div className="practice-attempts-header-actions">
-          <button
-            type="button"
-            className="themebtn themebtnline"
-            onClick={loadAttempts}
-            disabled={loading}
-          >
-            <FiRefreshCw />
-            Refresh
-          </button>
-        </div>
-      </header>
-         )}
-
-     
-      {inListView && (
-        <section className="db-kpis">
-         
-          <article class="dashboard-stat-card card-warning">
-            <div class="stat-card-top">
-              <div class="stat-icon stat-icon-warning">
-                    <FiActivity />
-              </div>
-            </div>
-              <div class="stat-card-body">
-                <span class="stat-card-title">Total Attempts</span>
-                <strong class="stat-card-value">{stats.total}</strong>
-              </div>
-            </article>
-
-              <article class="dashboard-stat-card card-purple">
-            <div class="stat-card-top">
-              <div class="stat-icon stat-icon-purple">
-                    <FiClock />
-              </div>
-            </div>
-              <div class="stat-card-body">
-                <span class="stat-card-title">In Progress</span>
-                <strong class="stat-card-value">{stats.inProgress}</strong>
-              </div>
-            </article>
-
-              <article class="dashboard-stat-card card-success">
-            <div class="stat-card-top">
-              <div class="stat-icon stat-icon-success">
-                   <FiCheckCircle />
-              </div>
-            </div>
-              <div class="stat-card-body">
-                <span class="stat-card-title">Submitted</span>
-                <strong class="stat-card-value">{stats.submitted}</strong>
-              </div>
-            </article>
-
-              <article class="dashboard-stat-card card-danger">
-            <div class="stat-card-top">
-              <div class="stat-icon stat-icon-danger">
-                   <FiCheckCircle />
-              </div>
-            </div>
-              <div class="stat-card-body">
-                <span class="stat-card-title">Timed Out</span>
-                <strong class="stat-card-value">{stats.timedOut}</strong>
-              </div>
-            </article>
-        </section>
-
-        
-      )}
-
-  {inListView && (
-<div className="common-card-filters">
-            <div className="input-search">
-              
-                <FiSearch />
-                <input
-                  type="search"
-                  value={searchInput}
-                  maxLength={100}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search by student, roll number or test…"
-                  aria-label="Search attempts"
-                />
-          
-            </div>
-
-          <div className="input-search">
-              <select
-                  value={filters.course_id}
-                  onChange={(e) => updateFilter("course_id", e.target.value)}
-                  aria-label="Filter by course"
-                >
-                  <option value="">All Courses</option>
-                  {filterOptions.courses.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.courseTitle || "Unknown Course"}
-                    </option>
-                  ))}
-                </select>
+        <header className="page-header">
+          <div>
+            <h1>Attempts &amp; Results</h1>
+            <p>Monitor student practice attempts, scores and question-wise answers.</p>
           </div>
 
-           <div className="input-search">
+          <div className="practice-attempts-header-actions">
+            <button
+              type="button"
+              className="themebtn themebtnline"
+              onClick={loadAttempts}
+              disabled={loading}
+            >
+              <FiRefreshCw />
+              Refresh
+            </button>
+          </div>
+        </header>
+      )}
 
-                <select
-                  value={filters.subject_id}
-                  onChange={(e) => updateFilter("subject_id", e.target.value)}
-                  aria-label="Filter by subject"
-                >
-                  <option value="">All Subjects</option>
-                  {filterOptions.subjects.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.subjectName || "Unknown Subject"}
-                    </option>
-                  ))}
-                </select>
-           </div>
- <div className="input-search">
-                    <select
-                  value={filters.status}
-                  onChange={(e) => updateFilter("status", e.target.value)}
-                  aria-label="Filter by attempt status"
-                >
-                  <option value="">All Statuses</option>
-                  <option value="In Progress">In Progress</option>
-                  <option value="Submitted">Submitted</option>
-                  <option value="Timed Out">Timed Out</option>
-                </select>
- </div>
-  </div>
-)}
+      {inListView && (
+        <section className="db-kpis">
+          <article className="dashboard-stat-card card-warning">
+            <div className="stat-card-top">
+              <div className="stat-icon stat-icon-warning">
+                <FiActivity />
+              </div>
+            </div>
+            <div className="stat-card-body">
+              <span className="stat-card-title">Total Attempts</span>
+              <strong className="stat-card-value">{stats.total}</strong>
+            </div>
+          </article>
 
-  
-              
-      {/* NEW DESIGN STARTS HERE */}
+          <article className="dashboard-stat-card card-purple">
+            <div className="stat-card-top">
+              <div className="stat-icon stat-icon-purple">
+                <FiClock />
+              </div>
+            </div>
+            <div className="stat-card-body">
+              <span className="stat-card-title">In Progress</span>
+              <strong className="stat-card-value">{stats.inProgress}</strong>
+            </div>
+          </article>
+
+          <article className="dashboard-stat-card card-success">
+            <div className="stat-card-top">
+              <div className="stat-icon stat-icon-success">
+                <FiCheckCircle />
+              </div>
+            </div>
+            <div className="stat-card-body">
+              <span className="stat-card-title">Submitted</span>
+              <strong className="stat-card-value">{stats.submitted}</strong>
+            </div>
+          </article>
+
+          <article className="dashboard-stat-card card-danger">
+            <div className="stat-card-top">
+              <div className="stat-icon stat-icon-danger">
+                <FiCheckCircle />
+              </div>
+            </div>
+            <div className="stat-card-body">
+              <span className="stat-card-title">Timed Out</span>
+              <strong className="stat-card-value">{stats.timedOut}</strong>
+            </div>
+          </article>
+        </section>
+      )}
+
+      {inListView && (
+        <div className="common-card-filters">
+          <div className="input-search">
+            <FiSearch />
+            <input
+              type="search"
+              value={searchInput}
+              maxLength={100}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search by student, roll number or test…"
+              aria-label="Search attempts"
+            />
+          </div>
+
+          <div className="input-search">
+            <select
+              value={filters.course_id}
+              onChange={(e) => updateFilter("course_id", e.target.value)}
+              aria-label="Filter by course"
+            >
+              <option value="">All Courses</option>
+              {filterOptions.courses.map((c) => (
+                <option key={c._id} value={c._id}>
+                  {c.courseTitle || "Unknown Course"}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="input-search">
+            <select
+              value={filters.subject_id}
+              onChange={(e) => updateFilter("subject_id", e.target.value)}
+              aria-label="Filter by subject"
+            >
+              <option value="">All Subjects</option>
+              {filterOptions.subjects.map((s) => (
+                <option key={s._id} value={s._id}>
+                  {s.subjectName || "Unknown Subject"}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="input-search">
+            <select
+              value={filters.status}
+              onChange={(e) => updateFilter("status", e.target.value)}
+              aria-label="Filter by attempt status"
+            >
+              <option value="">All Statuses</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Submitted">Submitted</option>
+              <option value="Timed Out">Timed Out</option>
+            </select>
+          </div>
+        </div>
+      )}
+
       <div className="pa-body">
         {/* ============ LIST VIEW ============ */}
         {inListView && (
-          <section className="pa-card common-card" >
-            {/* Table */}
+          <section className="pa-card common-card">
             <div className="common-table-wrapper">
               <table className="common-table">
                 <thead>
@@ -526,18 +611,18 @@ export default function PracticeAttempts() {
 
                 <tbody>
                   {loading ? (
-                    <tr>
-                      <td colSpan="6" className="pa-empty">
-                        <FiRefreshCw className="spin" /> Loading student attempts…
-                      </td>
-                    </tr>
+                    <TableSkeleton rows={limit} />
                   ) : attempts.length === 0 ? (
                     <tr>
-                      <td colSpan="6" className="pa-empty">
-                        <FiInbox />
-                        {hasActiveFilters
-                          ? "No attempts match your search or filters."
-                          : "No practice attempts yet."}
+                      <td colSpan="6">
+                        <div className="pa-empty-state">
+                          <FiInbox />
+                          <p>
+                            {hasActiveFilters
+                              ? "No attempts match your search or filters."
+                              : "No practice attempts yet."}
+                          </p>
+                        </div>
                       </td>
                     </tr>
                   ) : (
@@ -550,14 +635,18 @@ export default function PracticeAttempts() {
                             <div className="pa-student">
                               <span className="pa-avatar">{getInitials(student)}</span>
                               <div>
-                                <strong className="tabletitle">{getStudentName(student)}</strong>
+                                <strong className="tabletitle">
+                                  {getStudentName(student)}
+                                </strong>
                                 <small>Roll No: {student?.rollNo || "—"}</small>
                               </div>
                             </div>
                           </td>
 
                           <td>
-                            <strong  className="tabletitle">{attempt.practiceTest_id?.title || "—"}</strong>
+                            <strong className="tabletitle">
+                              {attempt.practiceTest_id?.title || "—"}
+                            </strong>
                             <small>
                               {attempt.course_id?.courseTitle || "—"} ·{" "}
                               {attempt.subject_id?.subjectName || "—"}
@@ -612,34 +701,28 @@ export default function PracticeAttempts() {
           </section>
         )}
 
-        {/* ============ DETAIL LOADING ============ */}
-        {detailLoading && (
-          <section className="pa-card pa-empty big">
-            <FiRefreshCw className="spin" /> Loading attempt details…
-          </section>
-        )}
+        {/* ============ DETAIL LOADING (skeleton) ============ */}
+        {detailLoading && <DetailSkeleton />}
 
         {/* ============ DETAIL VIEW ============ */}
         {a && (
           <section className="pa-detail">
+            <header className="page-header">
+              <div>
+                <h1>Attempts &amp; Results</h1>
+                <p>Monitor student practice attempts, scores and question-wise answers.</p>
+              </div>
 
-           <header className="page-header">
-        <div>
-          <h1>Attempts &amp; Results</h1>
-          <p>Monitor student practice attempts, scores and question-wise answers.</p>
-        </div>
-
-        <div className="practice-attempts-header-actions">
-           <button className="themebtn themebtnline" onClick={() => setSelectedAttempt(null)}>
-              <FiArrowLeft />
-              Back to attempts
-            </button>
-        </div>
-         </header>
-
-           
-
-          
+              <div className="practice-attempts-header-actions">
+                <button
+                  className="themebtn themebtnline"
+                  onClick={() => setSelectedAttempt(null)}
+                >
+                  <FiArrowLeft />
+                  Back to attempts
+                </button>
+              </div>
+            </header>
 
             {a._reviewUnavailable ? (
               <section className="pa-card pa-locked">
@@ -655,44 +738,43 @@ export default function PracticeAttempts() {
             ) : (
               <>
                 {/* Score hero */}
+                <section className="common-card">
+                  <div className="cardbody">
+                    <div className="pa-card pa-score-hero">
+                      <div
+                        className={`pa-ring ${getTone(pct)}`}
+                        style={{ "--p": Math.min(pct, 100) }}
+                      >
+                        <div>
+                          <strong>{formatMarks(pct)}%</strong>
+                          <small>Score</small>
+                        </div>
+                      </div>
 
-                <section className=" common-card ">
-                 <div className="cardbody">
-                   <div className="pa-card pa-score-hero">
-                    <div
-                    className={`pa-ring ${getTone(pct)}`}
-                    style={{ "--p": Math.min(pct, 100) }}
-                  >
-                    <div>
-                      <strong>{formatMarks(pct)}%</strong>
-                      <small>Score</small>
+                      <div className="pa-score-info">
+                        <h3>
+                          {formatMarks(a.marksObtained)} / {formatMarks(a.totalMarks)} marks
+                        </h3>
+
+                        <div className="pa-stack">
+                          <i className="green" style={{ width: `${(correct / totalQ) * 100}%` }} />
+                          <i className="red" style={{ width: `${(incorrect / totalQ) * 100}%` }} />
+                          <i className="grey" style={{ width: `${(unanswered / totalQ) * 100}%` }} />
+                        </div>
+
+                        <div className="pa-legend">
+                          <span className="green">● {correct} Correct</span>
+                          <span className="red">● {incorrect} Wrong</span>
+                          <span className="grey">● {unanswered} Skipped</span>
+                        </div>
+
+                        <p className="pa-times">
+                          <FiClock /> Time taken: <b>{formatDuration(a.timeTakenSeconds)}</b>
+                          <span>·</span> Submitted: <b>{formatDateTime(a.submittedAt)}</b>
+                        </p>
+                      </div>
                     </div>
                   </div>
-
-                  <div className="pa-score-info">
-                    <h3>
-                      {formatMarks(a.marksObtained)} / {formatMarks(a.totalMarks)} marks
-                    </h3>
-
-                    <div className="pa-stack">
-                      <i className="green" style={{ width: `${(correct / totalQ) * 100}%` }} />
-                      <i className="red" style={{ width: `${(incorrect / totalQ) * 100}%` }} />
-                      <i className="grey" style={{ width: `${(unanswered / totalQ) * 100}%` }} />
-                    </div>
-
-                    <div className="pa-legend">
-                      <span className="green">● {correct} Correct</span>
-                      <span className="red">● {incorrect} Wrong</span>
-                      <span className="grey">● {unanswered} Skipped</span>
-                    </div>
-
-                    <p className="pa-times">
-                      <FiClock /> Time taken: <b>{formatDuration(a.timeTakenSeconds)}</b>
-                      <span>·</span> Submitted: <b>{formatDateTime(a.submittedAt)}</b>
-                    </p>
-                  </div>
-                  </div>
-                 </div>
                 </section>
 
                 {/* Review */}
