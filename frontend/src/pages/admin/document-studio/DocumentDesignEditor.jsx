@@ -3,21 +3,36 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   Canvas,
+  Circle,
   FabricImage,
   IText,
+  Line,
   Rect,
 } from "fabric";
 import {
   FiArrowLeft,
+  FiAlignCenter,
+  FiAlignLeft,
+  FiAlignRight,
+  FiArrowDown,
+  FiArrowUp,
+  FiBold,
+  FiCopy,
   FiDownload,
+  FiEye,
+  FiEyeOff,
   FiImage,
-  FiPlus,
+  FiLock,
+  FiMaximize,
+  FiMinus,
+  FiMove,
+  FiRotateCcw,
   FiRotateCw,
   FiSave,
   FiSquare,
   FiTrash2,
   FiType,
-  FiRotateCcw,
+  FiUnlock,
   FiZoomIn,
   FiZoomOut,
 } from "react-icons/fi";
@@ -32,12 +47,87 @@ import {
 } from "../../../document-studio/core/documentPdfRenderer";
 import "./DocumentDesignEditor.css";
 
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_HISTORY = 50;
+const MIN_PAGE_SIZE = 100;
+const MAX_PAGE_SIZE = 5000;
+
+const PAGE_PRESETS = [
+  { key: "a4-portrait", label: "A4 Portrait", width: 794, height: 1123 },
+  { key: "a4-landscape", label: "A4 Landscape", width: 1123, height: 794 },
+  { key: "a5-portrait", label: "A5 Portrait", width: 559, height: 794 },
+  { key: "a5-landscape", label: "A5 Landscape", width: 794, height: 559 },
+  { key: "letter-portrait", label: "Letter Portrait", width: 816, height: 1056 },
+  { key: "letter-landscape", label: "Letter Landscape", width: 1056, height: 816 },
+  { key: "legal-portrait", label: "Legal Portrait", width: 816, height: 1344 },
+];
+
+const FONT_FAMILIES = [
+  "Arial",
+  "Georgia",
+  "Times New Roman",
+  "Verdana",
+  "Tahoma",
+  "Trebuchet MS",
+  "Courier New",
+  "Impact",
+  "Comic Sans MS",
+];
+
+const CUSTOM_PROPERTIES = [
+  "studioName",
+  "studioLocked",
+  "studioHidden",
+];
+
+const DEFAULT_PROPERTIES = {
+  text: "",
+  fontFamily: "Arial",
+  fontSize: 28,
+  fontWeight: "normal",
+  fontStyle: "normal",
+  underline: false,
+  textAlign: "left",
+  fill: "#172033",
+  stroke: "#000000",
+  strokeWidth: 0,
+  opacity: 1,
+  left: 0,
+  top: 0,
+  width: 0,
+  height: 0,
+  angle: 0,
+};
+
+const clamp = (value, min, max) =>
+  Math.max(min, Math.min(max, Number(value) || min));
+
 const getErrorMessage = (error) =>
   error?.response?.data?.message ||
   error?.message ||
   "Something went wrong. Please try again.";
 
 const unwrapResponse = (response) => response?.data || response;
+
+const getObjectName = (object, index) => {
+  if (object?.studioName) return object.studioName;
+  if (typeof object?.text === "string") {
+    return object.text.trim().slice(0, 24) || `Text ${index + 1}`;
+  }
+  if (object instanceof FabricImage) return `Image ${index + 1}`;
+  if (object instanceof Circle) return `Circle ${index + 1}`;
+  if (object instanceof Line) return `Line ${index + 1}`;
+  if (object instanceof Rect) return `Rectangle ${index + 1}`;
+  return `Element ${index + 1}`;
+};
+
+const readFileAsDataUrl = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Unable to read the selected image."));
+    reader.readAsDataURL(file);
+  });
 
 const DocumentDesignEditor = () => {
   const { id } = useParams();
@@ -46,9 +136,11 @@ const DocumentDesignEditor = () => {
   const canvasElementRef = useRef(null);
   const canvasRef = useRef(null);
   const imageInputRef = useRef(null);
+  const backgroundInputRef = useRef(null);
   const historyRef = useRef([]);
   const historyIndexRef = useRef(-1);
   const restoringRef = useRef(false);
+  const actionsRef = useRef({});
 
   const [design, setDesign] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -58,73 +150,126 @@ const DocumentDesignEditor = () => {
   const [success, setSuccess] = useState("");
   const [canvasReady, setCanvasReady] = useState(false);
   const [selectedObject, setSelectedObject] = useState(null);
+  const [, setSelectedIndex] = useState(-1);
   const [zoom, setZoom] = useState(0.65);
   const [dirty, setDirty] = useState(false);
-
-  const [properties, setProperties] = useState({
-    text: "",
-    fontSize: 28,
-    fill: "#172033",
-    fontFamily: "Arial",
-    fontWeight: "normal",
-    textAlign: "left",
+  const [activeTab, setActiveTab] = useState("elements");
+  const [layers, setLayers] = useState([]);
+  const [historyState, setHistoryState] = useState({
+    canUndo: false,
+    canRedo: false,
   });
+  const [pageColor, setPageColor] = useState("#ffffff");
+  const [pageWidth, setPageWidth] = useState("794");
+  const [pageHeight, setPageHeight] = useState("1123");
+  const [scaleOnResize, setScaleOnResize] = useState(true);
+  const [showGrid, setShowGrid] = useState(false);
+  const [showRulers, setShowRulers] = useState(false);
+  const [properties, setProperties] = useState(DEFAULT_PROPERTIES);
+
+  const updateHistoryState = useCallback(() => {
+    setHistoryState({
+      canUndo: historyIndexRef.current > 0,
+      canRedo:
+        historyIndexRef.current >= 0 &&
+        historyIndexRef.current < historyRef.current.length - 1,
+    });
+  }, []);
+
+  const refreshLayers = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const objects = canvas.getObjects();
+
+    setLayers(
+      objects.map((object, index) => ({
+        id: object.__studioLayerId || `${index}-${object.type || "object"}`,
+        object,
+        index,
+        name: getObjectName(object, index),
+        visible: object.visible !== false,
+        locked: Boolean(object.studioLocked),
+      })).reverse()
+    );
+  }, []);
+
+  const refreshSelection = useCallback(() => {
+    const canvas = canvasRef.current;
+    const active = canvas?.getActiveObject();
+
+    if (!active || active.type === "activeSelection") {
+      setSelectedObject(active || null);
+      setSelectedIndex(-1);
+      setProperties(DEFAULT_PROPERTIES);
+      return;
+    }
+
+    const index = canvas.getObjects().indexOf(active);
+
+    setSelectedObject(active);
+    setSelectedIndex(index);
+
+    setProperties({
+      text: typeof active.text === "string" ? active.text : "",
+      fontFamily: active.fontFamily || "Arial",
+      fontSize: Number(active.fontSize) || 28,
+      fontWeight: active.fontWeight || "normal",
+      fontStyle: active.fontStyle || "normal",
+      underline: Boolean(active.underline),
+      textAlign: active.textAlign || "left",
+      fill: typeof active.fill === "string" ? active.fill : "#172033",
+      stroke: typeof active.stroke === "string" ? active.stroke : "#000000",
+      strokeWidth: Number(active.strokeWidth) || 0,
+      opacity: Number(active.opacity ?? 1),
+      left: Math.round(active.left || 0),
+      top: Math.round(active.top || 0),
+      width: Math.round(active.getScaledWidth?.() || active.width || 0),
+      height: Math.round(active.getScaledHeight?.() || active.height || 0),
+      angle: Math.round(active.angle || 0),
+    });
+  }, []);
 
   const saveHistory = useCallback(() => {
     const canvas = canvasRef.current;
-
     if (!canvas || restoringRef.current) return;
 
-    const snapshot = JSON.stringify(
-      canvas.toObject([
-        "selectable",
-        "evented",
-        "lockMovementX",
-        "lockMovementY",
-        "lockScalingX",
-        "lockScalingY",
-      ])
-    );
-
-    const history = historyRef.current.slice(
+    const snapshot = JSON.stringify(canvas.toObject(CUSTOM_PROPERTIES));
+    const nextHistory = historyRef.current.slice(
       0,
       historyIndexRef.current + 1
     );
 
-    history.push(snapshot);
+    if (nextHistory[nextHistory.length - 1] === snapshot) return;
 
-    if (history.length > 40) history.shift();
+    nextHistory.push(snapshot);
 
-    historyRef.current = history;
-    historyIndexRef.current = history.length - 1;
-    setDirty(true);
-  }, []);
-
-  const updateSelectedObject = useCallback(() => {
-    const canvas = canvasRef.current;
-    const active = canvas?.getActiveObject();
-
-    if (!active) {
-      setSelectedObject(null);
-      return;
+    if (nextHistory.length > MAX_HISTORY) {
+      nextHistory.shift();
     }
 
-    setSelectedObject(active);
+    historyRef.current = nextHistory;
+    historyIndexRef.current = nextHistory.length - 1;
 
-    setProperties({
-      text: typeof active.text === "string" ? active.text : "",
-      fontSize: Number(active.fontSize) || 28,
-      fill:
-        typeof active.fill === "string" ? active.fill : "#172033",
-      fontFamily: active.fontFamily || "Arial",
-      fontWeight: active.fontWeight || "normal",
-      textAlign: active.textAlign || "left",
-    });
-  }, []);
+    setDirty(true);
+    updateHistoryState();
+    refreshLayers();
+  }, [refreshLayers, updateHistoryState]);
 
-  // Load the design from the existing institute-scoped API.
+  const selectObject = useCallback((object) => {
+    const canvas = canvasRef.current;
+    if (!canvas || !object) return;
+
+    if (object.studioHidden) return;
+
+    canvas.setActiveObject(object);
+    canvas.requestRenderAll();
+    refreshSelection();
+  }, [refreshSelection]);
+
+  // Load the existing institute-scoped generic document design.
   useEffect(() => {
-    let mounted = true;
+    let active = true;
 
     const loadDesign = async () => {
       try {
@@ -135,32 +280,37 @@ const DocumentDesignEditor = () => {
         const result = unwrapResponse(response);
         const item = result?.data || result;
 
-        if (!item || !item.id && !item._id) {
+        if (!item || (!item.id && !item._id)) {
           throw new Error("The document design could not be loaded.");
         }
 
-        if (mounted) setDesign(item);
+        if (!active) return;
+
+        setDesign(item);
+        setPageColor(item.layout?.backgroundColor || "#ffffff");
+        setPageWidth(String(item.canvas?.width || 794));
+        setPageHeight(String(item.canvas?.height || 1123));
       } catch (requestError) {
-        if (mounted) setError(getErrorMessage(requestError));
+        if (active) setError(getErrorMessage(requestError));
       } finally {
-        if (mounted) setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     loadDesign();
 
     return () => {
-      mounted = false;
+      active = false;
     };
   }, [id]);
 
-  // Initialize an interactive Fabric canvas after the design is loaded.
+  // Initialize Fabric canvas and restore the saved layout.
   useEffect(() => {
     if (loading || !design || !canvasElementRef.current) {
       return undefined;
     }
 
-    let mounted = true;
+    let active = true;
 
     const canvas = new Canvas(canvasElementRef.current, {
       width: Number(design.canvas?.width) || 794,
@@ -169,26 +319,31 @@ const DocumentDesignEditor = () => {
       preserveObjectStacking: true,
       selection: true,
       renderOnAddRemove: true,
+      enableRetinaScaling: true,
     });
 
     canvasRef.current = canvas;
 
-    const handleSelection = () => {
-      if (mounted) updateSelectedObject();
+    const onSelection = () => {
+      if (!active) return;
+      refreshSelection();
+      refreshLayers();
     };
 
-    const handleModified = () => {
-      if (!mounted) return;
-      updateSelectedObject();
+    const onObjectChanged = () => {
+      if (!active || restoringRef.current) return;
+      refreshSelection();
       saveHistory();
     };
 
-    canvas.on("selection:created", handleSelection);
-    canvas.on("selection:updated", handleSelection);
-    canvas.on("selection:cleared", handleSelection);
-    canvas.on("object:modified", handleModified);
+    canvas.on("selection:created", onSelection);
+    canvas.on("selection:updated", onSelection);
+    canvas.on("selection:cleared", onSelection);
+    canvas.on("object:modified", onObjectChanged);
+    canvas.on("object:added", refreshLayers);
+    canvas.on("object:removed", refreshLayers);
 
-    const restoreLayout = async () => {
+    const restore = async () => {
       try {
         const savedFabric = design.layout?.fabric;
 
@@ -200,99 +355,155 @@ const DocumentDesignEditor = () => {
           canvas.renderAll();
         }
 
-        if (!mounted) return;
+        if (!active) return;
 
         historyRef.current = [
-          JSON.stringify(
-            canvas.toObject([
-              "selectable",
-              "evented",
-              "lockMovementX",
-              "lockMovementY",
-              "lockScalingX",
-              "lockScalingY",
-            ])
-          ),
+          JSON.stringify(canvas.toObject(CUSTOM_PROPERTIES)),
         ];
         historyIndexRef.current = 0;
 
         setDirty(false);
         setCanvasReady(true);
+        updateHistoryState();
+        refreshLayers();
       } catch (restoreError) {
-        if (mounted) setError(getErrorMessage(restoreError));
+        if (active) setError(getErrorMessage(restoreError));
       } finally {
         restoringRef.current = false;
       }
     };
 
-    restoreLayout();
+    restore();
 
     return () => {
-      mounted = false;
-      canvas.off("selection:created", handleSelection);
-      canvas.off("selection:updated", handleSelection);
-      canvas.off("selection:cleared", handleSelection);
-      canvas.off("object:modified", handleModified);
+      active = false;
+      canvas.off("selection:created", onSelection);
+      canvas.off("selection:updated", onSelection);
+      canvas.off("selection:cleared", onSelection);
+      canvas.off("object:modified", onObjectChanged);
+      canvas.off("object:added", refreshLayers);
+      canvas.off("object:removed", refreshLayers);
       canvas.dispose();
       canvasRef.current = null;
-      setCanvasReady(false);
     };
-  }, [loading, design, saveHistory, updateSelectedObject]);
+  }, [
+    design,
+    loading,
+    refreshLayers,
+    refreshSelection,
+    saveHistory,
+    updateHistoryState,
+  ]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-
     if (!canvas || !canvasReady) return;
 
     canvas.setZoom(zoom);
     canvas.requestRenderAll();
   }, [zoom, canvasReady]);
 
+  const addObject = (object, name) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    object.set({
+      studioName: name,
+      studioLocked: false,
+      studioHidden: false,
+      selectable: true,
+      evented: true,
+    });
+
+    object.__studioLayerId =
+      `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    canvas.add(object);
+    canvas.setActiveObject(object);
+    canvas.requestRenderAll();
+
+    refreshSelection();
+    saveHistory();
+  };
+
   const addText = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const text = new IText("Double-click to edit", {
-      left: 80,
-      top: 80,
-      fontFamily: "Arial",
-      fontSize: 28,
-      fill: "#172033",
-      editable: true,
-      selectable: true,
-    });
-
-    canvas.add(text);
-    canvas.setActiveObject(text);
-    canvas.requestRenderAll();
-    updateSelectedObject();
-    saveHistory();
+    addObject(
+      new IText("Double-click to edit", {
+        left: canvas.getWidth() / 2 - 150,
+        top: canvas.getHeight() / 2 - 20,
+        width: 300,
+        fontFamily: "Arial",
+        fontSize: 28,
+        fill: "#172033",
+        textAlign: "center",
+        originX: "left",
+        originY: "top",
+      }),
+      "Text"
+    );
   };
 
   const addRectangle = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const rectangle = new Rect({
-      left: 90,
-      top: 90,
-      width: 220,
-      height: 110,
-      fill: "#dbeafe",
-      stroke: "#3157d5",
-      strokeWidth: 2,
-      rx: 4,
-      ry: 4,
-    });
-
-    canvas.add(rectangle);
-    canvas.setActiveObject(rectangle);
-    canvas.requestRenderAll();
-    updateSelectedObject();
-    saveHistory();
+    addObject(
+      new Rect({
+        left: canvas.getWidth() / 2 - 110,
+        top: canvas.getHeight() / 2 - 55,
+        width: 220,
+        height: 110,
+        fill: "#dbeafe",
+        stroke: "#3157d5",
+        strokeWidth: 2,
+        rx: 4,
+        ry: 4,
+      }),
+      "Rectangle"
+    );
   };
 
-  const addImage = async (event) => {
+  const addCircle = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    addObject(
+      new Circle({
+        left: canvas.getWidth() / 2 - 55,
+        top: canvas.getHeight() / 2 - 55,
+        radius: 55,
+        fill: "#fef3c7",
+        stroke: "#c7a45b",
+        strokeWidth: 2,
+      }),
+      "Circle"
+    );
+  };
+
+  const addLine = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const centerX = canvas.getWidth() / 2;
+    const centerY = canvas.getHeight() / 2;
+
+    addObject(
+      new Line(
+        [centerX - 120, centerY, centerX + 120, centerY],
+        {
+          stroke: "#334155",
+          strokeWidth: 3,
+          selectable: true,
+        }
+      ),
+      "Line"
+    );
+  };
+
+  const addImageFromFile = async (event, asBackground = false) => {
     const file = event.target.files?.[0];
     event.target.value = "";
 
@@ -303,49 +514,77 @@ const DocumentDesignEditor = () => {
       return;
     }
 
-    if (file.size > 8 * 1024 * 1024) {
+    if (file.size > MAX_IMAGE_BYTES) {
       setError("Image size cannot exceed 8 MB.");
       return;
     }
 
     try {
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(
-          new Error("Unable to read the selected image.")
-        );
-        reader.readAsDataURL(file);
-      });
-
+      setError("");
+      const dataUrl = await readFileAsDataUrl(file);
       const image = await FabricImage.fromURL(dataUrl);
-
       const canvas = canvasRef.current;
+
       if (!canvas) return;
 
-      const maxWidth = Math.min(300, canvas.getWidth() * 0.5);
-      const maxHeight = Math.min(300, canvas.getHeight() * 0.5);
+      const pageWidthValue = canvas.getWidth();
+      const pageHeightValue = canvas.getHeight();
+
+      const maxWidth = asBackground
+        ? pageWidthValue
+        : Math.min(320, pageWidthValue * 0.5);
+      const maxHeight = asBackground
+        ? pageHeightValue
+        : Math.min(320, pageHeightValue * 0.5);
+
       const scale = Math.min(
         maxWidth / image.width,
-        maxHeight / image.height,
-        1
+        maxHeight / image.height
       );
 
       image.set({
-        left: 80,
-        top: 80,
+        left: asBackground ? 0 : 60,
+        top: asBackground ? 0 : 60,
         scaleX: scale,
         scaleY: scale,
+        selectable: !asBackground,
+        evented: !asBackground,
+        studioName: asBackground ? "Background image" : "Image",
       });
 
+      image.__studioLayerId =
+        `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
       canvas.add(image);
-      canvas.setActiveObject(image);
+
+      if (asBackground) {
+        canvas.sendObjectToBack(image);
+        canvas.discardActiveObject();
+      } else {
+        canvas.setActiveObject(image);
+      }
+
       canvas.requestRenderAll();
-      updateSelectedObject();
+      refreshSelection();
       saveHistory();
     } catch (imageError) {
       setError(getErrorMessage(imageError));
     }
+  };
+
+  const updateProperty = (key, value) => {
+    const canvas = canvasRef.current;
+    const active = canvas?.getActiveObject();
+
+    if (!canvas || !active || active.type === "activeSelection") return;
+    if (active.studioLocked) return;
+
+    active.set(key, value);
+    active.setCoords();
+    canvas.requestRenderAll();
+
+    refreshSelection();
+    saveHistory();
   };
 
   const deleteSelected = () => {
@@ -354,25 +593,112 @@ const DocumentDesignEditor = () => {
 
     if (!canvas || !active) return;
 
-    canvas.remove(active);
+    if (active.type === "activeSelection") {
+      active.getObjects().forEach((object) => canvas.remove(object));
+    } else {
+      canvas.remove(active);
+    }
+
     canvas.discardActiveObject();
     canvas.requestRenderAll();
     setSelectedObject(null);
+    setSelectedIndex(-1);
     saveHistory();
   };
 
-  const updateProperty = (key, value) => {
+  const duplicateSelected = async () => {
     const canvas = canvasRef.current;
     const active = canvas?.getActiveObject();
 
-    if (!canvas || !active) return;
+    if (!canvas || !active || active.type === "activeSelection") return;
 
-    active.set(key, value);
-    active.setCoords();
+    try {
+      const clone = await active.clone(CUSTOM_PROPERTIES);
+
+      clone.set({
+        left: (active.left || 0) + 20,
+        top: (active.top || 0) + 20,
+        studioName: `${active.studioName || "Element"} copy`,
+        studioLocked: false,
+        studioHidden: false,
+        selectable: true,
+        evented: true,
+      });
+
+      clone.__studioLayerId =
+        `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+      canvas.add(clone);
+      canvas.setActiveObject(clone);
+      canvas.requestRenderAll();
+
+      refreshSelection();
+      saveHistory();
+    } catch (cloneError) {
+      setError(getErrorMessage(cloneError));
+    }
+  };
+
+  const moveLayer = (direction) => {
+    const canvas = canvasRef.current;
+    const active = canvas?.getActiveObject();
+
+    if (!canvas || !active || active.type === "activeSelection") return;
+
+    if (direction === "front") canvas.bringObjectToFront(active);
+    if (direction === "forward") canvas.bringObjectForward(active);
+    if (direction === "backward") canvas.sendObjectBackwards(active);
+    if (direction === "back") canvas.sendObjectToBack(active);
+
     canvas.requestRenderAll();
-
-    updateSelectedObject();
     saveHistory();
+  };
+
+  const toggleLock = () => {
+    const canvas = canvasRef.current;
+    const active = canvas?.getActiveObject();
+
+    if (!canvas || !active || active.type === "activeSelection") return;
+
+    const locked = !active.studioLocked;
+
+    active.set({
+      studioLocked: locked,
+      selectable: !locked,
+      evented: !locked,
+      lockMovementX: locked,
+      lockMovementY: locked,
+      lockScalingX: locked,
+      lockScalingY: locked,
+      lockRotation: locked,
+    });
+
+    if (locked) canvas.discardActiveObject();
+
+    canvas.requestRenderAll();
+    refreshSelection();
+    saveHistory();
+  };
+
+  const toggleLayerVisibility = (object) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    object.set("visible", object.visible === false);
+    object.studioHidden = object.visible === false;
+
+    if (object.visible === false && canvas.getActiveObject() === object) {
+      canvas.discardActiveObject();
+    }
+
+    canvas.requestRenderAll();
+    refreshLayers();
+    saveHistory();
+  };
+
+  const selectLayer = (object) => {
+    if (!object || object.visible === false || object.studioLocked) return;
+    selectObject(object);
   };
 
   const undo = async () => {
@@ -385,13 +711,18 @@ const DocumentDesignEditor = () => {
     try {
       restoringRef.current = true;
       await canvas.loadFromJSON(JSON.parse(snapshot));
+      canvas.discardActiveObject();
       canvas.requestRenderAll();
+
       setSelectedObject(null);
+      setSelectedIndex(-1);
       setDirty(true);
+      refreshLayers();
     } catch (restoreError) {
       setError(getErrorMessage(restoreError));
     } finally {
       restoringRef.current = false;
+      updateHistoryState();
     }
   };
 
@@ -411,20 +742,156 @@ const DocumentDesignEditor = () => {
     try {
       restoringRef.current = true;
       await canvas.loadFromJSON(JSON.parse(snapshot));
+      canvas.discardActiveObject();
       canvas.requestRenderAll();
+
       setSelectedObject(null);
+      setSelectedIndex(-1);
       setDirty(true);
+      refreshLayers();
     } catch (restoreError) {
       setError(getErrorMessage(restoreError));
     } finally {
       restoringRef.current = false;
+      updateHistoryState();
     }
+  };
+
+  const alignSelected = (alignment) => {
+    const canvas = canvasRef.current;
+    const active = canvas?.getActiveObject();
+
+    if (!canvas || !active || active.type === "activeSelection") return;
+
+    const width = canvas.getWidth();
+    const height = canvas.getHeight();
+    const objectWidth = active.getScaledWidth();
+    const objectHeight = active.getScaledHeight();
+
+    if (alignment === "left") active.set("left", 0);
+    if (alignment === "center") {
+      active.set("left", (width - objectWidth) / 2);
+    }
+    if (alignment === "right") {
+      active.set("left", width - objectWidth);
+    }
+    if (alignment === "top") active.set("top", 0);
+    if (alignment === "middle") {
+      active.set("top", (height - objectHeight) / 2);
+    }
+    if (alignment === "bottom") {
+      active.set("top", height - objectHeight);
+    }
+
+    active.setCoords();
+    canvas.requestRenderAll();
+    refreshSelection();
+    saveHistory();
+  };
+
+  const applyPageColor = (color) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    canvas.backgroundColor = color;
+    setPageColor(color);
+    canvas.requestRenderAll();
+    saveHistory();
+  };
+
+  const applyPageSize = (widthValue, heightValue) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const width = clamp(widthValue, MIN_PAGE_SIZE, MAX_PAGE_SIZE);
+    const height = clamp(heightValue, MIN_PAGE_SIZE, MAX_PAGE_SIZE);
+
+    if (
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      width < MIN_PAGE_SIZE ||
+      height < MIN_PAGE_SIZE
+    ) {
+      setError("Page dimensions must be between 100 and 5000 pixels.");
+      return;
+    }
+
+    const oldWidth = canvas.getWidth();
+    const oldHeight = canvas.getHeight();
+
+    if (scaleOnResize) {
+      const scaleX = width / oldWidth;
+      const scaleY = height / oldHeight;
+
+      canvas.getObjects().forEach((object) => {
+        object.set({
+          left: (object.left || 0) * scaleX,
+          top: (object.top || 0) * scaleY,
+          scaleX: (object.scaleX || 1) * scaleX,
+          scaleY: (object.scaleY || 1) * scaleY,
+        });
+        object.setCoords();
+      });
+    }
+
+    canvas.setDimensions({ width, height });
+    canvas.requestRenderAll();
+
+    setPageWidth(String(width));
+    setPageHeight(String(height));
+    saveHistory();
+  };
+
+  const applyPreset = (key) => {
+    const preset = PAGE_PRESETS.find((item) => item.key === key);
+    if (preset) applyPageSize(preset.width, preset.height);
+  };
+
+  const fitDesignToPage = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const objects = canvas.getObjects();
+    if (!objects.length) return;
+
+    const minX = Math.min(...objects.map((object) => object.left || 0));
+    const minY = Math.min(...objects.map((object) => object.top || 0));
+    const maxX = Math.max(
+      ...objects.map((object) => (object.left || 0) + object.getScaledWidth())
+    );
+    const maxY = Math.max(
+      ...objects.map((object) => (object.top || 0) + object.getScaledHeight())
+    );
+
+    const contentWidth = maxX - minX;
+    const contentHeight = maxY - minY;
+
+    if (contentWidth <= 0 || contentHeight <= 0) return;
+
+    const margin = 24;
+    const scale = Math.min(
+      (canvas.getWidth() - margin * 2) / contentWidth,
+      (canvas.getHeight() - margin * 2) / contentHeight,
+      1
+    );
+
+    objects.forEach((object) => {
+      object.set({
+        left: margin + ((object.left || 0) - minX) * scale,
+        top: margin + ((object.top || 0) - minY) * scale,
+        scaleX: (object.scaleX || 1) * scale,
+        scaleY: (object.scaleY || 1) * scale,
+      });
+      object.setCoords();
+    });
+
+    canvas.requestRenderAll();
+    saveHistory();
   };
 
   const saveDesign = async () => {
     const canvas = canvasRef.current;
-
-    if (!canvas || !design) return;
+    if (!canvas || !design || saving) return;
 
     try {
       setSaving(true);
@@ -432,11 +899,12 @@ const DocumentDesignEditor = () => {
       setSuccess("");
 
       const layout = serializeDocumentCanvas(canvas);
-
       const payload = {
         name: design.name,
         description: design.description || "",
-        orientation: design.orientation,
+        orientation: canvas.getWidth() >= canvas.getHeight()
+          ? "landscape"
+          : "portrait",
         canvas: {
           width: canvas.getWidth(),
           height: canvas.getHeight(),
@@ -444,10 +912,17 @@ const DocumentDesignEditor = () => {
         layout,
       };
 
+      const serializedSize = new Blob([JSON.stringify(payload)]).size;
+
+      if (serializedSize > 8 * 1024 * 1024) {
+        throw new Error(
+          "The design is larger than 8 MB. Please use smaller images."
+        );
+      }
+
       await documentDesignService.updateDesign(id, payload);
 
       setDirty(false);
-
       setSuccess("Document design saved successfully.");
     } catch (saveError) {
       setError(getErrorMessage(saveError));
@@ -458,10 +933,9 @@ const DocumentDesignEditor = () => {
 
   const downloadPdf = async () => {
     const canvas = canvasRef.current;
+    if (!canvas || !design || exporting) return;
 
-    if (!canvas || !design) return;
-
-    let rendered;
+    let rendered = null;
 
     try {
       setExporting(true);
@@ -469,22 +943,21 @@ const DocumentDesignEditor = () => {
       setSuccess("");
 
       const layout = serializeDocumentCanvas(canvas);
-
-      rendered = await import(
+      const { renderDocumentCanvas } = await import(
         "../../../document-studio/core/documentCanvas"
-      ).then(({ renderDocumentCanvas }) =>
-        renderDocumentCanvas({
-          canvasElement: document.createElement("canvas"),
-          design: {
-            ...design,
-            canvas: {
-              width: canvas.getWidth(),
-              height: canvas.getHeight(),
-            },
-            layout,
-          },
-        })
       );
+
+      rendered = await renderDocumentCanvas({
+        canvasElement: document.createElement("canvas"),
+        design: {
+          ...design,
+          canvas: {
+            width: canvas.getWidth(),
+            height: canvas.getHeight(),
+          },
+          layout,
+        },
+      });
 
       const blob = await createDocumentPdfBlob({
         canvas: rendered.canvas,
@@ -498,36 +971,116 @@ const DocumentDesignEditor = () => {
     } catch (exportError) {
       setError(getErrorMessage(exportError));
     } finally {
-      if (rendered?.canvas) rendered.canvas.dispose();
+      rendered?.canvas?.dispose();
       setExporting(false);
     }
   };
 
   const goBack = () => {
-    if (dirty) {
-      const confirmed = window.confirm(
-        "You have unsaved changes. Leave this editor without saving?"
-      );
-
-      if (!confirmed) return;
+    if (dirty && !window.confirm(
+      "You have unsaved changes. Leave this editor without saving?"
+    )) {
+      return;
     }
 
     navigate("/admin/document-studio");
   };
 
-  useEffect(() => {
-    const handleBeforeUnload = (event) => {
-      if (!dirty) return;
+  const nudgeSelected = (key, distance = 1) => {
+    const canvas = canvasRef.current;
+    const active = canvas?.getActiveObject();
 
+    if (!canvas || !active || active.studioLocked) return;
+
+    if (key === "ArrowLeft") active.set("left", (active.left || 0) - distance);
+    if (key === "ArrowRight") active.set("left", (active.left || 0) + distance);
+    if (key === "ArrowUp") active.set("top", (active.top || 0) - distance);
+    if (key === "ArrowDown") active.set("top", (active.top || 0) + distance);
+
+    active.setCoords();
+    canvas.requestRenderAll();
+    refreshSelection();
+    saveHistory();
+  };
+
+  actionsRef.current = {
+    saveDesign,
+    undo,
+    redo,
+    deleteSelected,
+    duplicateSelected,
+    nudgeSelected,
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      const target = event.target;
+      const tag = target?.tagName;
+      const isTyping =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable;
+
+      const mod = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      const actions = actionsRef.current;
+
+      if (mod && key === "s") {
+        event.preventDefault();
+        actions.saveDesign?.();
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (mod && key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        actions.undo?.();
+        return;
+      }
+
+      if ((mod && key === "y") || (mod && key === "z" && event.shiftKey)) {
+        event.preventDefault();
+        actions.redo?.();
+        return;
+      }
+
+      if (mod && key === "d") {
+        event.preventDefault();
+        actions.duplicateSelected?.();
+        return;
+      }
+
+      if (key === "delete" || key === "backspace") {
+        event.preventDefault();
+        actions.deleteSelected?.();
+        return;
+      }
+
+      if (["arrowleft", "arrowright", "arrowup", "arrowdown"].includes(key)) {
+        event.preventDefault();
+        actions.nudgeSelected?.(
+          event.key,
+          event.shiftKey ? 10 : 1
+        );
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    const onBeforeUnload = (event) => {
+      if (!dirty) return;
       event.preventDefault();
       event.returnValue = "";
     };
 
-    window.addEventListener("beforeunload", handleBeforeUnload);
-
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
   if (loading) {
@@ -542,12 +1095,15 @@ const DocumentDesignEditor = () => {
     return (
       <div className="document-editor-state">
         <p>{error || "Document design not found."}</p>
-        <button type="button" onClick={goBack}>
+        <button type="button" onClick={() => navigate("/admin/document-studio")}>
           Back to Document Studio
         </button>
       </div>
     );
   }
+
+  const selectedIsText = typeof selectedObject?.text === "string";
+  const selectedIsLocked = Boolean(selectedObject?.studioLocked);
 
   return (
     <div className="document-editor-page">
@@ -565,8 +1121,9 @@ const DocumentDesignEditor = () => {
           <div>
             <h1>{design.name}</h1>
             <p>
-              {design.documentType} · {design.orientation} ·{" "}
-              {design.canvas?.width} × {design.canvas?.height} px
+              {design.documentType} ·{" "}
+              {canvasRef.current?.getWidth() || design.canvas?.width} ×{" "}
+              {canvasRef.current?.getHeight() || design.canvas?.height} px
               {dirty ? " · Unsaved changes" : ""}
             </p>
           </div>
@@ -597,102 +1154,331 @@ const DocumentDesignEditor = () => {
 
       {error && (
         <div className="de-alert de-alert-error" role="alert">
-          {error}
+          <span>{error}</span>
           <button type="button" onClick={() => setError("")}>×</button>
         </div>
       )}
 
       {success && (
         <div className="de-alert de-alert-success" role="status">
-          {success}
+          <span>{success}</span>
           <button type="button" onClick={() => setSuccess("")}>×</button>
         </div>
       )}
 
-      <div className="document-editor-workspace">
-        <aside className="de-tool-panel">
-          <h2>Elements</h2>
-
-          <button type="button" onClick={addText} disabled={!canvasReady}>
-            <FiType /> Add Text
-          </button>
-
-          <button
-            type="button"
-            onClick={addRectangle}
-            disabled={!canvasReady}
-          >
-            <FiSquare /> Add Rectangle
-          </button>
-
-          <button
-            type="button"
-            onClick={() => imageInputRef.current?.click()}
-            disabled={!canvasReady}
-          >
-            <FiImage /> Add Image
-          </button>
-
-          <input
-            ref={imageInputRef}
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={addImage}
-          />
-
-          <div className="de-panel-divider" />
-
-          <h2>History</h2>
-
-          <button
-            type="button"
-            onClick={undo}
-            disabled={historyIndexRef.current <= 0}
-          >
+      <div className="document-editor-toolbar">
+        <div className="de-toolbar-group">
+          <button type="button" onClick={undo} disabled={!historyState.canUndo} title="Undo (Ctrl+Z)">
             <FiRotateCcw /> Undo
           </button>
-
-          <button
-            type="button"
-            onClick={redo}
-            disabled={
-              historyIndexRef.current >= historyRef.current.length - 1
-            }
-          >
+          <button type="button" onClick={redo} disabled={!historyState.canRedo} title="Redo (Ctrl+Y)">
             <FiRotateCw /> Redo
           </button>
+          <span className="de-toolbar-separator" />
+          <button type="button" onClick={duplicateSelected} disabled={!selectedObject || selectedIsLocked} title="Duplicate (Ctrl+D)">
+            <FiCopy /> Duplicate
+          </button>
+          <button type="button" onClick={deleteSelected} disabled={!selectedObject || selectedIsLocked} title="Delete">
+            <FiTrash2 /> Delete
+          </button>
+        </div>
 
-          <div className="de-panel-divider" />
+        <div className="de-toolbar-group">
+          <button type="button" onClick={() => alignSelected("left")} disabled={!selectedObject} title="Align left">
+            <FiAlignLeft />
+          </button>
+          <button type="button" onClick={() => alignSelected("center")} disabled={!selectedObject} title="Center horizontally">
+            <FiAlignCenter />
+          </button>
+          <button type="button" onClick={() => alignSelected("right")} disabled={!selectedObject} title="Align right">
+            <FiAlignRight />
+          </button>
+          <button type="button" onClick={() => alignSelected("middle")} disabled={!selectedObject} title="Center vertically">
+            <FiMove />
+          </button>
+          <span className="de-toolbar-separator" />
+          <button type="button" onClick={() => moveLayer("front")} disabled={!selectedObject} title="Bring to front">
+            <FiArrowUp />
+          </button>
+          <button type="button" onClick={() => moveLayer("back")} disabled={!selectedObject} title="Send to back">
+            <FiArrowDown />
+          </button>
+        </div>
 
-          <h2>Zoom</h2>
+        <div className="de-toolbar-group de-zoom-toolbar">
+          <button type="button" onClick={() => setZoom((value) => clamp(value - 0.1, 0.1, 2))} title="Zoom out">
+            <FiZoomOut />
+          </button>
+          <span>{Math.round(zoom * 100)}%</span>
+          <button type="button" onClick={() => setZoom((value) => clamp(value + 0.1, 0.1, 2))} title="Zoom in">
+            <FiZoomIn />
+          </button>
+          <button type="button" onClick={() => setZoom(0.65)}>Fit</button>
+          <button type="button" onClick={() => setZoom(1)}>100%</button>
+        </div>
+      </div>
 
-          <div className="de-zoom-controls">
-            <button
-              type="button"
-              onClick={() => setZoom((value) => Math.max(0.2, value - 0.1))}
-              aria-label="Zoom out"
-            >
-              <FiZoomOut />
-            </button>
-
-            <span>{Math.round(zoom * 100)}%</span>
-
-            <button
-              type="button"
-              onClick={() => setZoom((value) => Math.min(1.5, value + 0.1))}
-              aria-label="Zoom in"
-            >
-              <FiZoomIn />
-            </button>
+      <div className="document-editor-workspace">
+        <aside className="de-tool-panel">
+          <div className="de-tabs" role="tablist" aria-label="Editor tools">
+            {[
+              ["elements", "Elements"],
+              ["layers", "Layers"],
+              ["page", "Page"],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === key}
+                className={activeTab === key ? "de-tab de-tab-active" : "de-tab"}
+                onClick={() => setActiveTab(key)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
+
+          {activeTab === "elements" && (
+            <div className="de-panel-content">
+              <h2>Add elements</h2>
+              <button type="button" onClick={addText} disabled={!canvasReady}>
+                <FiType /> Add Text
+              </button>
+              <button type="button" onClick={addRectangle} disabled={!canvasReady}>
+                <FiSquare /> Rectangle
+              </button>
+              <button type="button" onClick={addCircle} disabled={!canvasReady}>
+                <span className="de-circle-icon" /> Circle
+              </button>
+              <button type="button" onClick={addLine} disabled={!canvasReady}>
+                <FiMinus /> Line
+              </button>
+              <button type="button" onClick={() => imageInputRef.current?.click()} disabled={!canvasReady}>
+                <FiImage /> Add Image
+              </button>
+              <button type="button" onClick={() => backgroundInputRef.current?.click()} disabled={!canvasReady}>
+                <FiImage /> Background Image
+              </button>
+
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(event) => addImageFromFile(event, false)}
+              />
+              <input
+                ref={backgroundInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(event) => addImageFromFile(event, true)}
+              />
+
+              <div className="de-panel-divider" />
+
+              <h2>History</h2>
+              <button type="button" onClick={undo} disabled={!historyState.canUndo}>
+                <FiRotateCcw /> Undo
+              </button>
+              <button type="button" onClick={redo} disabled={!historyState.canRedo}>
+                <FiRotateCw /> Redo
+              </button>
+
+              <div className="de-panel-divider" />
+
+              <h2>Canvas view</h2>
+              <label className="de-check-row">
+                <input type="checkbox" checked={showGrid} onChange={(event) => setShowGrid(event.target.checked)} />
+                Show grid
+              </label>
+              <label className="de-check-row">
+                <input type="checkbox" checked={showRulers} onChange={(event) => setShowRulers(event.target.checked)} />
+                Show rulers
+              </label>
+              <p className="de-help-text">
+                Grid, rulers and snap controls are workspace settings. Smart snapping guides will be added in the next refinement.
+              </p>
+            </div>
+          )}
+
+          {activeTab === "layers" && (
+            <div className="de-panel-content">
+              <div className="de-layer-heading">
+                <h2>Layers</h2>
+                <span>{layers.length}</span>
+              </div>
+
+              {!layers.length ? (
+                <p className="de-help-text">Add an element to see it here.</p>
+              ) : (
+                <div className="de-layer-list">
+                  {layers.map((layer) => (
+                    <div
+                      key={layer.id}
+                      className={`de-layer-item ${selectedObject === layer.object ? "de-layer-selected" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        className="de-layer-select"
+                        onClick={() => selectLayer(layer.object)}
+                        title={layer.name}
+                      >
+                        <span>{layer.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="de-layer-icon-button"
+                        onClick={() => toggleLayerVisibility(layer.object)}
+                        title={layer.visible ? "Hide layer" : "Show layer"}
+                      >
+                        {layer.visible ? <FiEye /> : <FiEyeOff />}
+                      </button>
+                      <button
+                        type="button"
+                        className="de-layer-icon-button"
+                        onClick={() => {
+                          const canvas = canvasRef.current;
+                          if (!canvas) return;
+                          layer.object.set({
+                            studioLocked: !layer.object.studioLocked,
+                            selectable: Boolean(layer.object.studioLocked),
+                            evented: Boolean(layer.object.studioLocked),
+                            lockMovementX: !layer.object.studioLocked,
+                            lockMovementY: !layer.object.studioLocked,
+                            lockScalingX: !layer.object.studioLocked,
+                            lockScalingY: !layer.object.studioLocked,
+                            lockRotation: !layer.object.studioLocked,
+                          });
+                          canvas.discardActiveObject();
+                          canvas.requestRenderAll();
+                          refreshLayers();
+                          saveHistory();
+                        }}
+                        title={layer.locked ? "Unlock layer" : "Lock layer"}
+                      >
+                        {layer.locked ? <FiLock /> : <FiUnlock />}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="de-panel-divider" />
+              <h2>Arrange selected</h2>
+              <button type="button" onClick={() => moveLayer("front")} disabled={!selectedObject}>
+                <FiArrowUp /> Bring to front
+              </button>
+              <button type="button" onClick={() => moveLayer("forward")} disabled={!selectedObject}>
+                <FiArrowUp /> Bring forward
+              </button>
+              <button type="button" onClick={() => moveLayer("backward")} disabled={!selectedObject}>
+                <FiArrowDown /> Send backward
+              </button>
+              <button type="button" onClick={() => moveLayer("back")} disabled={!selectedObject}>
+                <FiArrowDown /> Send to back
+              </button>
+            </div>
+          )}
+
+          {activeTab === "page" && (
+            <div className="de-panel-content">
+              <h2>Page setup</h2>
+              <label>
+                Page preset
+                <select
+                  defaultValue=""
+                  onChange={(event) => {
+                    if (event.target.value) applyPreset(event.target.value);
+                    event.target.value = "";
+                  }}
+                >
+                  <option value="" disabled>Select a page size</option>
+                  {PAGE_PRESETS.map((preset) => (
+                    <option key={preset.key} value={preset.key}>{preset.label}</option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="de-two-fields">
+                <label>
+                  Width (px)
+                  <input
+                    type="number"
+                    min="100"
+                    max="5000"
+                    value={pageWidth}
+                    onChange={(event) => setPageWidth(event.target.value)}
+                  />
+                </label>
+                <label>
+                  Height (px)
+                  <input
+                    type="number"
+                    min="100"
+                    max="5000"
+                    value={pageHeight}
+                    onChange={(event) => setPageHeight(event.target.value)}
+                  />
+                </label>
+              </div>
+
+              <button
+                type="button"
+                className="de-wide-button"
+                onClick={() => applyPageSize(pageWidth, pageHeight)}
+              >
+                Apply custom size
+              </button>
+
+              <label className="de-check-row">
+                <input type="checkbox" checked={scaleOnResize} onChange={(event) => setScaleOnResize(event.target.checked)} />
+                Scale elements when resizing
+              </label>
+
+              <label>
+                Page background
+                <input
+                  type="color"
+                  value={pageColor}
+                  onChange={(event) => applyPageColor(event.target.value)}
+                />
+              </label>
+
+              <button type="button" className="de-wide-button" onClick={fitDesignToPage}>
+                <FiMaximize /> Fit design to page
+              </button>
+
+              <p className="de-help-text">
+                The page dimensions are saved with the design. PDF export uses the page dimensions.
+              </p>
+            </div>
+          )}
         </aside>
 
         <main className="de-canvas-area">
-          <div className="de-canvas-scroll">
+          {showRulers && (
+            <div className="de-ruler-note">
+              Page: {canvasRef.current?.getWidth() || design.canvas?.width} ×{" "}
+              {canvasRef.current?.getHeight() || design.canvas?.height} px
+            </div>
+          )}
+
+          <div className={`de-canvas-scroll ${showGrid ? "de-grid-visible" : ""}`}>
             <div className="de-canvas-frame">
               <canvas ref={canvasElementRef} />
             </div>
+          </div>
+
+          <div className="de-canvas-statusbar">
+            <span>
+              {canvasRef.current?.getWidth() || design.canvas?.width} ×{" "}
+              {canvasRef.current?.getHeight() || design.canvas?.height} px
+            </span>
+            <span>
+              Arrow keys: move · Shift + Arrow: 10 px · Ctrl + D: duplicate · Delete: remove
+            </span>
           </div>
         </main>
 
@@ -705,92 +1491,84 @@ const DocumentDesignEditor = () => {
             </p>
           ) : (
             <>
-              {typeof selectedObject.text === "string" && (
-                <label>
-                  Text
-                  <textarea
-                    rows={3}
-                    value={properties.text}
-                    onChange={(event) => {
-                      setProperties((current) => ({
-                        ...current,
-                        text: event.target.value,
-                      }));
-                      updateProperty("text", event.target.value);
-                    }}
-                  />
-                </label>
-              )}
+              <div className="de-selected-object-heading">
+                <strong>{selectedObject.studioName || "Selected element"}</strong>
+                {selectedIsLocked && <span>Locked</span>}
+              </div>
 
-              <label>
-                Fill Color
-                <input
-                  type="color"
-                  value={
-                    /^#[0-9a-f]{6}$/i.test(properties.fill)
-                      ? properties.fill
-                      : "#172033"
-                  }
-                  onChange={(event) =>
-                    updateProperty("fill", event.target.value)
-                  }
-                />
-              </label>
-
-              {typeof selectedObject.text === "string" && (
+              {selectedIsText && (
                 <>
                   <label>
-                    Font Family
-                    <select
-                      value={properties.fontFamily}
-                      onChange={(event) =>
-                        updateProperty("fontFamily", event.target.value)
-                      }
-                    >
-                      <option value="Arial">Arial</option>
-                      <option value="Georgia">Georgia</option>
-                      <option value="Times New Roman">Times New Roman</option>
-                      <option value="Verdana">Verdana</option>
-                      <option value="Courier New">Courier New</option>
-                    </select>
-                  </label>
-
-                  <label>
-                    Font Size
-                    <input
-                      type="number"
-                      min="8"
-                      max="200"
-                      value={properties.fontSize}
-                      onChange={(event) =>
-                        updateProperty(
-                          "fontSize",
-                          Math.max(8, Math.min(200, Number(event.target.value) || 8))
-                        )
-                      }
+                    Text content
+                    <textarea
+                      rows={3}
+                      value={properties.text}
+                      disabled={selectedIsLocked}
+                      onChange={(event) => updateProperty("text", event.target.value)}
                     />
                   </label>
 
                   <label>
-                    Font Weight
+                    Font family
                     <select
-                      value={properties.fontWeight}
-                      onChange={(event) =>
-                        updateProperty("fontWeight", event.target.value)
-                      }
+                      value={properties.fontFamily}
+                      disabled={selectedIsLocked}
+                      onChange={(event) => updateProperty("fontFamily", event.target.value)}
                     >
-                      <option value="normal">Normal</option>
-                      <option value="bold">Bold</option>
+                      {FONT_FAMILIES.map((font) => (
+                        <option key={font} value={font}>{font}</option>
+                      ))}
                     </select>
                   </label>
 
                   <label>
-                    Text Alignment
+                    Font size
+                    <input
+                      type="number"
+                      min="8"
+                      max="300"
+                      value={properties.fontSize}
+                      disabled={selectedIsLocked}
+                      onChange={(event) => updateProperty("fontSize", clamp(event.target.value, 8, 300))}
+                    />
+                  </label>
+
+                  <div className="de-format-buttons">
+                    <button
+                      type="button"
+                      className={properties.fontWeight === "bold" ? "de-format-active" : ""}
+                      disabled={selectedIsLocked}
+                      onClick={() => updateProperty("fontWeight", properties.fontWeight === "bold" ? "normal" : "bold")}
+                      title="Bold"
+                    >
+                      <FiBold />
+                    </button>
+                    <button
+                      type="button"
+                      className={properties.fontStyle === "italic" ? "de-format-active" : ""}
+                      disabled={selectedIsLocked}
+                      onClick={() => updateProperty("fontStyle", properties.fontStyle === "italic" ? "normal" : "italic")}
+                      title="Italic"
+                    >
+                      <span className="de-italic-letter">I</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={properties.underline ? "de-format-active" : ""}
+                      disabled={selectedIsLocked}
+                      onClick={() => updateProperty("underline", !properties.underline)}
+                      title="Underline"
+                    >
+                      <span className="de-underlined-letter">U</span>
+                    </button>
+                  </div>
+
+                  <label>
+                    Text alignment
                     <select
                       value={properties.textAlign}
-                      onChange={(event) =>
-                        updateProperty("textAlign", event.target.value)
-                      }
+                      disabled={selectedIsLocked}
+                      onChange={(event) => updateProperty("textAlign", event.target.value)}
                     >
                       <option value="left">Left</option>
                       <option value="center">Center</option>
@@ -801,13 +1579,143 @@ const DocumentDesignEditor = () => {
                 </>
               )}
 
-              <button
-                type="button"
-                className="de-delete-button"
-                onClick={deleteSelected}
-              >
-                <FiTrash2 /> Delete Selected Element
-              </button>
+              <div className="de-two-fields">
+                <label>
+                  X position
+                  <input
+                    type="number"
+                    value={properties.left}
+                    disabled={selectedIsLocked}
+                    onChange={(event) => updateProperty("left", Number(event.target.value))}
+                  />
+                </label>
+                <label>
+                  Y position
+                  <input
+                    type="number"
+                    value={properties.top}
+                    disabled={selectedIsLocked}
+                    onChange={(event) => updateProperty("top", Number(event.target.value))}
+                  />
+                </label>
+              </div>
+
+              <div className="de-two-fields">
+                <label>
+                  Width
+                  <input
+                    type="number"
+                    min="1"
+                    value={properties.width}
+                    disabled={selectedIsLocked}
+                    onChange={(event) => {
+                      const object = canvasRef.current?.getActiveObject();
+                      if (!object) return;
+                      const nextWidth = Math.max(1, Number(event.target.value) || 1);
+                      const scale = nextWidth / Math.max(1, object.width || 1);
+                      object.set("scaleX", scale);
+                      object.setCoords();
+                      canvasRef.current.requestRenderAll();
+                      refreshSelection();
+                      saveHistory();
+                    }}
+                  />
+                </label>
+                <label>
+                  Height
+                  <input
+                    type="number"
+                    min="1"
+                    value={properties.height}
+                    disabled={selectedIsLocked}
+                    onChange={(event) => {
+                      const object = canvasRef.current?.getActiveObject();
+                      if (!object) return;
+                      const nextHeight = Math.max(1, Number(event.target.value) || 1);
+                      const scale = nextHeight / Math.max(1, object.height || 1);
+                      object.set("scaleY", scale);
+                      object.setCoords();
+                      canvasRef.current.requestRenderAll();
+                      refreshSelection();
+                      saveHistory();
+                    }}
+                  />
+                </label>
+              </div>
+
+              <label>
+                Rotation (degrees)
+                <input
+                  type="number"
+                  min="-360"
+                  max="360"
+                  value={properties.angle}
+                  disabled={selectedIsLocked}
+                  onChange={(event) => updateProperty("angle", Number(event.target.value) || 0)}
+                />
+              </label>
+
+              <label>
+                Fill color
+                <input
+                  type="color"
+                  value={/^#[0-9a-f]{6}$/i.test(properties.fill) ? properties.fill : "#172033"}
+                  disabled={selectedIsLocked}
+                  onChange={(event) => updateProperty("fill", event.target.value)}
+                />
+              </label>
+
+              <label>
+                Border color
+                <input
+                  type="color"
+                  value={/^#[0-9a-f]{6}$/i.test(properties.stroke) ? properties.stroke : "#000000"}
+                  disabled={selectedIsLocked}
+                  onChange={(event) => updateProperty("stroke", event.target.value)}
+                />
+              </label>
+
+              <label>
+                Border width
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={properties.strokeWidth}
+                  disabled={selectedIsLocked}
+                  onChange={(event) => updateProperty("strokeWidth", clamp(event.target.value, 0, 50))}
+                />
+              </label>
+
+              <label>
+                Opacity ({Math.round(properties.opacity * 100)}%)
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={properties.opacity}
+                  disabled={selectedIsLocked}
+                  onChange={(event) => updateProperty("opacity", Number(event.target.value))}
+                />
+              </label>
+
+              <div className="de-property-actions">
+                <button type="button" onClick={toggleLock}>
+                  {selectedIsLocked ? <FiUnlock /> : <FiLock />}
+                  {selectedIsLocked ? "Unlock" : "Lock"}
+                </button>
+                <button type="button" onClick={duplicateSelected} disabled={selectedIsLocked}>
+                  <FiCopy /> Duplicate
+                </button>
+                <button type="button" className="de-delete-button" onClick={deleteSelected} disabled={selectedIsLocked}>
+                  <FiTrash2 /> Delete
+                </button>
+              </div>
+
+              <p className="de-help-text">
+                Select a layer to edit it. Locked layers cannot be moved or changed until unlocked.
+              </p>
             </>
           )}
         </aside>
