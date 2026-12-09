@@ -1,3 +1,4 @@
+import "./SmartAlignmentGuides.css";
 
 const SmartAlignmentGuides = ({
   guides,
