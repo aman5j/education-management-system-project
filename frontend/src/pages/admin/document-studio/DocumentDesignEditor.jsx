@@ -40,6 +40,20 @@ import {
 import documentDesignService from "../../../services/documentDesignService";
 import DocumentRulers from "./components/DocumentRulers";
 import SmartAlignmentGuides from "./components/SmartAlignmentGuides";
+import PrintLayoutGuides from "./components/PrintLayoutGuides";
+import WorkspaceGrid from "./components/WorkspaceGrid";
+import DynamicFieldLibrary from "./components/DynamicFieldLibrary";
+
+import {
+  DEFAULT_GRID_SPACING,
+  GRID_SPACINGS,
+  clampZoom,
+  getFitZoom,
+  snapCoordinateToGrid,
+} from "../../../document-studio/core/documentWorkspaceUtils";
+import {
+  getWorkspaceShortcutAction,
+} from "../../../document-studio/core/documentWorkspaceShortcuts";
 
 import {
   serializeDocumentCanvas,
@@ -81,6 +95,9 @@ const CUSTOM_PROPERTIES = [
   "studioName",
   "studioLocked",
   "studioHidden",
+  "dynamicFieldToken",
+  "dynamicFieldLabel",
+  "dynamicFieldKind",
 ];
 
 const DEFAULT_PROPERTIES = {
@@ -137,6 +154,17 @@ const DocumentDesignEditor = () => {
   const navigate = useNavigate();
 
   const canvasElementRef = useRef(null);
+  const workspaceScrollRef = useRef(null);
+  const [workspaceSize, setWorkspaceSize] = useState({
+    width: 0,
+    height: 0,
+  });
+  const [workspaceScroll, setWorkspaceScroll] = useState({
+    left: 0,
+    top: 0,
+  });
+  const [gridSpacing, setGridSpacing] = useState(DEFAULT_GRID_SPACING);
+  const [snapToGridEnabled, setSnapToGridEnabled] = useState(false);
   const canvasRef = useRef(null);
   const imageInputRef = useRef(null);
   const backgroundInputRef = useRef(null);
@@ -168,6 +196,17 @@ const DocumentDesignEditor = () => {
   const [scaleOnResize, setScaleOnResize] = useState(true);
   const [showGrid, setShowGrid] = useState(false);
   const [showRulers, setShowRulers] = useState(false);
+  const [showSafeArea, setShowSafeArea] = useState(true);
+  const [showBleed, setShowBleed] = useState(true);
+
+  const [printMargins, setPrintMargins] = useState({
+    top: 40,
+    right: 40,
+    bottom: 40,
+    left: 40,
+  });
+
+  const [bleedSize, setBleedSize] = useState(10);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [snapTolerance, setSnapTolerance] = useState(8);
   const [alignmentGuides, setAlignmentGuides] = useState({
@@ -276,44 +315,37 @@ const DocumentDesignEditor = () => {
     refreshSelection();
   }, [refreshSelection]);
 
-  const handleObjectMoving = useCallback((event) => {
-    const canvas = canvasRef.current;
-    const target = event?.target;
 
-    if (!canvas || !target || target.studioLocked) return;
+const handleObjectMoving = useCallback((event) => {
+  const canvas = canvasRef.current;
+  const target = event?.target;
 
-    if (!snapEnabled) {
-      setAlignmentGuides({ x: [], y: [] });
-      return;
-    }
+  if (!canvas || !target || target.studioLocked) return;
 
+  // Both snapping systems can work independently.
+  if (!snapEnabled && !snapToGridEnabled) {
+    setAlignmentGuides({ x: [], y: [] });
+    return;
+  }
+
+  let snapX = null;
+  let snapY = null;
+
+  if (snapEnabled) {
     const pageWidth = canvas.getWidth();
     const pageHeight = canvas.getHeight();
-
     const targetBounds = target.getBoundingRect();
 
     const targetX = [
-      { value: targetBounds.left, offset: 0 },
-      {
-        value: targetBounds.left + targetBounds.width / 2,
-        offset: targetBounds.width / 2,
-      },
-      {
-        value: targetBounds.left + targetBounds.width,
-        offset: targetBounds.width,
-      },
+      { value: targetBounds.left },
+      { value: targetBounds.left + targetBounds.width / 2 },
+      { value: targetBounds.left + targetBounds.width },
     ];
 
     const targetY = [
-      { value: targetBounds.top, offset: 0 },
-      {
-        value: targetBounds.top + targetBounds.height / 2,
-        offset: targetBounds.height / 2,
-      },
-      {
-        value: targetBounds.top + targetBounds.height,
-        offset: targetBounds.height,
-      },
+      { value: targetBounds.top },
+      { value: targetBounds.top + targetBounds.height / 2 },
+      { value: targetBounds.top + targetBounds.height },
     ];
 
     const otherObjects = canvas
@@ -327,24 +359,24 @@ const DocumentDesignEditor = () => {
       .map((object) => object.getBoundingRect());
 
     const xCandidates = [
-      { value: 0, type: "page" },
-      { value: pageWidth / 2, type: "page" },
-      { value: pageWidth, type: "page" },
+      { value: 0 },
+      { value: pageWidth / 2 },
+      { value: pageWidth },
       ...otherObjects.flatMap((bounds) => [
-        { value: bounds.left, type: "object" },
-        { value: bounds.left + bounds.width / 2, type: "object" },
-        { value: bounds.left + bounds.width, type: "object" },
+        { value: bounds.left },
+        { value: bounds.left + bounds.width / 2 },
+        { value: bounds.left + bounds.width },
       ]),
     ];
 
     const yCandidates = [
-      { value: 0, type: "page" },
-      { value: pageHeight / 2, type: "page" },
-      { value: pageHeight, type: "page" },
+      { value: 0 },
+      { value: pageHeight / 2 },
+      { value: pageHeight },
       ...otherObjects.flatMap((bounds) => [
-        { value: bounds.top, type: "object" },
-        { value: bounds.top + bounds.height / 2, type: "object" },
-        { value: bounds.top + bounds.height, type: "object" },
+        { value: bounds.top },
+        { value: bounds.top + bounds.height / 2 },
+        { value: bounds.top + bounds.height },
       ]),
     ];
 
@@ -372,8 +404,8 @@ const DocumentDesignEditor = () => {
       return best;
     };
 
-    const snapX = findSnap(targetX, xCandidates);
-    const snapY = findSnap(targetY, yCandidates);
+    snapX = findSnap(targetX, xCandidates);
+    snapY = findSnap(targetY, yCandidates);
 
     if (snapX) {
       target.set("left", (target.left || 0) + snapX.difference);
@@ -384,14 +416,31 @@ const DocumentDesignEditor = () => {
       target.set("top", (target.top || 0) + snapY.difference);
       target.setCoords();
     }
+  }
 
-    setAlignmentGuides({
-      x: snapX ? [snapX.guide] : [],
-      y: snapY ? [snapY.guide] : [],
+  // Grid snapping works independently of smart alignment.
+  if (snapToGridEnabled) {
+    target.set({
+      left: snapCoordinateToGrid(target.left || 0, gridSpacing),
+      top: snapCoordinateToGrid(target.top || 0, gridSpacing),
     });
 
-    canvas.requestRenderAll();
-  }, [snapEnabled, snapTolerance]);
+    target.setCoords();
+  }
+
+  setAlignmentGuides({
+    x: snapX && !snapToGridEnabled ? [snapX.guide] : [],
+    y: snapY && !snapToGridEnabled ? [snapY.guide] : [],
+  });
+
+  canvas.requestRenderAll();
+}, [
+  snapEnabled,
+  snapTolerance,
+  snapToGridEnabled,
+  gridSpacing,
+]);
+
 
   // Load the existing institute-scoped generic document design.
   useEffect(() => {
@@ -539,6 +588,32 @@ const DocumentDesignEditor = () => {
     canvas.requestRenderAll();
   }, [zoom, canvasReady]);
 
+  useEffect(() => {
+    const element = workspaceScrollRef.current;
+    if (!element) return undefined;
+
+    const updateSize = () => {
+      setWorkspaceSize({
+        width: element.clientWidth,
+        height: element.clientHeight,
+      });
+    };
+
+    updateSize();
+
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(element);
+
+    return () => observer.disconnect();
+  }, [canvasReady]);
+
+  const handleWorkspaceScroll = (event) => {
+    setWorkspaceScroll({
+      left: event.currentTarget.scrollLeft,
+      top: event.currentTarget.scrollTop,
+    });
+  };
+
   const addObject = (object, name) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -560,6 +635,29 @@ const DocumentDesignEditor = () => {
 
     refreshSelection();
     saveHistory();
+  };
+
+  const addDynamicField = (field) => {
+    const canvas = canvasRef.current;
+
+    if (!canvas || !field?.token) return;
+
+    const fieldObject = new IText(field.token, {
+      left: Math.max(0, canvas.getWidth() / 2 - 120),
+      top: Math.max(0, canvas.getHeight() / 2 - 15),
+      width: 240,
+      fontFamily: "Arial",
+      fontSize: field.kind === "image" ? 15 : 20,
+      fill: "#3157d5",
+      backgroundColor: "#eef2ff",
+      padding: 5,
+      editable: false,
+      dynamicFieldToken: field.token,
+      dynamicFieldLabel: field.label,
+      dynamicFieldKind: field.kind,
+    });
+
+    addObject(fieldObject, field.label);
   };
 
   const addText = () => {
@@ -983,6 +1081,15 @@ const DocumentDesignEditor = () => {
     if (preset) applyPageSize(preset.width, preset.height);
   };
 
+  const updatePrintMargin = (side, value) => {
+    const nextValue = clamp(value, 0, 500);
+
+    setPrintMargins((current) => ({
+      ...current,
+      [side]: nextValue,
+    }));
+  };
+
   const fitDesignToPage = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1023,6 +1130,38 @@ const DocumentDesignEditor = () => {
 
     canvas.requestRenderAll();
     saveHistory();
+  };
+
+  const fitPageToWorkspace = () => {
+    const nextZoom = getFitZoom({
+      workspaceWidth: workspaceSize.width,
+      workspaceHeight: workspaceSize.height,
+      pageWidth: Number(pageWidth),
+      pageHeight: Number(pageHeight),
+      padding: 64,
+    });
+
+    setZoom(nextZoom);
+
+    if (workspaceScrollRef.current) {
+      workspaceScrollRef.current.scrollTo({
+        left: 0,
+        top: 0,
+        behavior: "smooth",
+      });
+    }
+  };
+
+  const zoomIn = () => {
+    setZoom((current) => clampZoom(current + 0.1));
+  };
+
+  const zoomOut = () => {
+    setZoom((current) => clampZoom(current - 0.1));
+  };
+
+  const zoomTo100 = () => {
+    setZoom(1);
   };
 
   const saveDesign = async () => {
@@ -1158,74 +1297,103 @@ const DocumentDesignEditor = () => {
 // ]);
 
   useEffect(() => {
-  actionsRef.current = {
-    saveDesign,
-    undo,
-    redo,
-    deleteSelected,
-    duplicateSelected,
-    nudgeSelected,
-  };
-});  
+    actionsRef.current = {
+      saveDesign,
+      undo,
+      redo,
+      deleteSelected,
+      duplicateSelected,
+      nudgeSelected,
+      fitPageToWorkspace,
+      zoomIn,
+      zoomOut,
+      zoomTo100,
+    };
+  });
 
   useEffect(() => {
     const onKeyDown = (event) => {
       const target = event.target;
       const tag = target?.tagName;
+
       const isTyping =
         tag === "INPUT" ||
         tag === "TEXTAREA" ||
         tag === "SELECT" ||
         target?.isContentEditable;
 
-      const mod = event.ctrlKey || event.metaKey;
-      const key = event.key.toLowerCase();
+      const shortcut = getWorkspaceShortcutAction(event);
+
+      if (!shortcut) return;
+
+      if (isTyping && !shortcut.allowWhileTyping) return;
+
       const actions = actionsRef.current;
 
-      if (mod && key === "s") {
-        event.preventDefault();
-        actions.saveDesign?.();
-        return;
-      }
+      switch (shortcut.action) {
+        case "save":
+          event.preventDefault();
+          actions.saveDesign?.();
+          break;
 
-      if (isTyping) return;
+        case "fitPage":
+          event.preventDefault();
+          actions.fitPageToWorkspace?.();
+          break;
 
-      if (mod && key === "z" && !event.shiftKey) {
-        event.preventDefault();
-        actions.undo?.();
-        return;
-      }
+        case "zoom100":
+          event.preventDefault();
+          actions.zoomTo100?.();
+          break;
 
-      if ((mod && key === "y") || (mod && key === "z" && event.shiftKey)) {
-        event.preventDefault();
-        actions.redo?.();
-        return;
-      }
+        case "zoomIn":
+          event.preventDefault();
+          actions.zoomIn?.();
+          break;
 
-      if (mod && key === "d") {
-        event.preventDefault();
-        actions.duplicateSelected?.();
-        return;
-      }
+        case "zoomOut":
+          event.preventDefault();
+          actions.zoomOut?.();
+          break;
 
-      if (key === "delete" || key === "backspace") {
-        event.preventDefault();
-        actions.deleteSelected?.();
-        return;
-      }
+        case "undo":
+          event.preventDefault();
+          actions.undo?.();
+          break;
 
-      if (["arrowleft", "arrowright", "arrowup", "arrowdown"].includes(key)) {
-        event.preventDefault();
-        actions.nudgeSelected?.(
-          event.key,
-          event.shiftKey ? 10 : 1
-        );
+        case "redo":
+          event.preventDefault();
+          actions.redo?.();
+          break;
+
+        case "duplicate":
+          event.preventDefault();
+          actions.duplicateSelected?.();
+          break;
+
+        case "delete":
+          event.preventDefault();
+          actions.deleteSelected?.();
+          break;
+
+        case "nudge":
+          event.preventDefault();
+          actions.nudgeSelected?.(
+            shortcut.direction,
+            shortcut.distance
+          );
+          break;
+
+        default:
+          break;
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
 
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -1362,15 +1530,35 @@ const DocumentDesignEditor = () => {
         </div>
 
         <div className="de-toolbar-group de-zoom-toolbar">
-          <button type="button" onClick={() => setZoom((value) => clamp(value - 0.1, 0.1, 2))} title="Zoom out">
+          <button type="button" onClick={zoomOut} title="Zoom out">
             <FiZoomOut />
           </button>
+
           <span>{Math.round(zoom * 100)}%</span>
-          <button type="button" onClick={() => setZoom((value) => clamp(value + 0.1, 0.1, 2))} title="Zoom in">
+
+          <button type="button" onClick={zoomIn} title="Zoom in">
             <FiZoomIn />
           </button>
-          <button type="button" onClick={() => setZoom(0.65)}>Fit</button>
-          <button type="button" onClick={() => setZoom(1)}>100%</button>
+
+          <select
+            aria-label="Custom zoom"
+            value={Math.round(zoom * 100)}
+            onChange={(event) => setZoom(clampZoom(Number(event.target.value) / 100))}
+          >
+            {[25, 50, 75, 100, 125, 150, 175, 200].map((value) => (
+              <option key={value} value={value}>
+                {value}%
+              </option>
+            ))}
+          </select>
+
+          <button type="button" onClick={fitPageToWorkspace}>
+            Fit page
+          </button>
+
+          <button type="button" onClick={zoomTo100}>
+            100%
+          </button>
         </div>
       </div>
 
@@ -1417,6 +1605,12 @@ const DocumentDesignEditor = () => {
                 <FiImage /> Background Image
               </button>
 
+              <DynamicFieldLibrary
+                documentType={design?.documentType}
+                onAddField={addDynamicField}
+                disabled={!canvasReady}
+              />
+
               <input
                 ref={imageInputRef}
                 type="file"
@@ -1448,6 +1642,29 @@ const DocumentDesignEditor = () => {
               <label className="de-check-row">
                 <input type="checkbox" checked={showGrid} onChange={(event) => setShowGrid(event.target.checked)} />
                 Show grid
+              </label>
+
+              <label>
+                Grid spacing
+                <select
+                  value={gridSpacing}
+                  onChange={(event) => setGridSpacing(Number(event.target.value))}
+                >
+                  {GRID_SPACINGS.map((spacing) => (
+                    <option key={spacing} value={spacing}>
+                      {spacing} px
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="de-check-row">
+                <input
+                  type="checkbox"
+                  checked={snapToGridEnabled}
+                  onChange={(event) => setSnapToGridEnabled(event.target.checked)}
+                />
+                Snap to grid
               </label>
               <label className="de-check-row">
                 <input type="checkbox" checked={showRulers} onChange={(event) => setShowRulers(event.target.checked)} />
@@ -1631,6 +1848,104 @@ const DocumentDesignEditor = () => {
                 <FiMaximize /> Fit design to page
               </button>
 
+              <div className="de-panel-divider" />
+
+              <h2>Print layout guides</h2>
+
+              <label className="de-check-row">
+                <input
+                  type="checkbox"
+                  checked={showSafeArea}
+                  onChange={(event) => setShowSafeArea(event.target.checked)}
+                />
+                Show safe print area
+              </label>
+
+              <label className="de-check-row">
+                <input
+                  type="checkbox"
+                  checked={showBleed}
+                  onChange={(event) => setShowBleed(event.target.checked)}
+                />
+                Show bleed boundary
+              </label>
+
+              <h2>Safe margins (px)</h2>
+
+              <div className="de-margin-grid">
+                {["top", "right", "bottom", "left"].map((side) => (
+                  <label key={side}>
+                    {side.charAt(0).toUpperCase() + side.slice(1)}
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      value={printMargins[side]}
+                      onChange={(event) =>
+                        updatePrintMargin(side, event.target.value)
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+
+              {(() => {
+                const overflowCount = layers.filter(({ object }) => {
+                  const left = Number(object.left) || 0;
+                  const top = Number(object.top) || 0;
+                  const width = object.getScaledWidth?.() || 0;
+                  const height = object.getScaledHeight?.() || 0;
+
+                  return (
+                    left < 0 ||
+                    top < 0 ||
+                    left + width > Number(pageWidth) ||
+                    top + height > Number(pageHeight)
+                  );
+                }).length;
+
+                return overflowCount > 0 ? (
+                  <p className="de-print-warning">
+                    {overflowCount} element(s) may extend outside the page boundary.
+                    Check their position and size before exporting.
+                  </p>
+                ) : (
+                  <p className="de-print-info">
+                    No obvious page overflow detected.
+                  </p>
+                );
+              })()}
+
+              <label>
+                Bleed size (px)
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={bleedSize}
+                  onChange={(event) =>
+                    setBleedSize(clamp(event.target.value, 0, 100))
+                  }
+                />
+              </label>
+
+              <div className="de-print-guide-legend">
+                <span>
+                  <i className="de-print-guide-swatch de-print-guide-swatch-safe" />
+                  Safe area
+                </span>
+                <span>
+                  <i className="de-print-guide-swatch de-print-guide-swatch-bleed" />
+                  Bleed boundary
+                </span>
+              </div>
+
+              <p className="de-help-text">
+                These are visual design guides only. They are not included in saved
+                layouts or exported PDFs. Confirm actual print bleed requirements
+                with your printer.
+              </p>
+
               <p className="de-help-text">
                 The page dimensions are saved with the design. PDF export uses the page dimensions.
               </p>
@@ -1652,28 +1967,48 @@ const DocumentDesignEditor = () => {
                 orientation="horizontal"
                 length={Number(pageWidth)}
                 zoom={zoom}
+                scrollOffset={workspaceScroll.left}
                 />
 
                 <DocumentRulers
                 orientation="vertical"
                 length={Number(pageHeight)}
                 zoom={zoom}
+                scrollOffset={workspaceScroll.top}
                 />
             </>
             )}
 
             <div
-            className={`de-canvas-scroll ${
-                showGrid ? "de-grid-visible" : ""
-            }`}
+            ref={workspaceScrollRef}
+            className="de-canvas-scroll"
+            onScroll={handleWorkspaceScroll}
             >
             <div className="de-canvas-frame">
                 <canvas ref={canvasElementRef} />
+
+                <WorkspaceGrid
+                    visible={showGrid}
+                    spacing={gridSpacing}
+                    zoom={zoom}
+                    offsetX={0}
+                    offsetY={0}
+                />
 
                 <SmartAlignmentGuides
                     guides={alignmentGuides}
                     pageWidth={Number(pageWidth)}
                     pageHeight={Number(pageHeight)}
+                />
+
+                <PrintLayoutGuides
+                    pageWidth={Number(pageWidth)}
+                    pageHeight={Number(pageHeight)}
+                    zoom={zoom}
+                    margins={printMargins}
+                    bleed={bleedSize}
+                    showSafeArea={showSafeArea}
+                    showBleed={showBleed}
                 />
             </div>
             </div>
@@ -1689,7 +2024,10 @@ const DocumentDesignEditor = () => {
             </span>
 
             <span>
-            Arrow keys: move · Shift + Arrow: 10 px · Ctrl + D: duplicate · Delete: remove
+              Ctrl + S: Save · Ctrl + Z: Undo · Ctrl + Y: Redo ·
+              Ctrl + D: Duplicate · Delete: Remove ·
+              Ctrl + 0 / Home: Fit page · Ctrl + 1: 100% ·
+              + / -: Zoom · Arrow keys: Move · Shift + Arrow: 10 px
             </span>
         </div>
         </main>

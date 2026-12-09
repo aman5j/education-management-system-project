@@ -1,0 +1,146 @@
+.de-dynamic-field-library {
+  margin: 17px 0;
+  padding-top: 14px;
+  border-top: 1px solid #e9edf2;
+}
+
+.de-dynamic-field-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.de-dynamic-field-heading h2 {
+  margin: 0;
+  color: #263348;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.de-dynamic-field-heading span {
+  display: grid;
+  min-width: 23px;
+  height: 23px;
+  place-items: center;
+  color: #3157d5;
+  background: #eef2ff;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.de-dynamic-field-description {
+  margin: 0 0 10px;
+  color: #8792a2;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.de-dynamic-field-library > input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 35px;
+  margin-bottom: 10px;
+  padding: 7px 9px;
+  color: #263348;
+  background: #fff;
+  border: 1px solid #dfe5ed;
+  border-radius: 7px;
+  font-size: 11px;
+}
+
+.de-dynamic-field-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.de-dynamic-category {
+  padding: 5px 8px;
+  color: #64748b;
+  background: #f5f7fa;
+  border: 1px solid #e5eaf0;
+  border-radius: 20px;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.de-dynamic-category.active {
+  color: #244bc2;
+  background: #edf2ff;
+  border-color: #bdccff;
+}
+
+.de-dynamic-field-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.de-dynamic-field-item {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px;
+  color: #475569;
+  background: #fff;
+  border: 1px solid #e5eaf0;
+  border-radius: 7px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.de-dynamic-field-item:hover {
+  color: #244bc2;
+  background: #f5f7ff;
+  border-color: #bdccff;
+}
+
+.de-dynamic-field-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.de-dynamic-field-item-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.de-dynamic-field-item-main strong {
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.de-dynamic-field-item-main small {
+  color: #8792a2;
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+
+.de-dynamic-field-kind {
+  flex: 0 0 auto;
+  padding: 3px 5px;
+  color: #64748b;
+  background: #f1f4f8;
+  border-radius: 4px;
+  font-size: 8px;
+}
+
+.de-dynamic-field-empty {
+  margin: 10px 0;
+  color: #8792a2;
+  font-size: 10px;
+  line-height: 1.6;
+}
