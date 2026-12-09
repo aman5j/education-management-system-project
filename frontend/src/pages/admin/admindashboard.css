@@ -11,6 +11,7 @@
 .t-pink { background: #ffe4f1; color: #c11574; }
 .t-red { background: #fee4e2; color: #b42318; }
 
+
 /* Hero */
 .db-hero { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 26px; overflow: hidden; border-radius: 18px; background: linear-gradient(120deg, #1e1b4b, #4338ca 55%, #7a5af8); color: #fff; }
 .db-hero::after { content: ""; position: absolute; top: -60px; right: -40px; width: 220px; height: 220px; border-radius: 50%; background: rgba(255, 255, 255, 0.08); pointer-events: none; }
@@ -166,3 +167,30 @@
   .db-activity li > small { width: 100%; padding-left: 46px; }
 }
 .db-g-3-2 { align-items: start; }
+
+/* ===== Skeleton loader ===== */
+.dbskel { display: flex; flex-direction: column; gap: 18px; }
+.dbskel-card { min-width: 0; padding: 18px; border: 1px solid #e4e7ec; border-radius: 16px; background: #fff; }
+.dbskel-box {
+  border-radius: 8px;
+  background: linear-gradient(90deg, #eef0f4 25%, #f8f9fb 50%, #eef0f4 75%);
+  background-size: 200% 100%;
+  animation: dbskel-shimmer 1.4s linear infinite;
+}
+.dbskel-hero { height: 124px; border-radius: 18px; }
+.dbskel-icon { width: 38px; height: 38px; margin-bottom: 14px; border-radius: 11px; }
+.dbskel-line { height: 12px; }
+.dbskel-w50 { width: 50%; }
+.dbskel-w70 { width: 70%; }
+.dbskel-value { width: 40%; height: 24px; margin: 10px 0; }
+.dbskel-title { width: 40%; height: 16px; margin-bottom: 18px; }
+.dbskel-input { height: 48px; border-radius: 12px; }
+.dbskel-row { height: 38px; margin-top: 8px; border-radius: 10px; }
+.dbskel-chart { height: 220px; border-radius: 12px; }
+.dbskel-circle { width: 140px; height: 140px; margin: 30px auto; border-radius: 50%; }
+
+@keyframes dbskel-shimmer { to { background-position: -200% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .dbskel-box { animation: none; }
+}

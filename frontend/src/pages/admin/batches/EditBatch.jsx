@@ -155,7 +155,7 @@ const EditBatch = () => {
   if (error || !batch) {
     return (
       <div className="batch-page">
-        <div className="batch-list-error" role="alert">
+        <div className="db-result-msg db-error" role="alert">
           {error || "Batch not found."}
         </div>
       </div>
@@ -164,7 +164,7 @@ const EditBatch = () => {
 
   return (
     <div className="batch-page">
-      <div className="batch-page-header">
+      <div className="page-header">
         <div>
           <h1>Edit Batch</h1>
           <p>Update batch information.</p>

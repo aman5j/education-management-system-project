@@ -151,17 +151,22 @@ const BatchForm = ({
       onSubmit={handleSubmit}
       noValidate
     >
-      {serverError && (
+      {/* {serverError && (
         <div className="batch-form-error" role="alert">
           {serverError}
         </div>
-      )}
+      )} */}
 
-      <div className="batch-form-section">
-        <h2>Batch Information</h2>
+      <div className="common-card">
+        <div className="panel-header">
+          <div>
+            <h3>Batch Information</h3>
+          </div>
+        </div>
 
-        <div className="batch-form-grid">
-          <div className="batch-field">
+        <div className="cardbody">
+           <div className="batch-form-grid">
+          <div className="input-felid">
             <label htmlFor="course_id">
               Course <span className="required">*</span>
             </label>
@@ -208,7 +213,7 @@ const BatchForm = ({
             )}
           </div>
 
-          <div className="batch-field">
+          <div className="input-felid">
             <label htmlFor="batch_name">
               Batch Name <span className="required">*</span>
             </label>
@@ -233,7 +238,7 @@ const BatchForm = ({
             )}
           </div>
 
-          <div className="batch-field">
+          <div className="input-felid">
             <label htmlFor="max_seats">
               Maximum Seats <span className="required">*</span>
             </label>
@@ -263,7 +268,7 @@ const BatchForm = ({
             )}
           </div>
 
-          <div className="batch-field">
+          <div className="input-felid">
             <label htmlFor="status">
               Status <span className="required">*</span>
             </label>
@@ -288,33 +293,43 @@ const BatchForm = ({
             )}
           </div>
         </div>
+        </div>
       </div>
 
-      {initialData && (
-        <div className="batch-seat-summary">
-          <div>
-            <span>Maximum Seats</span>
-            <strong>{Number(initialData.max_seats) || 0}</strong>
-          </div>
+    {initialData && (
+  <div className="seatbox common-card">
+    <div className="seatbox-stats">
+      <div className="seatbox-item">
+        <strong className="seatbox-value">{Number(initialData.max_seats) || 0}</strong>
+        <span className="seatbox-label">Total Seats</span>
+      </div>
+      <div className="seatbox-item">
+        <strong className="seatbox-value seatbox-filled">{occupiedSeats}</strong>
+        <span className="seatbox-label">Occupied</span>
+      </div>
+      <div className="seatbox-item">
+        <strong className="seatbox-value seatbox-free">
+          {Number(initialData.available_seats) || 0}
+        </strong>
+        <span className="seatbox-label">Available</span>
+      </div>
+    </div>
 
-          <div>
-            <span>Available Seats</span>
-            <strong>
-              {Number(initialData.available_seats) || 0}
-            </strong>
-          </div>
+    <div className="seatbox-track" aria-hidden="true">
+      <span
+        className="seatbox-fill"
+        style={{
+          width: `${Math.min(100, (occupiedSeats / (Number(initialData.max_seats) || 1)) * 100)}%`,
+        }}
+      />
+    </div>
+  </div>
+)}
 
-          <div>
-            <span>Occupied Seats</span>
-            <strong>{occupiedSeats}</strong>
-          </div>
-        </div>
-      )}
-
-      <div className="batch-form-footer">
+      <div className="batch-form-footer ">
         <button
           type="submit"
-          className="batch-submit-button"
+          className="themebtn"
           disabled={
             loading ||
             loadingCourses ||

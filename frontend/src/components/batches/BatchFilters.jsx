@@ -1,4 +1,5 @@
 import React from "react";
+import { FiSearch } from "react-icons/fi";
 
 const BatchFilters = ({
   filters,
@@ -7,8 +8,9 @@ const BatchFilters = ({
   onReset,
 }) => {
   return (
-    <div className="batch-filters">
-      <div className="batch-filter-field">
+    <div className="common-card-filters">
+      <div className="input-search">
+        <FiSearch />
         <input
           type="text"
           name="search"
@@ -20,7 +22,7 @@ const BatchFilters = ({
         />
       </div>
 
-      <div className="batch-filter-field">
+      <div className="input-search">
         <select
           name="course_id"
           value={
@@ -49,7 +51,7 @@ const BatchFilters = ({
         </select>
       </div>
 
-      <div className="batch-filter-field">
+      <div className="input-search">
         <select
           name="status"
           value={
@@ -77,7 +79,7 @@ const BatchFilters = ({
 
       <button
         type="button"
-        className="batch-reset-button"
+        className="themebtn themebtnline"
         onClick={onReset}
       >
         Reset

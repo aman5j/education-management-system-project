@@ -24,8 +24,9 @@ const BatchTable = ({
   }
 
   return (
-    <div className="batch-table-wrapper">
-      <table className="batch-table">
+ 
+     <div className="common-table-wrapper">
+      <table className="common-table">
         <thead>
           <tr>
             <th>Batch Name</th>
@@ -52,7 +53,7 @@ const BatchTable = ({
             return (
               <tr key={batch._id}>
                 <td>
-                  <strong>{batch.batch_name || "—"}</strong>
+                  <strong className="tabletitle">{batch.batch_name || "—"}</strong>
                 </td>
 
                 <td>
@@ -81,14 +82,14 @@ const BatchTable = ({
 
                 <td>
                   <div className="batch-actions">
-                    {canView && (
-                      <Link
-                        to={`${basePath}/${batch._id}`}
-                        className="batch-action view"
-                      >
-                        View
-                      </Link>
-                    )}
+                      {/* {canView && (
+                        <Link
+                          to={`${basePath}/${batch._id}`}
+                          className="batch-action view"
+                        >
+                          View
+                        </Link>
+                      )} */}
 
                     {canEdit && (
                       <Link
@@ -116,6 +117,7 @@ const BatchTable = ({
         </tbody>
       </table>
     </div>
+  
   );
 };
 
