@@ -366,13 +366,19 @@ const DocumentStudio = () => {
     );
   };
 
-const openEditor = (design) => {
-//   if (design.source === "certificate") {
-//     navigate(`/admin/certificate-designs/${design.id}/editor`);
-//     return;
-//   }
+// const openEditor = (design) => {
+// //   if (design.source === "certificate") {
+// //     navigate(`/admin/certificate-designs/${design.id}/editor`);
+// //     return;
+// //   }
 
-  navigate(`/admin/document-studio/${design.id}/edit`);
+//   navigate(`/admin/document-studio/${design.id}/edit`);
+// };
+
+const openEditor = (design) => {
+  navigate(
+    `/admin/document-studio/${design.id}/edit?source=${design.source}`
+  );
 };
 
   return (
