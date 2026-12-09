@@ -1,6 +1,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
+  FiAward,
   FiCopy,
   FiEdit2,
   FiFileText,
@@ -12,12 +14,11 @@ import {
 } from "react-icons/fi";
 
 import documentDesignService from "../../../services/documentDesignService";
+import certificateDesignService from "../../../services/certificateDesignService";
 import { getDocumentTypes } from "../../../document-studio/registry/documentTypes";
 import "./DocumentStudio.css";
 
-const DOCUMENT_TYPES = getDocumentTypes().filter(
-  (item) => item.id !== "certificate"
-);
+const DOCUMENT_TYPES = getDocumentTypes();
 
 const INITIAL_FORM = {
   documentType: "paymentReceipt",
@@ -31,35 +32,162 @@ const getErrorMessage = (error) =>
   error?.message ||
   "Something went wrong. Please try again.";
 
+const extractList = (response) => {
+  if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.data)) return response.data;
+  if (Array.isArray(response?.data?.data)) return response.data.data;
+  return [];
+};
+
+const normalizeCertificate = (design) => ({
+  ...design,
+  id: String(design.id || design._id),
+  documentType: "certificate",
+  documentTypeLabel: "Certificate",
+  source: "certificate",
+});
+
+const normalizeGenericDesign = (design) => ({
+  ...design,
+  id: String(design.id || design._id),
+  source: "generic",
+  documentTypeLabel:
+    DOCUMENT_TYPES.find((type) => type.id === design.documentType)?.label ||
+    design.documentType,
+});
+
 const DocumentStudio = () => {
+  const navigate = useNavigate();
+
   const [designs, setDesigns] = useState([]);
   const [selectedType, setSelectedType] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
+
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(INITIAL_FORM);
 
-  const loadDesigns = useCallback(async () => {
+  // Read both APIs without changing either backend model or response format.
+  const fetchDesigns = useCallback(async () => {
+    const [genericResult, certificateResult] = await Promise.allSettled([
+      documentDesignService.getDesigns(),
+      certificateDesignService.getAll(),
+    ]);
+
+    const genericDesigns =
+      genericResult.status === "fulfilled"
+        ? extractList(genericResult.value).map(normalizeGenericDesign)
+        : [];
+
+    const certificateDesigns =
+      certificateResult.status === "fulfilled"
+        ? extractList(certificateResult.value).map(normalizeCertificate)
+        : [];
+
+    if (
+      genericResult.status === "rejected" &&
+      certificateResult.status === "rejected"
+    ) {
+      throw genericResult.reason;
+    }
+
+    return {
+      designs: [...certificateDesigns, ...genericDesigns],
+      genericError:
+        genericResult.status === "rejected"
+          ? getErrorMessage(genericResult.reason)
+          : "",
+      certificateError:
+        certificateResult.status === "rejected"
+          ? getErrorMessage(certificateResult.reason)
+          : "",
+    };
+  }, []);
+
+  // Initial fetch updates state after the asynchronous requests complete.
+  useEffect(() => {
+    let mounted = true;
+
+    const initialize = async () => {
+      try {
+        const result = await fetchDesigns();
+
+        if (!mounted) return;
+
+        setDesigns(result.designs);
+
+        if (result.genericError || result.certificateError) {
+          setError(
+            [
+              result.genericError
+                ? `Other document designs: ${result.genericError}`
+                : "",
+              result.certificateError
+                ? `Certificate designs: ${result.certificateError}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" | ")
+          );
+        }
+      } catch (requestError) {
+        if (mounted) setError(getErrorMessage(requestError));
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
+
+    initialize();
+
+    return () => {
+      mounted = false;
+    };
+  }, [fetchDesigns]);
+
+  const loadDesigns = async () => {
     setLoading(true);
     setError("");
 
     try {
-      const response = await documentDesignService.getDesigns();
-      setDesigns(Array.isArray(response?.data) ? response.data : []);
+      const result = await fetchDesigns();
+
+      setDesigns(result.designs);
+
+      if (result.genericError || result.certificateError) {
+        setError(
+          [
+            result.genericError
+              ? `Other document designs: ${result.genericError}`
+              : "",
+            result.certificateError
+              ? `Certificate designs: ${result.certificateError}`
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" | ")
+        );
+      }
     } catch (requestError) {
       setError(getErrorMessage(requestError));
     } finally {
       setLoading(false);
     }
-  }, []);
+  };
 
-  useEffect(() => {
-    loadDesigns();
-  }, [loadDesigns]);
+  const counts = useMemo(
+    () => ({
+      total: designs.length,
+      active: designs.filter((item) => item.status === "Active").length,
+      drafts: designs.filter((item) => item.status === "Draft").length,
+      defaults: designs.filter((item) => item.isDefault).length,
+    }),
+    [designs]
+  );
 
   const filteredDesigns = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -82,17 +210,8 @@ const DocumentStudio = () => {
     });
   }, [designs, selectedType, statusFilter, search]);
 
-  const counts = useMemo(() => {
-    return {
-      total: designs.length,
-      active: designs.filter((item) => item.status === "Active").length,
-      drafts: designs.filter((item) => item.status === "Draft").length,
-      defaults: designs.filter((item) => item.isDefault).length,
-    };
-  }, [designs]);
-
-  const getType = (typeId) =>
-    DOCUMENT_TYPES.find((item) => item.id === typeId);
+  const getTypeCount = (typeId) =>
+    designs.filter((design) => design.documentType === typeId).length;
 
   const runAction = async (key, callback, successMessage) => {
     setActionLoading(key);
@@ -118,39 +237,51 @@ const DocumentStudio = () => {
       return;
     }
 
-    const selectedDocumentType = getType(form.documentType);
+    const selectedDocumentType = DOCUMENT_TYPES.find(
+      (item) => item.id === form.documentType
+    );
 
     if (!selectedDocumentType) {
       setError("Please select a valid document type.");
       return;
     }
 
-    const width =
-      form.orientation === "landscape"
-        ? selectedDocumentType.page.height
-        : selectedDocumentType.page.width;
-
-    const height =
-      form.orientation === "landscape"
-        ? selectedDocumentType.page.width
-        : selectedDocumentType.page.height;
-
     setActionLoading("create");
     setError("");
     setSuccess("");
 
     try {
-      await documentDesignService.createDesign({
-        documentType: form.documentType,
-        name: form.name.trim(),
-        description: form.description.trim(),
-        orientation: form.orientation,
-        canvas: { width, height },
-        layout: {
-          fabric: { objects: [] },
-          backgroundColor: "#ffffff",
-        },
-      });
+      if (form.documentType === "certificate") {
+        // Preserve the existing certificate design API and data structure.
+        await certificateDesignService.create({
+          name: form.name.trim(),
+          description: form.description.trim(),
+          orientation: form.orientation,
+          status: "Draft",
+        });
+      } else {
+        const width =
+          form.orientation === "landscape"
+            ? selectedDocumentType.page.height
+            : selectedDocumentType.page.width;
+
+        const height =
+          form.orientation === "landscape"
+            ? selectedDocumentType.page.width
+            : selectedDocumentType.page.height;
+
+        await documentDesignService.createDesign({
+          documentType: form.documentType,
+          name: form.name.trim(),
+          description: form.description.trim(),
+          orientation: form.orientation,
+          canvas: { width, height },
+          layout: {
+            fabric: { objects: [] },
+            backgroundColor: "#ffffff",
+          },
+        });
+      }
 
       setShowCreate(false);
       setForm(INITIAL_FORM);
@@ -166,24 +297,31 @@ const DocumentStudio = () => {
   const handleDuplicate = (design) => {
     runAction(
       `duplicate-${design.id}`,
-      () => documentDesignService.duplicateDesign(design.id),
+      () =>
+        design.source === "certificate"
+          ? certificateDesignService.duplicate(design.id)
+          : documentDesignService.duplicateDesign(design.id),
       "Design duplicated successfully."
     );
   };
 
   const handleStatus = (design) => {
-    const nextStatus = design.status === "Active" ? "Draft" : "Active";
+    const nextStatus =
+      design.status === "Active" ? "Draft" : "Active";
 
     if (design.isDefault && nextStatus === "Draft") {
       setError(
-        "This is the default design. Select another default before moving it to Draft."
+        "Choose another default design before moving this design to Draft."
       );
       return;
     }
 
     runAction(
       `status-${design.id}`,
-      () => documentDesignService.updateStatus(design.id, nextStatus),
+      () =>
+        design.source === "certificate"
+          ? certificateDesignService.updateStatus(design.id, nextStatus)
+          : documentDesignService.updateStatus(design.id, nextStatus),
       `Design moved to ${nextStatus}.`
     );
   };
@@ -196,7 +334,10 @@ const DocumentStudio = () => {
 
     runAction(
       `default-${design.id}`,
-      () => documentDesignService.setDefault(design.id),
+      () =>
+        design.source === "certificate"
+          ? certificateDesignService.setDefault(design.id)
+          : documentDesignService.setDefault(design.id),
       "Default design updated successfully."
     );
   };
@@ -204,7 +345,7 @@ const DocumentStudio = () => {
   const handleDelete = (design) => {
     if (design.isDefault) {
       setError(
-        "The default design cannot be deleted. Select another default first."
+        "Choose another default design before deleting this design."
       );
       return;
     }
@@ -217,8 +358,22 @@ const DocumentStudio = () => {
 
     runAction(
       `delete-${design.id}`,
-      () => documentDesignService.deleteDesign(design.id),
+      () =>
+        design.source === "certificate"
+          ? certificateDesignService.delete(design.id)
+          : documentDesignService.deleteDesign(design.id),
       "Design deleted successfully."
+    );
+  };
+
+  const openEditor = (design) => {
+    if (design.source === "certificate") {
+      navigate(`/admin/certificate-designs/${design.id}/editor`);
+      return;
+    }
+
+    setError(
+      "The generic document visual editor will be connected in Phase 5."
     );
   };
 
@@ -226,10 +381,12 @@ const DocumentStudio = () => {
     <div className="document-studio-page">
       <div className="document-studio-heading">
         <div>
-          <div className="document-studio-eyebrow">DOCUMENT MANAGEMENT</div>
+          <div className="document-studio-eyebrow">
+            DOCUMENT MANAGEMENT
+          </div>
           <h1>Document Studio</h1>
           <p>
-            Create and manage reusable layouts for your institute documents.
+            Manage all institute document designs from one place.
           </p>
         </div>
 
@@ -252,14 +409,17 @@ const DocumentStudio = () => {
           <span>Total Designs</span>
           <strong>{counts.total}</strong>
         </div>
+
         <div className="ds-stat-card">
           <span>Active Designs</span>
           <strong>{counts.active}</strong>
         </div>
+
         <div className="ds-stat-card">
           <span>Draft Designs</span>
           <strong>{counts.drafts}</strong>
         </div>
+
         <div className="ds-stat-card">
           <span>Default Designs</span>
           <strong>{counts.defaults}</strong>
@@ -270,62 +430,71 @@ const DocumentStudio = () => {
         <div className="ds-section-heading">
           <div>
             <h2>Document Types</h2>
-            <p>Select a type to view its saved designs.</p>
+            <p>Select a document type to view its saved designs.</p>
           </div>
         </div>
 
         <div className="ds-type-grid">
           <button
             type="button"
-            className={`ds-type-card ${selectedType === "all" ? "selected" : ""}`}
+            className={`ds-type-card ${
+              selectedType === "all" ? "selected" : ""
+            }`}
             onClick={() => setSelectedType("all")}
           >
-            <span className="ds-type-icon"><FiFileText /></span>
+            <span className="ds-type-icon">
+              <FiFileText />
+            </span>
             <strong>All Documents</strong>
             <small>{designs.length} designs</small>
           </button>
 
-          {DOCUMENT_TYPES.map((type) => {
-            const count = designs.filter(
-              (design) => design.documentType === type.id
-            ).length;
+          {DOCUMENT_TYPES.map((type) => (
+            <button
+              type="button"
+              key={type.id}
+              className={`ds-type-card ${
+                selectedType === type.id ? "selected" : ""
+              }`}
+              onClick={() => setSelectedType(type.id)}
+            >
+              <span className="ds-type-icon">
+                {type.id === "certificate" ? (
+                  <FiAward />
+                ) : (
+                  <FiFileText />
+                )}
+              </span>
 
-            return (
-              <button
-                type="button"
-                key={type.id}
-                className={`ds-type-card ${
-                  selectedType === type.id ? "selected" : ""
-                }`}
-                onClick={() => setSelectedType(type.id)}
-              >
-                <span className="ds-type-icon"><FiFileText /></span>
-                <strong>{type.label}</strong>
-                <small>{count} designs</small>
-              </button>
-            );
-          })}
+              <strong>{type.label}</strong>
+              <small>{getTypeCount(type.id)} designs</small>
+            </button>
+          ))}
         </div>
       </div>
 
       {error && (
         <div className="ds-alert ds-alert-error" role="alert">
-          {error}
-          <button type="button" onClick={() => setError("")}>×</button>
+          <span>{error}</span>
+          <button type="button" onClick={() => setError("")}>
+            ×
+          </button>
         </div>
       )}
 
       {success && (
         <div className="ds-alert ds-alert-success" role="status">
-          {success}
-          <button type="button" onClick={() => setSuccess("")}>×</button>
+          <span>{success}</span>
+          <button type="button" onClick={() => setSuccess("")}>
+            ×
+          </button>
         </div>
       )}
 
       <section className="ds-design-section">
         <div className="ds-section-heading ds-design-toolbar">
           <div>
-            <h2>Saved Designs</h2>
+            <h2>All Saved Designs</h2>
             <p>{filteredDesigns.length} matching designs</p>
           </div>
 
@@ -364,7 +533,9 @@ const DocumentStudio = () => {
         </div>
 
         {loading ? (
-          <div className="ds-empty-state">Loading document designs...</div>
+          <div className="ds-empty-state">
+            Loading document designs...
+          </div>
         ) : filteredDesigns.length === 0 ? (
           <div className="ds-empty-state">
             <FiFileText />
@@ -374,17 +545,28 @@ const DocumentStudio = () => {
         ) : (
           <div className="ds-design-grid">
             {filteredDesigns.map((design) => {
-              const type = getType(design.documentType);
               const busy = actionLoading.endsWith(design.id);
 
               return (
-                <article className="ds-design-card" key={design.id}>
+                <article className="ds-design-card" key={`${design.source}-${design.id}`}>
                   <div className="ds-design-card-top">
-                    <span className="ds-design-icon"><FiFileText /></span>
+                    <span className="ds-design-icon">
+                      {design.source === "certificate" ? (
+                        <FiAward />
+                      ) : (
+                        <FiFileText />
+                      )}
+                    </span>
+
                     <div className="ds-design-badges">
-                      <span className={`ds-status ${design.status === "Active" ? "active" : "draft"}`}>
+                      <span
+                        className={`ds-status ${
+                          design.status === "Active" ? "active" : "draft"
+                        }`}
+                      >
                         {design.status}
                       </span>
+
                       {design.isDefault && (
                         <span className="ds-default-badge">
                           <FiStar /> Default
@@ -395,28 +577,37 @@ const DocumentStudio = () => {
 
                   <div className="ds-design-info">
                     <span className="ds-design-type">
-                      {type?.label || design.documentType}
+                      {design.documentTypeLabel}
                     </span>
+
                     <h3>{design.name}</h3>
-                    <p>{design.description || "No description provided."}</p>
+
+                    <p>
+                      {design.description || "No description provided."}
+                    </p>
                   </div>
 
                   <div className="ds-design-meta">
-                    <span>{design.orientation}</span>
+                    <span>{design.orientation || "—"}</span>
+
                     <span>
-                      {design.canvas?.width || "—"} × {design.canvas?.height || "—"} px
+                      {design.canvas?.width || "—"} ×{" "}
+                      {design.canvas?.height || "—"} px
                     </span>
+
                     <span>v{design.version || 1}</span>
                   </div>
 
                   <div className="ds-design-actions">
                     <button
-                        type="button"
-                        className="ds-action-button"
-                        disabled
-                        title="The visual editor will be enabled in Phase 5"
-                        >
-                        <FiEdit2 /> Editor — Phase 5
+                      type="button"
+                      className="ds-action-button ds-edit-button"
+                      onClick={() => openEditor(design)}
+                    >
+                      <FiEdit2 />
+                      {design.source === "certificate"
+                        ? "Open Editor"
+                        : "Editor — Phase 5"}
                     </button>
 
                     <button
@@ -434,7 +625,9 @@ const DocumentStudio = () => {
                       disabled={busy || Boolean(actionLoading)}
                       onClick={() => handleStatus(design)}
                     >
-                      {design.status === "Active" ? "Move to Draft" : "Activate"}
+                      {design.status === "Active"
+                        ? "Move to Draft"
+                        : "Activate"}
                     </button>
 
                     {!design.isDefault && (
@@ -451,9 +644,12 @@ const DocumentStudio = () => {
                     <button
                       type="button"
                       className="ds-action-button ds-danger-button"
-                      disabled={busy || Boolean(actionLoading) || design.isDefault}
+                      disabled={
+                        busy ||
+                        Boolean(actionLoading) ||
+                        design.isDefault
+                      }
                       onClick={() => handleDelete(design)}
-                      title={design.isDefault ? "Choose another default first" : "Delete design"}
                     >
                       <FiTrash2 /> Delete
                     </button>
@@ -478,8 +674,9 @@ const DocumentStudio = () => {
             <div className="ds-modal-heading">
               <div>
                 <h2>Create Document Design</h2>
-                <p>Start with a blank document layout.</p>
+                <p>Choose the document type and enter its details.</p>
               </div>
+
               <button
                 type="button"
                 className="ds-modal-close"
@@ -494,12 +691,18 @@ const DocumentStudio = () => {
               Document Type
               <select
                 value={form.documentType}
-                onChange={(event) =>
+                onChange={(event) => {
+                  const documentType = event.target.value;
+
                   setForm((previous) => ({
                     ...previous,
-                    documentType: event.target.value,
-                  }))
-                }
+                    documentType,
+                    orientation:
+                      documentType === "certificate"
+                        ? "landscape"
+                        : previous.orientation,
+                  }));
+                }}
               >
                 {DOCUMENT_TYPES.map((type) => (
                   <option value={type.id} key={type.id}>
@@ -523,7 +726,7 @@ const DocumentStudio = () => {
                     name: event.target.value,
                   }))
                 }
-                placeholder="e.g. Standard Payment Receipt"
+                placeholder="e.g. Standard Certificate Design"
               />
             </label>
 
@@ -559,6 +762,13 @@ const DocumentStudio = () => {
               </select>
             </label>
 
+            {form.documentType === "certificate" && (
+              <p className="ds-form-note">
+                Certificate designs use the existing Certificate Design
+                service and editor.
+              </p>
+            )}
+
             <div className="ds-modal-actions">
               <button
                 type="button"
@@ -568,12 +778,15 @@ const DocumentStudio = () => {
               >
                 Cancel
               </button>
+
               <button
                 type="submit"
                 className="ds-primary-button"
                 disabled={actionLoading === "create"}
               >
-                {actionLoading === "create" ? "Creating..." : "Create Design"}
+                {actionLoading === "create"
+                  ? "Creating..."
+                  : "Create Design"}
               </button>
             </div>
           </form>
