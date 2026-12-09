@@ -367,10 +367,10 @@ const DocumentStudio = () => {
   };
 
 const openEditor = (design) => {
-  if (design.source === "certificate") {
-    navigate(`/admin/certificate-designs/${design.id}/editor`);
-    return;
-  }
+//   if (design.source === "certificate") {
+//     navigate(`/admin/certificate-designs/${design.id}/editor`);
+//     return;
+//   }
 
   navigate(`/admin/document-studio/${design.id}/edit`);
 };
