@@ -50,6 +50,9 @@ import {
   getFitZoom,
   snapCoordinateToGrid,
 } from "../../../document-studio/core/documentWorkspaceUtils";
+import {
+  getWorkspaceShortcutAction,
+} from "../../../document-studio/core/documentWorkspaceShortcuts";
 
 import {
   serializeDocumentCanvas,
@@ -1122,6 +1125,18 @@ const handleObjectMoving = useCallback((event) => {
     }
   };
 
+  const zoomIn = () => {
+    setZoom((current) => clampZoom(current + 0.1));
+  };
+
+  const zoomOut = () => {
+    setZoom((current) => clampZoom(current - 0.1));
+  };
+
+  const zoomTo100 = () => {
+    setZoom(1);
+  };
+
   const saveDesign = async () => {
     const canvas = canvasRef.current;
     if (!canvas || !design || saving) return;
@@ -1255,74 +1270,103 @@ const handleObjectMoving = useCallback((event) => {
 // ]);
 
   useEffect(() => {
-  actionsRef.current = {
-    saveDesign,
-    undo,
-    redo,
-    deleteSelected,
-    duplicateSelected,
-    nudgeSelected,
-  };
-});  
+    actionsRef.current = {
+      saveDesign,
+      undo,
+      redo,
+      deleteSelected,
+      duplicateSelected,
+      nudgeSelected,
+      fitPageToWorkspace,
+      zoomIn,
+      zoomOut,
+      zoomTo100,
+    };
+  });
 
   useEffect(() => {
     const onKeyDown = (event) => {
       const target = event.target;
       const tag = target?.tagName;
+
       const isTyping =
         tag === "INPUT" ||
         tag === "TEXTAREA" ||
         tag === "SELECT" ||
         target?.isContentEditable;
 
-      const mod = event.ctrlKey || event.metaKey;
-      const key = event.key.toLowerCase();
+      const shortcut = getWorkspaceShortcutAction(event);
+
+      if (!shortcut) return;
+
+      if (isTyping && !shortcut.allowWhileTyping) return;
+
       const actions = actionsRef.current;
 
-      if (mod && key === "s") {
-        event.preventDefault();
-        actions.saveDesign?.();
-        return;
-      }
+      switch (shortcut.action) {
+        case "save":
+          event.preventDefault();
+          actions.saveDesign?.();
+          break;
 
-      if (isTyping) return;
+        case "fitPage":
+          event.preventDefault();
+          actions.fitPageToWorkspace?.();
+          break;
 
-      if (mod && key === "z" && !event.shiftKey) {
-        event.preventDefault();
-        actions.undo?.();
-        return;
-      }
+        case "zoom100":
+          event.preventDefault();
+          actions.zoomTo100?.();
+          break;
 
-      if ((mod && key === "y") || (mod && key === "z" && event.shiftKey)) {
-        event.preventDefault();
-        actions.redo?.();
-        return;
-      }
+        case "zoomIn":
+          event.preventDefault();
+          actions.zoomIn?.();
+          break;
 
-      if (mod && key === "d") {
-        event.preventDefault();
-        actions.duplicateSelected?.();
-        return;
-      }
+        case "zoomOut":
+          event.preventDefault();
+          actions.zoomOut?.();
+          break;
 
-      if (key === "delete" || key === "backspace") {
-        event.preventDefault();
-        actions.deleteSelected?.();
-        return;
-      }
+        case "undo":
+          event.preventDefault();
+          actions.undo?.();
+          break;
 
-      if (["arrowleft", "arrowright", "arrowup", "arrowdown"].includes(key)) {
-        event.preventDefault();
-        actions.nudgeSelected?.(
-          event.key,
-          event.shiftKey ? 10 : 1
-        );
+        case "redo":
+          event.preventDefault();
+          actions.redo?.();
+          break;
+
+        case "duplicate":
+          event.preventDefault();
+          actions.duplicateSelected?.();
+          break;
+
+        case "delete":
+          event.preventDefault();
+          actions.deleteSelected?.();
+          break;
+
+        case "nudge":
+          event.preventDefault();
+          actions.nudgeSelected?.(
+            shortcut.direction,
+            shortcut.distance
+          );
+          break;
+
+        default:
+          break;
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
 
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -1459,21 +1503,13 @@ const handleObjectMoving = useCallback((event) => {
         </div>
 
         <div className="de-toolbar-group de-zoom-toolbar">
-          <button
-            type="button"
-            onClick={() => setZoom((value) => clampZoom(value - 0.1))}
-            title="Zoom out"
-          >
+          <button type="button" onClick={zoomOut} title="Zoom out">
             <FiZoomOut />
           </button>
 
           <span>{Math.round(zoom * 100)}%</span>
 
-          <button
-            type="button"
-            onClick={() => setZoom((value) => clampZoom(value + 0.1))}
-            title="Zoom in"
-          >
+          <button type="button" onClick={zoomIn} title="Zoom in">
             <FiZoomIn />
           </button>
 
@@ -1493,7 +1529,7 @@ const handleObjectMoving = useCallback((event) => {
             Fit page
           </button>
 
-          <button type="button" onClick={() => setZoom(1)}>
+          <button type="button" onClick={zoomTo100}>
             100%
           </button>
         </div>
@@ -1955,7 +1991,10 @@ const handleObjectMoving = useCallback((event) => {
             </span>
 
             <span>
-            Arrow keys: move · Shift + Arrow: 10 px · Ctrl + D: duplicate · Delete: remove
+              Ctrl + S: Save · Ctrl + Z: Undo · Ctrl + Y: Redo ·
+              Ctrl + D: Duplicate · Delete: Remove ·
+              Ctrl + 0 / Home: Fit page · Ctrl + 1: 100% ·
+              + / -: Zoom · Arrow keys: Move · Shift + Arrow: 10 px
             </span>
         </div>
         </main>
