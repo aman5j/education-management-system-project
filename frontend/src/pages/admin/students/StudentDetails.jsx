@@ -245,19 +245,6 @@ export default function StudentDetails() {
             save: (data) => setAdmissions(getRows(data, "admissions")),
           },
           {
-            key: "results",
-            run: () =>
-              api.get("/exam-results", { params: { page: 1, limit: 100 } }),
-            save: (data) =>
-              setResults(
-                getRows(data, "results").filter(
-                  (result) =>
-                    String(result.student_id?._id || result.student_id) ===
-                    String(id)
-                )
-              ),
-          },
-          {
             key: "attendance",
             run: () =>
               api.get("/attendance", {
@@ -513,21 +500,16 @@ export default function StudentDetails() {
           }
           onClick={() => setTab("attendance")}
         />
+        
         <Stat
           color="blue"
           icon={FiAward}
           label="Average Score"
-          main={
-            sectionErrors.results || !results.length
-              ? "—"
-              : `${averageScore.toFixed(1)}%`
-          }
-          hint={results.length ? `${results.length} result(s)` : "No data yet"}
-          percent={
-            sectionErrors.results || !results.length ? undefined : averageScore
-          }
+          main="—"
+          hint="Result history unavailable"
           onClick={() => setTab("results")}
         />
+
       </section>
 
       {/* ---------- tabs ---------- */}
@@ -669,33 +651,9 @@ export default function StudentDetails() {
 
         {tab === "results" && (
           <Panel
-            error={sectionErrors.results}
-            isEmpty={!results.length}
-            emptyText="No examination results found."
-          >
-            <div className="stuprof-list">
-              {results.map((result) => (
-                <article className="stuprof-item" key={result._id}>
-                  <Ring percent={Number(result.percentage || 0)} label="Percentage" />
-                  <div className="stuprof-item-main">
-                    <div className="stuprof-item-title">
-                      <h3>{result.course_id?.courseTitle || "Examination"}</h3>
-                      <Badge status={result.passStatus} />
-                    </div>
-                    <p>
-                      {value(result.resultStatus)} · Updated{" "}
-                      {formatDate(result.updatedAt)}
-                    </p>
-                    <dl className="stuprof-numbers">
-                      <div><dt>Marks</dt><dd>{value(result.obtainedMarks)} / {value(result.totalMarks)}</dd></div>
-                      <div><dt>Percentage</dt><dd>{Number(result.percentage || 0).toFixed(2)}%</dd></div>
-                      <div><dt>Grade</dt><dd>{value(result.grade)}</dd></div>
-                    </dl>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </Panel>
+            isEmpty={true}
+            emptyText="Exam result history is currently unavailable on this page. Published result history has not yet been connected."
+          />
         )}
 
         {tab === "attendance" && (
