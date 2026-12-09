@@ -308,44 +308,37 @@ const DocumentDesignEditor = () => {
     refreshSelection();
   }, [refreshSelection]);
 
-  const handleObjectMoving = useCallback((event) => {
-    const canvas = canvasRef.current;
-    const target = event?.target;
 
-    if (!canvas || !target || target.studioLocked) return;
+const handleObjectMoving = useCallback((event) => {
+  const canvas = canvasRef.current;
+  const target = event?.target;
 
-    if (!snapEnabled) {
-      setAlignmentGuides({ x: [], y: [] });
-      return;
-    }
+  if (!canvas || !target || target.studioLocked) return;
 
+  // Both snapping systems can work independently.
+  if (!snapEnabled && !snapToGridEnabled) {
+    setAlignmentGuides({ x: [], y: [] });
+    return;
+  }
+
+  let snapX = null;
+  let snapY = null;
+
+  if (snapEnabled) {
     const pageWidth = canvas.getWidth();
     const pageHeight = canvas.getHeight();
-
     const targetBounds = target.getBoundingRect();
 
     const targetX = [
-      { value: targetBounds.left, offset: 0 },
-      {
-        value: targetBounds.left + targetBounds.width / 2,
-        offset: targetBounds.width / 2,
-      },
-      {
-        value: targetBounds.left + targetBounds.width,
-        offset: targetBounds.width,
-      },
+      { value: targetBounds.left },
+      { value: targetBounds.left + targetBounds.width / 2 },
+      { value: targetBounds.left + targetBounds.width },
     ];
 
     const targetY = [
-      { value: targetBounds.top, offset: 0 },
-      {
-        value: targetBounds.top + targetBounds.height / 2,
-        offset: targetBounds.height / 2,
-      },
-      {
-        value: targetBounds.top + targetBounds.height,
-        offset: targetBounds.height,
-      },
+      { value: targetBounds.top },
+      { value: targetBounds.top + targetBounds.height / 2 },
+      { value: targetBounds.top + targetBounds.height },
     ];
 
     const otherObjects = canvas
@@ -359,24 +352,24 @@ const DocumentDesignEditor = () => {
       .map((object) => object.getBoundingRect());
 
     const xCandidates = [
-      { value: 0, type: "page" },
-      { value: pageWidth / 2, type: "page" },
-      { value: pageWidth, type: "page" },
+      { value: 0 },
+      { value: pageWidth / 2 },
+      { value: pageWidth },
       ...otherObjects.flatMap((bounds) => [
-        { value: bounds.left, type: "object" },
-        { value: bounds.left + bounds.width / 2, type: "object" },
-        { value: bounds.left + bounds.width, type: "object" },
+        { value: bounds.left },
+        { value: bounds.left + bounds.width / 2 },
+        { value: bounds.left + bounds.width },
       ]),
     ];
 
     const yCandidates = [
-      { value: 0, type: "page" },
-      { value: pageHeight / 2, type: "page" },
-      { value: pageHeight, type: "page" },
+      { value: 0 },
+      { value: pageHeight / 2 },
+      { value: pageHeight },
       ...otherObjects.flatMap((bounds) => [
-        { value: bounds.top, type: "object" },
-        { value: bounds.top + bounds.height / 2, type: "object" },
-        { value: bounds.top + bounds.height, type: "object" },
+        { value: bounds.top },
+        { value: bounds.top + bounds.height / 2 },
+        { value: bounds.top + bounds.height },
       ]),
     ];
 
@@ -404,8 +397,8 @@ const DocumentDesignEditor = () => {
       return best;
     };
 
-    const snapX = findSnap(targetX, xCandidates);
-    const snapY = findSnap(targetY, yCandidates);
+    snapX = findSnap(targetX, xCandidates);
+    snapY = findSnap(targetY, yCandidates);
 
     if (snapX) {
       target.set("left", (target.left || 0) + snapX.difference);
@@ -416,28 +409,31 @@ const DocumentDesignEditor = () => {
       target.set("top", (target.top || 0) + snapY.difference);
       target.setCoords();
     }
+  }
 
-    if (snapToGridEnabled) {
-      target.set({
-        left: snapCoordinateToGrid(target.left || 0, gridSpacing),
-        top: snapCoordinateToGrid(target.top || 0, gridSpacing),
-      });
-
-      target.setCoords();
-    }
-
-    setAlignmentGuides({
-      x: snapX && !snapToGridEnabled ? [snapX.guide] : [],
-      y: snapY && !snapToGridEnabled ? [snapY.guide] : [],
+  // Grid snapping works independently of smart alignment.
+  if (snapToGridEnabled) {
+    target.set({
+      left: snapCoordinateToGrid(target.left || 0, gridSpacing),
+      top: snapCoordinateToGrid(target.top || 0, gridSpacing),
     });
 
-    canvas.requestRenderAll();
-  }, [
-    snapEnabled,
-    snapTolerance,
-    snapToGridEnabled,
-    gridSpacing,
-  ]);
+    target.setCoords();
+  }
+
+  setAlignmentGuides({
+    x: snapX && !snapToGridEnabled ? [snapX.guide] : [],
+    y: snapY && !snapToGridEnabled ? [snapY.guide] : [],
+  });
+
+  canvas.requestRenderAll();
+}, [
+  snapEnabled,
+  snapTolerance,
+  snapToGridEnabled,
+  gridSpacing,
+]);
+
 
   // Load the existing institute-scoped generic document design.
   useEffect(() => {
