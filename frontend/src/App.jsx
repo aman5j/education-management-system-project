@@ -151,6 +151,7 @@ import Certificates from "./pages/admin/certificates/Certificates";
 import CertificateDesigns from "./pages/admin/certificate-designs/CertificateDesigns";
 import CertificateDesignEditor from "./pages/admin/certificate-designs/CertificateDesignEditor";
 import DocumentStudio from "./pages/admin/document-studio/DocumentStudio";
+import DocumentDesignEditor from "./pages/admin/document-studio/DocumentDesignEditor";
 
 
 // !!!!!!!!_REMOVE_START_!!!!!!!!
@@ -378,6 +379,11 @@ const App = () => {
         <Route
           path="document-studio"
           element={<DocumentStudio />}
+        />
+
+        <Route
+          path="document-studio/:id/edit"
+          element={<DocumentDesignEditor />}
         />
 
         <Route

@@ -366,16 +366,14 @@ const DocumentStudio = () => {
     );
   };
 
-  const openEditor = (design) => {
-    if (design.source === "certificate") {
-      navigate(`/admin/certificate-designs/${design.id}/editor`);
-      return;
-    }
+const openEditor = (design) => {
+  if (design.source === "certificate") {
+    navigate(`/admin/certificate-designs/${design.id}/editor`);
+    return;
+  }
 
-    setError(
-      "The generic document visual editor will be connected in Phase 5."
-    );
-  };
+  navigate(`/admin/document-studio/${design.id}/edit`);
+};
 
   return (
     <div className="document-studio-page">
@@ -607,7 +605,7 @@ const DocumentStudio = () => {
                       <FiEdit2 />
                       {design.source === "certificate"
                         ? "Open Editor"
-                        : "Editor — Phase 5"}
+                        : "Open Editor"}
                     </button>
 
                     <button
