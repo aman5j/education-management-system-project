@@ -18,7 +18,7 @@ import notification from "../../../utils/notification";
 
 import StudentFilters from "../../../components/students/StudentFilters";
 import StudentTable from "../../../components/students/StudentTable";
-import StudentView from "../../../components/students/StudentView";
+// import StudentView from "../../../components/students/StudentView";
 import StudentCredentialsModal from "../../../components/students/StudentCredentialsModal";
 import StudentExcelImport from "../../../components/students/StudentExcelImport";
 import { MdKeyboardArrowLeft } from "react-icons/md";
@@ -474,7 +474,10 @@ const Students = () => {
               canManageCredentials={user?.role === "admin"}
               onCredentials={setCredentialsStudent}
               students={students}
-              onView={setSelectedStudent}
+              // onView={setSelectedStudent}
+              onView={(student) =>
+                navigate(`${studentsPath}/${student._id}/details`)
+              }
               onEdit={(student) =>
                 navigate(`${studentsPath}/${student._id}/edit`)
               }
@@ -552,7 +555,7 @@ const Students = () => {
         )}
       </section>
 
-      {selectedStudent && (
+      {/* {selectedStudent && (
         <StudentView
           student={selectedStudent}
           onClose={() => setSelectedStudent(null)}
@@ -561,7 +564,7 @@ const Students = () => {
             navigate(`${studentsPath}/${student._id}/edit`);
           }}
         />
-      )}
+      )} */}
 
       {credentialsStudent && user?.role === "admin" && (
         <StudentCredentialsModal
