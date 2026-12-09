@@ -38,6 +38,8 @@ import {
 } from "react-icons/fi";
 
 import documentDesignService from "../../../services/documentDesignService";
+import DocumentRulers from "./components/DocumentRulers";
+
 import {
   serializeDocumentCanvas,
 } from "../../../document-studio/core/documentCanvas";
@@ -1478,28 +1480,53 @@ const DocumentDesignEditor = () => {
         </aside>
 
         <main className="de-canvas-area">
-          {showRulers && (
-            <div className="de-ruler-note">
-              Page: {pageWidth} ×{" "}
-              {pageHeight} px
-            </div>
-          )}
+        <div
+            className={`de-canvas-stage ${
+            showRulers ? "de-canvas-stage-with-rulers" : ""
+            }`}
+        >
+            {showRulers && (
+            <>
+                <div className="de-ruler-corner">PX</div>
 
-          <div className={`de-canvas-scroll ${showGrid ? "de-grid-visible" : ""}`}>
+                <DocumentRulers
+                orientation="horizontal"
+                length={Number(pageWidth)}
+                zoom={zoom}
+                />
+
+                <DocumentRulers
+                orientation="vertical"
+                length={Number(pageHeight)}
+                zoom={zoom}
+                />
+            </>
+            )}
+
+            <div
+            className={`de-canvas-scroll ${
+                showGrid ? "de-grid-visible" : ""
+            }`}
+            >
             <div className="de-canvas-frame">
-              <canvas ref={canvasElementRef} />
+                <canvas ref={canvasElementRef} />
             </div>
-          </div>
+            </div>
+        </div>
 
-          <div className="de-canvas-statusbar">
+        <div className="de-canvas-statusbar">
             <span>
-              {pageWidth} ×{" "}
-              {pageHeight} px
+            {pageWidth} × {pageHeight} px
             </span>
+
             <span>
-              Arrow keys: move · Shift + Arrow: 10 px · Ctrl + D: duplicate · Delete: remove
+            Zoom: {Math.round(zoom * 100)}%
             </span>
-          </div>
+
+            <span>
+            Arrow keys: move · Shift + Arrow: 10 px · Ctrl + D: duplicate · Delete: remove
+            </span>
+        </div>
         </main>
 
         <aside className="de-properties-panel">

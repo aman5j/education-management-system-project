@@ -1,0 +1,87 @@
+
+.de-ruler {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  overflow: hidden;
+  background: #f8fafc;
+  color: #64748b;
+  user-select: none;
+}
+
+.de-ruler-horizontal {
+  width: 100%;
+  height: 28px;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.de-ruler-vertical {
+  width: 28px;
+  height: 100%;
+  border-right: 1px solid #cbd5e1;
+}
+
+.de-ruler-track {
+  position: relative;
+}
+
+.de-ruler-tick {
+  position: absolute;
+  background: #94a3b8;
+}
+
+.de-ruler-horizontal .de-ruler-tick {
+  top: 0;
+  width: 1px;
+  height: 5px;
+}
+
+.de-ruler-horizontal .de-ruler-tick-major {
+  height: 12px;
+  background: #64748b;
+}
+
+.de-ruler-vertical .de-ruler-tick {
+  right: 0;
+  width: 5px;
+  height: 1px;
+}
+
+.de-ruler-vertical .de-ruler-tick-major {
+  width: 12px;
+  background: #64748b;
+}
+
+.de-ruler-label {
+  position: absolute;
+  color: #475569;
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.de-ruler-horizontal .de-ruler-label {
+  top: 13px;
+  left: 3px;
+}
+
+.de-ruler-vertical .de-ruler-label {
+  top: -3px;
+  right: 13px;
+  transform: rotate(-90deg) translateX(-100%);
+  transform-origin: top right;
+}
+
+.de-ruler-corner {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  color: #64748b;
+  background: #eef2f7;
+  border-right: 1px solid #cbd5e1;
+  border-bottom: 1px solid #cbd5e1;
+  font-size: 9px;
+  font-weight: 800;
+}

@@ -725,3 +725,52 @@
     flex-direction: column;
   }
 }
+
+
+
+
+/* Phase 5.3.1 - Ruler workspace */
+
+.de-canvas-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.de-canvas-stage-with-rulers {
+  grid-template-columns: 28px minmax(0, 1fr);
+  grid-template-rows: 28px minmax(0, 1fr);
+}
+
+.de-canvas-stage-with-rulers > .de-ruler-corner {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.de-canvas-stage-with-rulers > .de-ruler-horizontal {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.de-canvas-stage-with-rulers > .de-ruler-vertical {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.de-canvas-stage-with-rulers > .de-canvas-scroll {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.de-canvas-stage > .de-canvas-scroll {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+
