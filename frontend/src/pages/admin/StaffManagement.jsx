@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import staffService from "../../services/staffService";
@@ -11,10 +10,7 @@ import notification, {
 import Pagination from "../../components/common/Pagination";
 import "./StaffManagement.css";
 
-import { FiPlus, FiSearch } from "react-icons/fi";
-import { IoIosCall } from "react-icons/io";
-import { MdOutgoingMail, MdDateRange } from "react-icons/md";
-import { RiTeamLine } from "react-icons/ri";
+import { FiKey, FiPlus, FiSearch, FiX } from "react-icons/fi";
 
 const emptyForm = {
   name: "",
@@ -31,6 +27,21 @@ const DEFAULT_PAGINATION = {
 };
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const STATUS_TABS = [
+  { value: "", label: "All" },
+  { value: "active", label: "Active" },
+  { value: "suspended", label: "Suspended" },
+];
+
+// Strong random password, without look-alike characters (0/O, 1/l/I).
+const generatePassword = () => {
+  const chars =
+    "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#$%";
+  const values = crypto.getRandomValues(new Uint32Array(14));
+
+  return Array.from(values, (value) => chars[value % chars.length]).join("");
+};
 
 export default function StaffManagement() {
   const [staff, setStaff] = useState([]);
@@ -53,6 +64,7 @@ export default function StaffManagement() {
   const [fieldErrors, setFieldErrors] = useState({});
 
   const [busyAction, setBusyAction] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Prevent outdated requests from overwriting newer results.
   const staffRequestId = useRef(0);
@@ -103,7 +115,7 @@ export default function StaffManagement() {
         setLoading(false);
       }
     }
-  }, [search, status, page, limit]);
+  }, [search, status, page, limit, reloadKey]);
 
   // ---------------------------------------
   // Load staff roles
@@ -264,6 +276,8 @@ export default function StaffManagement() {
       setPage(1);
       setSearch("");
       setStatus("");
+      // Reload even when the filters above were already empty.
+      setReloadKey((key) => key + 1);
     } catch (error) {
       notification.error(getApiErrorMessage(error));
     } finally {
@@ -346,445 +360,353 @@ export default function StaffManagement() {
   };
 
   // ---------------------------------------
-  // Reset filters
+  // Close the side panel with the Escape key
   // ---------------------------------------
 
-  const resetFilters = () => {
-    setSearch("");
-    setStatus("");
-    setPage(1);
+  useEffect(() => {
+    if (!showForm || saving) return undefined;
+
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+
+      setShowForm(false);
+      setForm(emptyForm);
+      setFieldErrors({});
+      setShowPassword(false);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showForm, saving]);
+
+  const fillPassword = () => {
+    setForm((current) => ({ ...current, password: generatePassword() }));
+    setFieldErrors((current) => ({ ...current, password: "" }));
+    setShowPassword(true);
   };
+
+  const fieldError = (name) =>
+    fieldErrors[name] && (
+      <small className="field-error">{fieldErrors[name]}</small>
+    );
 
   // ---------------------------------------
   // Render
   // ---------------------------------------
 
   return (
-    <main className="staff-management">
-      <div className="page-header">
+    <main className="staff-management sm">
+      <header className="page-header">
         <div>
           <h1>Staff Management</h1>
+          <p>Add staff, turn their access on or off, and reset passwords.</p>
         </div>
 
-        {!showForm && (
-          <button
-            type="button"
-            className="themebtn"
-            onClick={openCreateForm}
-          >
-            <FiPlus /> Create Staff
-          </button>
-        )}
-      </div>
+        <button type="button" className="themebtn" onClick={openCreateForm}>
+          <FiPlus /> Create Staff
+        </button>
+      </header>
 
-      {showForm ? (
-        <section className="staff-management__panel">
-          <div className="common-card">
-            <form onSubmit={handleSubmit}>
-              <div className="cardbody">
-                <div className="StaffManagement-form-grid">
-                  <div className="input-felid">
-                    <label>
-                      Full name <span className="required">*</span>
-                    </label>
+      <section className="sm-card common-card">
+        <div className="panel-header">
+          <div className="student-profile__tabs" role="group" aria-label="Filter by status">
+            {STATUS_TABS.map((tab) => (
+              <button
+                key={tab.label}
+                type="button"
+                className={status === tab.value ? "active" : ""}
+                aria-pressed={status === tab.value}
+                onClick={() => {
+                  setStatus(tab.value);
+                  setPage(1);
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-                    <input
-                      name="name"
-                      value={form.name}
-                      onChange={updateField}
-                      minLength={2}
-                      maxLength={100}
-                      required
-                      autoComplete="name"
-                      placeholder="Enter staff name"
-                      aria-invalid={!!fieldErrors.name}
-                    />
+          <div>
+            <div className="input-search">
+            <FiSearch />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setPage(1);
+                setSearch(event.target.value);
+              }}
+              placeholder="Search staff..."
+              aria-label="Search staff"
+            />
+          </div>
+          </div>
+        </div>
 
-                    {fieldErrors.name && (
-                      <small className="field-error">
-                        {fieldErrors.name}
-                      </small>
-                    )}
-                  </div>
+        {loading && staff.length === 0 ? (
+          <p className="sm-state">Loading staff accounts...</p>
+        ) : staff.length === 0 ? (
+          <div className="sm-state">
+            <strong>No staff accounts found</strong>
+            <p>
+              {search || status
+                ? "Try another search or choose the All tab."
+                : "Click Create Staff to add your first member."}
+            </p>
+          </div>
+        ) : (
+          <table className={`sm-table ${loading ? "is-loading" : ""}`}>
+            <thead>
+              <tr>
+                <th>Staff</th>
+                <th>Role</th>
+                <th>Phone</th>
+                <th>Created</th>
+                <th>Access</th>
+                <th>Password</th>
+              </tr>
+            </thead>
 
-                  <div className="input-felid">
-                    <label>
-                      Email address <span className="required">*</span>
-                    </label>
+            <tbody>
+              {staff.map((member) => {
+                const isActive = member.status === "active";
+                const statusBusy = busyAction === `${member.id}-status`;
+                const passwordBusy = busyAction === `${member.id}-password`;
 
-                    <input
-                      name="email"
-                      type="email"
-                      value={form.email}
-                      onChange={updateField}
-                      required
-                      autoComplete="email"
-                      placeholder="staff@example.com"
-                      aria-invalid={!!fieldErrors.email}
-                    />
+                return (
+                  <tr key={member.id}>
+                    <td>
+                      <div className="sm-person">
+                        <span className="sm-avatar">
+                          {member.name?.charAt(0)?.toUpperCase() || "S"}
+                        </span>
+                        <div>
+                          <strong className="tabletitle">{member.name}</strong>
+                          <a href={`mailto:${member.email}`}>{member.email}</a>
+                        </div>
+                      </div>
+                    </td>
 
-                    {fieldErrors.email && (
-                      <small className="field-error">
-                        {fieldErrors.email}
-                      </small>
-                    )}
-                  </div>
+                    <td data-label="Role">
+                      <span className="sm-role">
+                        {member.assignedRole?.label ||
+                          member.assignedRole?.name ||
+                          "No role assigned"}
+                      </span>
+                    </td>
 
-                  <div className="input-felid">
-                    <label>Phone number</label>
+                    <td data-label="Phone">
+                      {member.phone ? (
+                        <a href={`tel:${member.phone}`}>{member.phone}</a>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
 
-                    <input
-                      name="phone"
-                      type="tel"
-                      value={form.phone}
-                      onChange={updateField}
-                      maxLength={30}
-                      autoComplete="tel"
-                      placeholder="Enter phone number"
-                    />
-                  </div>
+                    <td data-label="Created">
+                      {member.createdAt
+                        ? new Date(member.createdAt).toLocaleDateString("en-IN", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                          })
+                        : "—"}
+                    </td>
 
-                  <div className="input-felid">
-                    <label>
-                      Staff role <span className="required">*</span>
-                    </label>
-
-                    <select
-                      name="assignedRoleId"
-                      value={form.assignedRoleId}
-                      onChange={updateField}
-                      required
-                      disabled={rolesLoading}
-                      aria-invalid={!!fieldErrors.assignedRoleId}
-                    >
-                      <option value="">
-                        {rolesLoading
-                          ? "Loading roles..."
-                          : "Select a staff role"}
-                      </option>
-
-                      {activeRoles.map((role) => (
-                        <option key={role.id} value={role.id}>
-                          {role.label || role.name}
-                        </option>
-                      ))}
-                    </select>
-
-                    {fieldErrors.assignedRoleId && (
-                      <small className="field-error">
-                        {fieldErrors.assignedRoleId}
-                      </small>
-                    )}
-
-                    {!rolesLoading && activeRoles.length === 0 && (
-                      <small>
-                        No active staff roles found. Create a role under
-                        Settings → Roles first.
-                      </small>
-                    )}
-                  </div>
-
-                  <div className="input-felid">
-                    <label>
-                      Initial password <span className="required">*</span>
-                    </label>
-
-                    <div className="staff-management__password-field">
-                      <input
-                        name="password"
-                        type={showPassword ? "text" : "password"}
-                        value={form.password}
-                        onChange={updateField}
-                        minLength={12}
-                        maxLength={128}
-                        required
-                        autoComplete="new-password"
-                        placeholder="At least 12 characters"
-                        aria-invalid={!!fieldErrors.password}
-                      />
-
+                    <td data-label="Access">
                       <button
                         type="button"
-                        className="staff-management__password-toggle"
-                        onClick={() =>
-                          setShowPassword((visible) => !visible)
-                        }
-                        aria-label={
-                          showPassword ? "Hide password" : "Show password"
-                        }
+                        role="switch"
+                        aria-checked={isActive}
+                        aria-label={`Account access for ${member.name}`}
+                        className="sm-switch"
+                        disabled={Boolean(busyAction)}
+                        onClick={() => handleStatusChange(member)}
                       >
-                        {showPassword ? "Hide" : "Show"}
+                        <i />
+                        {statusBusy
+                          ? "Please wait..."
+                          : isActive
+                            ? "Active"
+                            : "Suspended"}
                       </button>
-                    </div>
+                    </td>
 
-                    {fieldErrors.password && (
-                      <small className="field-error">
-                        {fieldErrors.password}
-                      </small>
-                    )}
+                    <td data-label="Password">
+                      <button
+                        type="button"
+                        className="tablebtn accept"
+                        disabled={Boolean(busyAction)}
+                        onClick={() => handlePasswordReset(member)}
+                      >
+                        <FiKey /> {passwordBusy ? "Resetting..." : "Reset"}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
 
-                    <small>
-                      Use at least 12 characters. Share the initial
-                      password securely with the staff member.
-                    </small>
-                  </div>
-                </div>
+        <Pagination
+          page={page}
+          totalPages={pagination.totalPages}
+          total={pagination.total}
+          itemCount={staff.length}
+          itemLabel="staff accounts"
+          limit={limit}
+          loading={loading}
+          onPageChange={setPage}
+          onLimitChange={(nextLimit) => {
+            setLimit(nextLimit);
+            setPage(1);
+          }}
+        />
+      </section>
 
-                <footer className="subject-form-actions">
-                  <button
-                    type="button"
-                    className="themebtn themebtnline"
-                    onClick={closeCreateForm}
-                    disabled={saving}
-                  >
-                    Cancel
-                  </button>
+      {showForm && (
+        <div className="sm-overlay">
+          <form
+            className="sm-drawer"
+            onSubmit={handleSubmit}
+            noValidate
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sm-drawer-title"
+          >
+            <div className="sm-drawer__head">
+              <h2 id="sm-drawer-title">New staff member</h2>
+              <button
+                type="button"
+                className="sm-btn"
+                onClick={closeCreateForm}
+                disabled={saving}
+                aria-label="Close"
+              >
+                <FiX />
+              </button>
+            </div>
 
-                  <button
-                    type="submit"
-                    className="themebtn"
-                    disabled={
-                      saving ||
-                      rolesLoading ||
-                      activeRoles.length === 0
-                    }
-                  >
-                    {saving ? "Creating..." : "Create Staff"}
-                  </button>
-                </footer>
-              </div>
-            </form>
-          </div>
-        </section>
-      ) : (
-        <section className="staff-management__panel">
-          <div className="staff-management__toolbar">
-            <div className="common-card-filters">
-              <div className="input-search">
-                <FiSearch />
-
+            <div className="sm-drawer__body">
+              <div className="input-felid admission-form-full">
+                <label>Full name <span className="required">*</span> </label>
                 <input
-                  type="search"
-                  value={search}
-                  onChange={(event) => {
-                    setPage(1);
-                    setSearch(event.target.value);
-                  }}
-                  placeholder="Search staff..."
-                  aria-label="Search staff"
+                  name="name"
+                  value={form.name}
+                  onChange={updateField}
+                  maxLength={100}
+                  autoFocus
+                  autoComplete="off"
+                  placeholder="Enter staff name"
+                  aria-invalid={!!fieldErrors.name}
+                />
+                {fieldError("name")}
+              </div>
+
+              <div className="input-felid admission-form-full">
+                <label>Email address <span className="required">*</span></label>
+                <input
+                  name="email"
+                  type="email"
+                  value={form.email}
+                  onChange={updateField}
+                  autoComplete="off"
+                  placeholder="staff@example.com"
+                  aria-invalid={!!fieldErrors.email}
+                />
+                {fieldError("email")}
+              </div>
+
+             <div className="input-felid admission-form-full">
+                <label>Phone number</label>
+                <input
+                  name="phone"
+                  type="tel"
+                  value={form.phone}
+                  onChange={updateField}
+                  maxLength={30}
+                  autoComplete="off"
+                  placeholder="Enter phone number"
                 />
               </div>
 
-              <div className="input-search">
+             <div className="input-felid admission-form-full">
+                <label>Staff role <span className="required">*</span></label>
                 <select
-                  value={status}
-                  onChange={(event) => {
-                    setPage(1);
-                    setStatus(event.target.value);
-                  }}
-                  aria-label="Filter by status"
+                  name="assignedRoleId"
+                  value={form.assignedRoleId}
+                  onChange={updateField}
+                  disabled={rolesLoading}
+                  aria-invalid={!!fieldErrors.assignedRoleId}
                 >
-                  <option value="">All statuses</option>
-                  <option value="active">Active</option>
-                  <option value="suspended">Suspended</option>
+                  <option value="">
+                    {rolesLoading ? "Loading roles..." : "Select a staff role"}
+                  </option>
+                  {activeRoles.map((role) => (
+                    <option key={role.id} value={role.id}>
+                      {role.label || role.name}
+                    </option>
+                  ))}
                 </select>
+                {fieldError("assignedRoleId")}
+                {!rolesLoading && activeRoles.length === 0 && (
+                  <small>
+                    No active staff roles found. Create a role under Settings →
+                    Roles first.
+                  </small>
+                )}
               </div>
 
-              <button
+              <div className="input-felid admission-form-full">
+                <label htmlFor="sm-password">Initial password <span className="required">*</span></label>
+                <div className="sm-password">
+                  <input
+                    id="sm-password"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    value={form.password}
+                    onChange={updateField}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    placeholder="At least 12 characters"
+                    aria-invalid={!!fieldErrors.password}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                  >
+                    {showPassword ? "Hide" : "Show"}
+                  </button>
+                </div>
+                {fieldError("password")}
+                <button type="button" className="sm-link" onClick={fillPassword}>
+                  Generate strong password
+                </button>
+              </div>
+                              <small>Note it down and share it securely with the staff member.</small>
+
+            </div>
+
+            <footer className="sm-drawer__foot">
+              {/* <button
                 type="button"
                 className="themebtn themebtnline"
-                onClick={resetFilters}
-                disabled={!search && !status && page === 1}
+                onClick={closeCreateForm}
+                disabled={saving}
               >
-                Reset
-              </button>
-            </div>
-          </div>
-
-          {loading ? (
-            <p className="staff-management__state">
-              Loading staff accounts...
-            </p>
-          ) : staff.length === 0 ? (
-            <div className="staff-management__state">
-              <strong>No staff accounts found</strong>
-              <p>Create a staff account or adjust your search.</p>
-            </div>
-          ) : (
-            <div className="common-card">
-              <div className="common-table-wrapper">
-                <table className="common-table">
-                  <thead>
-                    <tr>
-                      <th>Staff / Role</th>
-                      <th>Phone</th>
-                      <th>Status</th>
-                      <th>Created</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {staff.map((member) => {
-                      const statusBusy =
-                        busyAction === `${member.id}-status`;
-
-                      const passwordBusy =
-                        busyAction === `${member.id}-password`;
-
-                      return (
-                        <tr key={member.id}>
-                          <td>
-                            <div className="student-name-cell">
-                              <div className="student-avatar-wrapper">
-                                <div className="student-avatar staff-avatar-fallback">
-                                  {member.name
-                                    ?.charAt(0)
-                                    ?.toUpperCase() || "S"}
-                                </div>
-                              </div>
-
-                              <div>
-                                <strong>{member.name}</strong>
-
-                                <label className="roleassign">
-                                  <RiTeamLine />
-
-                                  {member.assignedRole?.label ||
-                                    member.assignedRole?.name ||
-                                    "No role assigned"}
-                                </label>
-                              </div>
-                            </div>
-                          </td>
-
-                          <td>
-                            <div className="contact-details">
-                              <div className="contact-li">
-                                <IoIosCall />
-                                <span>{member.phone || "—"}</span>
-                              </div>
-
-                              <div className="contact-li">
-                                <MdOutgoingMail />
-                                <span>{member.email}</span>
-                              </div>
-                            </div>
-                          </td>
-
-                          <td>
-                            <span
-                              className={`staff-management__status ${
-                                member.status === "active"
-                                  ? "tag-success"
-                                  : "tag-danger"
-                              }`}
-                            >
-                              {member.status}
-                            </span>
-                          </td>
-
-                          <td>
-                            <div className="contact-details">
-                              <div className="contact-li">
-                                <MdDateRange />
-                                <span>
-                                  {member.createdAt
-                                    ? new Date(
-                                        member.createdAt
-                                      ).toLocaleDateString("en-IN")
-                                    : "—"}
-                                </span>
-                              </div>
-                            </div>
-                          </td>
-
-                          <td>
-                            <div className="staff-management__row-actions">
-                              <button
-                                type="button"
-                                className="themebtn smallbtn"
-                                disabled={Boolean(busyAction)}
-                                onClick={() => handleStatusChange(member)}
-                              >
-                                {statusBusy
-                                  ? "Please wait..."
-                                  : member.status === "active"
-                                    ? "Suspend"
-                                    : "Activate"}
-                              </button>
-
-                              <button
-                                type="button"
-                                className="themebtn smallbtn"
-                                disabled={Boolean(busyAction)}
-                                onClick={() => handlePasswordReset(member)}
-                              >
-                                {passwordBusy
-                                  ? "Resetting..."
-                                  : "Reset Password"}
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* <footer className="staff-management__pagination">
-            <span>
-              Page {pagination.page || page} of{" "}
-              {Math.max(pagination.totalPages || 0, 1)}
-              {" · "}
-              {pagination.total || 0} staff accounts
-            </span>
-
-            <div>
+                Cancel
+              </button> */}
               <button
-                type="button"
-                className="staff-management__secondary"
-                onClick={() =>
-                  setPage((current) => Math.max(1, current - 1))
-                }
-                disabled={loading || page <= 1}
+                type="submit"
+                className="themebtn fullwidth"
+                disabled={saving || rolesLoading || activeRoles.length === 0}
               >
-                Previous
+                {saving ? "Creating..." : "Create Staff"}
               </button>
-
-              <button
-                type="button"
-                className="staff-management__secondary"
-                onClick={() => setPage((current) => current + 1)}
-                disabled={
-                  loading ||
-                  page >= (pagination.totalPages || 1)
-                }
-              >
-                Next
-              </button>
-            </div>
-          </footer> */}
-
-          <Pagination
-            page={page}
-            totalPages={pagination.totalPages}
-            total={pagination.total}
-            itemCount={staff.length}
-            itemLabel="staff accounts"
-            limit={limit}
-            loading={loading}
-            onPageChange={setPage}
-            onLimitChange={(nextLimit) => {
-              setLimit(nextLimit);
-              setPage(1);
-            }}
-          />
-          
-        </section>
+            </footer>
+          </form>
+        </div>
       )}
     </main>
   );
