@@ -195,16 +195,28 @@ export const getDocumentDesigns = async (req, res, next) => {
     }
 
     const designs = await DocumentDesign.find(filter)
-      .select("-layout")
-      .sort({ isDefault: -1, updatedAt: -1 })
-      .lean();
+    .select({
+        layout: 1,
+        documentType: 1,
+        name: 1,
+        description: 1,
+        orientation: 1,
+        canvas: 1,
+        status: 1,
+        isDefault: 1,
+        version: 1,
+        createdAt: 1,
+        updatedAt: 1,
+    })
+    .sort({ isDefault: -1, updatedAt: -1 })
+    .lean();
 
     return res.status(200).json({
-      success: true,
-      data: designs.map((item) => ({
+    success: true,
+    data: designs.map((item) => ({
         ...serialize(item, false),
         hasLayout: Boolean(item.layout),
-      })),
+    })),
     });
   } catch (error) {
     next(error);
