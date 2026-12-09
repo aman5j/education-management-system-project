@@ -829,3 +829,67 @@
 .de-print-info {
   overflow-wrap: anywhere;
 }
+
+
+
+
+/* Phase 5.3.4 - Grid and workspace controls */
+
+.de-canvas-scroll {
+  position: relative;
+  display: block;
+  overflow: auto;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  padding: 20px;
+  overscroll-behavior: contain;
+}
+
+.de-canvas-frame {
+  position: relative;
+  flex: 0 0 auto;
+  width: max-content;
+  height: max-content;
+  margin: 0 auto;
+  background: #fff;
+  box-shadow: 0 5px 25px rgba(15, 23, 42, 0.15);
+}
+
+.de-canvas-frame .canvas-container {
+  position: relative;
+  z-index: 1;
+  display: block;
+}
+
+.de-canvas-frame .de-workspace-grid {
+  z-index: 2;
+}
+
+.de-canvas-frame .de-smart-guides {
+  z-index: 3;
+}
+
+.de-canvas-frame .de-print-guides {
+  z-index: 4;
+}
+
+.de-zoom-toolbar select {
+  min-height: 31px;
+  padding: 0 7px;
+  color: #475569;
+  background: #fff;
+  border: 1px solid #dfe5ed;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+@media (max-width: 700px) {
+  .de-canvas-scroll {
+    padding: 12px;
+  }
+
+  .de-zoom-toolbar {
+    flex-wrap: wrap;
+  }
+}

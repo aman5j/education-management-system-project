@@ -41,6 +41,15 @@ import documentDesignService from "../../../services/documentDesignService";
 import DocumentRulers from "./components/DocumentRulers";
 import SmartAlignmentGuides from "./components/SmartAlignmentGuides";
 import PrintLayoutGuides from "./components/PrintLayoutGuides";
+import WorkspaceGrid from "./components/WorkspaceGrid";
+
+import {
+  DEFAULT_GRID_SPACING,
+  GRID_SPACINGS,
+  clampZoom,
+  getFitZoom,
+  snapCoordinateToGrid,
+} from "../../../document-studio/core/documentWorkspaceUtils";
 
 import {
   serializeDocumentCanvas,
@@ -138,6 +147,17 @@ const DocumentDesignEditor = () => {
   const navigate = useNavigate();
 
   const canvasElementRef = useRef(null);
+  const workspaceScrollRef = useRef(null);
+  const [workspaceSize, setWorkspaceSize] = useState({
+    width: 0,
+    height: 0,
+  });
+  const [workspaceScroll, setWorkspaceScroll] = useState({
+    left: 0,
+    top: 0,
+  });
+  const [gridSpacing, setGridSpacing] = useState(DEFAULT_GRID_SPACING);
+  const [snapToGridEnabled, setSnapToGridEnabled] = useState(false);
   const canvasRef = useRef(null);
   const imageInputRef = useRef(null);
   const backgroundInputRef = useRef(null);
@@ -397,13 +417,27 @@ const DocumentDesignEditor = () => {
       target.setCoords();
     }
 
+    if (snapToGridEnabled) {
+      target.set({
+        left: snapCoordinateToGrid(target.left || 0, gridSpacing),
+        top: snapCoordinateToGrid(target.top || 0, gridSpacing),
+      });
+
+      target.setCoords();
+    }
+
     setAlignmentGuides({
-      x: snapX ? [snapX.guide] : [],
-      y: snapY ? [snapY.guide] : [],
+      x: snapX && !snapToGridEnabled ? [snapX.guide] : [],
+      y: snapY && !snapToGridEnabled ? [snapY.guide] : [],
     });
 
     canvas.requestRenderAll();
-  }, [snapEnabled, snapTolerance]);
+  }, [
+    snapEnabled,
+    snapTolerance,
+    snapToGridEnabled,
+    gridSpacing,
+  ]);
 
   // Load the existing institute-scoped generic document design.
   useEffect(() => {
@@ -550,6 +584,32 @@ const DocumentDesignEditor = () => {
     canvas.setZoom(zoom);
     canvas.requestRenderAll();
   }, [zoom, canvasReady]);
+
+  useEffect(() => {
+    const element = workspaceScrollRef.current;
+    if (!element) return undefined;
+
+    const updateSize = () => {
+      setWorkspaceSize({
+        width: element.clientWidth,
+        height: element.clientHeight,
+      });
+    };
+
+    updateSize();
+
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(element);
+
+    return () => observer.disconnect();
+  }, [canvasReady]);
+
+  const handleWorkspaceScroll = (event) => {
+    setWorkspaceScroll({
+      left: event.currentTarget.scrollLeft,
+      top: event.currentTarget.scrollTop,
+    });
+  };
 
   const addObject = (object, name) => {
     const canvas = canvasRef.current;
@@ -1046,6 +1106,26 @@ const DocumentDesignEditor = () => {
     saveHistory();
   };
 
+  const fitPageToWorkspace = () => {
+    const nextZoom = getFitZoom({
+      workspaceWidth: workspaceSize.width,
+      workspaceHeight: workspaceSize.height,
+      pageWidth: Number(pageWidth),
+      pageHeight: Number(pageHeight),
+      padding: 64,
+    });
+
+    setZoom(nextZoom);
+
+    if (workspaceScrollRef.current) {
+      workspaceScrollRef.current.scrollTo({
+        left: 0,
+        top: 0,
+        behavior: "smooth",
+      });
+    }
+  };
+
   const saveDesign = async () => {
     const canvas = canvasRef.current;
     if (!canvas || !design || saving) return;
@@ -1383,15 +1463,43 @@ const DocumentDesignEditor = () => {
         </div>
 
         <div className="de-toolbar-group de-zoom-toolbar">
-          <button type="button" onClick={() => setZoom((value) => clamp(value - 0.1, 0.1, 2))} title="Zoom out">
+          <button
+            type="button"
+            onClick={() => setZoom((value) => clampZoom(value - 0.1))}
+            title="Zoom out"
+          >
             <FiZoomOut />
           </button>
+
           <span>{Math.round(zoom * 100)}%</span>
-          <button type="button" onClick={() => setZoom((value) => clamp(value + 0.1, 0.1, 2))} title="Zoom in">
+
+          <button
+            type="button"
+            onClick={() => setZoom((value) => clampZoom(value + 0.1))}
+            title="Zoom in"
+          >
             <FiZoomIn />
           </button>
-          <button type="button" onClick={() => setZoom(0.65)}>Fit</button>
-          <button type="button" onClick={() => setZoom(1)}>100%</button>
+
+          <select
+            aria-label="Custom zoom"
+            value={Math.round(zoom * 100)}
+            onChange={(event) => setZoom(clampZoom(Number(event.target.value) / 100))}
+          >
+            {[25, 50, 75, 100, 125, 150, 175, 200].map((value) => (
+              <option key={value} value={value}>
+                {value}%
+              </option>
+            ))}
+          </select>
+
+          <button type="button" onClick={fitPageToWorkspace}>
+            Fit page
+          </button>
+
+          <button type="button" onClick={() => setZoom(1)}>
+            100%
+          </button>
         </div>
       </div>
 
@@ -1469,6 +1577,29 @@ const DocumentDesignEditor = () => {
               <label className="de-check-row">
                 <input type="checkbox" checked={showGrid} onChange={(event) => setShowGrid(event.target.checked)} />
                 Show grid
+              </label>
+
+              <label>
+                Grid spacing
+                <select
+                  value={gridSpacing}
+                  onChange={(event) => setGridSpacing(Number(event.target.value))}
+                >
+                  {GRID_SPACINGS.map((spacing) => (
+                    <option key={spacing} value={spacing}>
+                      {spacing} px
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="de-check-row">
+                <input
+                  type="checkbox"
+                  checked={snapToGridEnabled}
+                  onChange={(event) => setSnapToGridEnabled(event.target.checked)}
+                />
+                Snap to grid
               </label>
               <label className="de-check-row">
                 <input type="checkbox" checked={showRulers} onChange={(event) => setShowRulers(event.target.checked)} />
@@ -1771,23 +1902,33 @@ const DocumentDesignEditor = () => {
                 orientation="horizontal"
                 length={Number(pageWidth)}
                 zoom={zoom}
+                scrollOffset={workspaceScroll.left}
                 />
 
                 <DocumentRulers
                 orientation="vertical"
                 length={Number(pageHeight)}
                 zoom={zoom}
+                scrollOffset={workspaceScroll.top}
                 />
             </>
             )}
 
             <div
-            className={`de-canvas-scroll ${
-                showGrid ? "de-grid-visible" : ""
-            }`}
+            ref={workspaceScrollRef}
+            className="de-canvas-scroll"
+            onScroll={handleWorkspaceScroll}
             >
             <div className="de-canvas-frame">
                 <canvas ref={canvasElementRef} />
+
+                <WorkspaceGrid
+                    visible={showGrid}
+                    spacing={gridSpacing}
+                    zoom={zoom}
+                    offsetX={0}
+                    offsetY={0}
+                />
 
                 <SmartAlignmentGuides
                     guides={alignmentGuides}
