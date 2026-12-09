@@ -1003,7 +1003,25 @@ const DocumentDesignEditor = () => {
     saveHistory();
   };
 
-useEffect(() => {
+// useEffect(() => {
+//   actionsRef.current = {
+//     saveDesign,
+//     undo,
+//     redo,
+//     deleteSelected,
+//     duplicateSelected,
+//     nudgeSelected,
+//   };
+// }, [
+//   saveDesign,
+//   undo,
+//   redo,
+//   deleteSelected,
+//   duplicateSelected,
+//   nudgeSelected,
+// ]);
+
+  useEffect(() => {
   actionsRef.current = {
     saveDesign,
     undo,
@@ -1012,14 +1030,7 @@ useEffect(() => {
     duplicateSelected,
     nudgeSelected,
   };
-}, [
-  saveDesign,
-  undo,
-  redo,
-  deleteSelected,
-  duplicateSelected,
-  nudgeSelected,
-]);
+});  
 
   useEffect(() => {
     const onKeyDown = (event) => {
