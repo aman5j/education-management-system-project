@@ -31,6 +31,7 @@ import StudentExams from "./pages/student/StudentExams";
 import StudentCertificates from "./pages/student/StudentCertificates";
 
 import VerifyCertificate from "./pages/public/VerifyCertificate";
+import VerifyDocument from "./pages/public/VerifyDocument";
 import StudentAdmissionDetails from "./pages/student/StudentAdmissionDetails";
 import StudentDocuments from "./pages/student/StudentDocuments";
 import StudentProfile from "./pages/student/StudentProfile";
@@ -266,6 +267,15 @@ const App = () => {
       <Route
         path="/verify-certificate/:verificationCode"
         element={<VerifyCertificate />}
+      />
+
+      <Route
+        path="/verify-document/:token"
+        element={<VerifyDocument />}
+      />
+      <Route
+        path="/verify-document"
+        element={<VerifyDocument />}
       />
 
       <Route
