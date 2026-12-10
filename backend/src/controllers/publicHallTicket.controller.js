@@ -4,7 +4,15 @@ import InstituteSettings from "../models/InstituteSettings.js";
 
 export const verifyHallTicket = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(instituteId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Institute context is missing or invalid.",
+      });
+    }
 
     if (!mongoose.isValidObjectId(id)) {
       return res.status(400).json({
@@ -14,13 +22,25 @@ export const verifyHallTicket = async (req, res, next) => {
     }
 
     const [ticket, settings] = await Promise.all([
-      HallTicket.findById(id)
-        .populate("student_id", "firstName middleName surname rollNo")
-        .populate("course_id", "courseTitle")
-        .populate("exam_id", "totalQuestions totalMarks marksPerQuestion")
+      HallTicket.findOne({ _id: id, instituteId })
+        .populate({
+          path: "student_id",
+          select: "firstName middleName surname rollNo",
+          match: { instituteId },
+        })
+        .populate({
+          path: "course_id",
+          select: "courseTitle",
+          match: { instituteId },
+        })
+        .populate({
+          path: "exam_id",
+          select: "totalQuestions totalMarks marksPerQuestion",
+          match: { instituteId },
+        })
         .lean(),
 
-      InstituteSettings.findOne({ key: "default" })
+      InstituteSettings.findOne({ key: "default", instituteId })
         .select("instituteName designation address city state postalCode country logoUrl")
         .lean(),
     ]);

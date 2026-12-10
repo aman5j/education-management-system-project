@@ -120,13 +120,24 @@
 //   }
 // };
 
+import mongoose from "mongoose";
 import Payment from "../models/Payment.js";
 
 export const verifyReceipt = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { receiptNo } = req.params;
 
-    if (!receiptNo) {
+    if (!mongoose.isValidObjectId(instituteId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Institute context is missing or invalid.",
+      });
+    }
+
+    const normalizedReceiptNo = String(receiptNo || "").trim().toUpperCase();
+
+    if (!normalizedReceiptNo) {
       return res.status(400).json({
         success: false,
         message: "Receipt number is required.",
@@ -134,27 +145,33 @@ export const verifyReceipt = async (req, res, next) => {
     }
 
     const payment = await Payment.findOne({
-      receipt_no: receiptNo.toUpperCase(),
+      receipt_no: normalizedReceiptNo,
+      instituteId,
     })
       .populate({
         path: "student_id",
         select: "rollNo firstName surname",
+        match: { instituteId },
       })
       .populate({
         path: "admission_id",
         select:
           "course_id batch_id course_type course_fee final_amount paid_amount admission_fee admission_date status",
+        match: { instituteId },
         populate: [
           {
             path: "course_id",
             select: "courseTitle courseType",
+            match: { instituteId },
           },
           {
             path: "batch_id",
             select: "batch_name status",
+            match: { instituteId },
           },
         ],
-      });
+      })
+      .lean();
 
     if (!payment) {
       return res.status(404).json({
@@ -172,6 +189,13 @@ export const verifyReceipt = async (req, res, next) => {
 
     const student = payment.student_id;
     const admission = payment.admission_id;
+
+    if (!student || !admission) {
+      return res.status(404).json({
+        success: false,
+        message: "Receipt not found.",
+      });
+    }
 
     const fullName = [
       student?.firstName,

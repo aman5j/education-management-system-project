@@ -12,29 +12,24 @@ import {
 
 const getAuthenticatedStudentId =
   async (req) => {
-    if (req.user?.student_id) {
-      return req.user.student_id;
+    const instituteId = req.institute?.instituteId;
+    const studentRecordId = req.user?.studentRecord;
+
+    if (
+      !mongoose.isValidObjectId(instituteId) ||
+      !mongoose.isValidObjectId(studentRecordId)
+    ) {
+      return null;
     }
 
-    if (req.user?.studentId) {
-      return req.user.studentId;
-    }
+    const student = await Student.findOne({
+      _id: studentRecordId,
+      instituteId,
+    })
+      .select("_id")
+      .lean();
 
-    if (req.user?.student?._id) {
-      return req.user.student._id;
-    }
-
-    if (req.user?.email) {
-      const student =
-        await Student.findOne({
-          email: req.user.email,
-          instituteId: req.institute?.instituteId,
-        }).select("_id");
-
-      return student?._id || null;
-    }
-
-    return null;
+    return student?._id || null;
   };
 
 const syncAdmissionPaidAmount =
