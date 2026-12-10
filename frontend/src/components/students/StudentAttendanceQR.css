@@ -1,0 +1,169 @@
+
+.student-attendance-qr {
+  width: 100%;
+  padding: 24px;
+  border: 1px solid #ecebf5;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.student-attendance-qr-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.student-attendance-qr-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: #f0edff;
+  color: #5b4bdb;
+  font-size: 21px;
+}
+
+.student-attendance-qr-heading h3 {
+  margin: 0 0 6px;
+  color: #1e1b3a;
+  font-size: 18px;
+}
+
+.student-attendance-qr-heading p {
+  margin: 0;
+  color: #6b6a85;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.student-attendance-qr-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding: 16px;
+  margin-bottom: 22px;
+  border-radius: 10px;
+  background: #faf9ff;
+}
+
+.student-attendance-qr-details span,
+.student-attendance-qr-display > span {
+  display: block;
+  margin-bottom: 5px;
+  color: #6b6a85;
+  font-size: 12px;
+}
+
+.student-attendance-qr-details strong {
+  color: #1e1b3a;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.student-attendance-qr-action,
+.student-attendance-qr-display {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.student-attendance-qr-display img {
+  display: block;
+  width: 260px;
+  height: 260px;
+  max-width: 100%;
+  margin-bottom: 14px;
+  padding: 10px;
+  border: 1px solid #ecebf5;
+  border-radius: 12px;
+  background: #fff;
+  image-rendering: pixelated;
+}
+
+.student-attendance-qr-display > strong {
+  margin-bottom: 5px;
+  color: #1e1b3a;
+  font-size: 16px;
+}
+
+.student-attendance-qr-button,
+.student-attendance-qr-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 18px;
+  border: 1px solid #5b4bdb;
+  border-radius: 9px;
+  background: #5b4bdb;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.student-attendance-qr-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.student-attendance-qr-secondary {
+  border-color: #dcd8fa;
+  background: #fff;
+  color: #5b4bdb;
+}
+
+.student-attendance-qr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.student-attendance-qr-note {
+  margin: 22px 0 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #f7f6ff;
+  color: #6b6a85;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.student-attendance-qr-error {
+  margin-top: 14px;
+  color: #b42318;
+  font-size: 13px;
+}
+
+.student-qr-spinning {
+  animation: student-qr-spin 1s linear infinite;
+}
+
+@keyframes student-qr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 520px) {
+  .student-attendance-qr {
+    padding: 16px;
+  }
+
+  .student-attendance-qr-details {
+    grid-template-columns: 1fr;
+  }
+
+  .student-attendance-qr-display img {
+    width: 230px;
+    height: 230px;
+  }
+}

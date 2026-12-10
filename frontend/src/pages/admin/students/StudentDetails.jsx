@@ -18,10 +18,12 @@ import {
   FiCopy,
   FiCheck,
   FiMessageCircle,
+  FiGrid,
 } from "react-icons/fi";
 
 import api from "../../../services/api";
 import { getAssetUrl } from "../../../utils/assetUrl";
+import StudentAttendanceQR from "../../../components/students/StudentAttendanceQR";
 
 import "../../../styles/StudentDetails.css";
 
@@ -86,6 +88,7 @@ const TABS = [
   { key: "admissions", label: "Fees & Courses", icon: FiBookOpen },
   { key: "results", label: "Results", icon: FiAward },
   { key: "attendance", label: "Attendance", icon: FiCalendar },
+  { key: "qr", label: "Show QR Code", icon: FiGrid },
 ];
 
 /* ---------- small components ---------- */
@@ -715,6 +718,20 @@ export default function StudentDetails() {
             </ul>
          
           </Panel>
+        )}
+
+                {tab === "qr" && (
+          <>
+            <div className="panel-header">
+              <div>
+                <h3>Show QR Code</h3>
+              </div>
+            </div>
+
+            <div className="cardbody">
+              <StudentAttendanceQR student={student} />
+            </div>
+          </>
         )}
       </section>
     </main>
