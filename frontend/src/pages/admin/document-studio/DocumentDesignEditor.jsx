@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Canvas,
   Circle,
@@ -38,6 +38,7 @@ import {
 } from "react-icons/fi";
 
 import documentDesignService from "../../../services/documentDesignService";
+import certificateDesignService from "../../../services/certificateDesignService";
 import DocumentRulers from "./components/DocumentRulers";
 import SmartAlignmentGuides from "./components/SmartAlignmentGuides";
 import PrintLayoutGuides from "./components/PrintLayoutGuides";
@@ -58,6 +59,18 @@ import {
 import {
   serializeDocumentCanvas,
 } from "../../../document-studio/core/documentCanvas";
+import {
+  adaptCertificateToEditorDesign,
+  buildCertificateUpdatePayload,
+  resolveEditorSource,
+} from "../../../document-studio/core/certificateDesignAdapter";
+import {
+  IMAGE_TOKEN_SIZES,
+  ImagePlaceholder,
+  collectFontFamilies,
+  ensureFontsLoaded,
+  isImageToken,
+} from "../certificate-designs/certificateCanvasUtils";
 import {
   createDocumentPdfBlob,
   downloadDocumentPdfBlob,
@@ -98,6 +111,12 @@ const CUSTOM_PROPERTIES = [
   "dynamicFieldToken",
   "dynamicFieldLabel",
   "dynamicFieldKind",
+  "lockMovementX",
+  "lockMovementY",
+  "lockRotation",
+  "lockScalingX",
+  "lockScalingY",
+  "hasControls",
 ];
 
 const DEFAULT_PROPERTIES = {
@@ -122,6 +141,11 @@ const DEFAULT_PROPERTIES = {
 const clamp = (value, min, max) =>
   Math.max(min, Math.min(max, Number(value) || min));
 
+const toHexColor = (value, fallback = "#ffffff") =>
+  typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)
+    ? value
+    : fallback;
+
 const getErrorMessage = (error) =>
   error?.response?.data?.message ||
   error?.message ||
@@ -129,11 +153,16 @@ const getErrorMessage = (error) =>
 
 const unwrapResponse = (response) => response?.data || response;
 
+const isObjectLocked = (object) =>
+  Boolean(object?.studioLocked || object?.lockMovementX);
+
 const getObjectName = (object, index) => {
   if (object?.studioName) return object.studioName;
+  if (object?.dynamicFieldLabel) return object.dynamicFieldLabel;
   if (typeof object?.text === "string") {
     return object.text.trim().slice(0, 24) || `Text ${index + 1}`;
   }
+  if (object instanceof ImagePlaceholder) return "Image placeholder";
   if (object instanceof FabricImage) return `Image ${index + 1}`;
   if (object instanceof Circle) return `Circle ${index + 1}`;
   if (object instanceof Line) return `Line ${index + 1}`;
@@ -151,7 +180,11 @@ const readFileAsDataUrl = (file) =>
 
 const DocumentDesignEditor = () => {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+
+  const source = resolveEditorSource(searchParams);
+  const isCertificateSource = source === "certificate";
 
   const canvasElementRef = useRef(null);
   const workspaceScrollRef = useRef(null);
@@ -172,6 +205,7 @@ const DocumentDesignEditor = () => {
   const historyIndexRef = useRef(-1);
   const restoringRef = useRef(false);
   const actionsRef = useRef({});
+  const certificateConfigRef = useRef({});
 
   const [design, setDesign] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -237,7 +271,7 @@ const DocumentDesignEditor = () => {
         index,
         name: getObjectName(object, index),
         visible: object.visible !== false,
-        locked: Boolean(object.studioLocked),
+        locked: isObjectLocked(object),
       })).reverse()
     );
   }, []);
@@ -320,7 +354,7 @@ const handleObjectMoving = useCallback((event) => {
   const canvas = canvasRef.current;
   const target = event?.target;
 
-  if (!canvas || !target || target.studioLocked) return;
+  if (!canvas || !target || isObjectLocked(target)) return;
 
   // Both snapping systems can work independently.
   if (!snapEnabled && !snapToGridEnabled) {
@@ -442,30 +476,52 @@ const handleObjectMoving = useCallback((event) => {
 ]);
 
 
-  // Load the existing institute-scoped generic document design.
+  // Load the existing institute-scoped generic or certificate design.
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
 
     const loadDesign = async () => {
       try {
         setLoading(true);
         setError("");
 
-        const response = await documentDesignService.getDesign(id);
-        const result = unwrapResponse(response);
-        const item = result?.data || result;
+        if (isCertificateSource) {
+          const response = await certificateDesignService.getById(id, {
+            signal: controller.signal,
+          });
+          const result = unwrapResponse(response);
+          const raw = result?.data || result;
+          const adapted = adaptCertificateToEditorDesign(raw);
 
-        if (!item || (!item.id && !item._id)) {
-          throw new Error("The document design could not be loaded.");
+          if (!active) return;
+
+          certificateConfigRef.current = adapted.designConfiguration || {};
+          setDesign(adapted);
+          setPageColor(toHexColor(adapted.layout?.backgroundColor, "#ffffff"));
+          setPageWidth(String(adapted.canvas?.width || 1123));
+          setPageHeight(String(adapted.canvas?.height || 794));
+        } else {
+          const response = await documentDesignService.getDesign(id);
+          const result = unwrapResponse(response);
+          const item = result?.data || result;
+
+          if (!item || (!item.id && !item._id)) {
+            throw new Error("The document design could not be loaded.");
+          }
+
+          if (!active) return;
+
+          certificateConfigRef.current = {};
+          setDesign(item);
+          setPageColor(toHexColor(item.layout?.backgroundColor, "#ffffff"));
+          setPageWidth(String(item.canvas?.width || 794));
+          setPageHeight(String(item.canvas?.height || 1123));
         }
-
-        if (!active) return;
-
-        setDesign(item);
-        setPageColor(item.layout?.backgroundColor || "#ffffff");
-        setPageWidth(String(item.canvas?.width || 794));
-        setPageHeight(String(item.canvas?.height || 1123));
       } catch (requestError) {
+        if (controller.signal.aborted || requestError?.code === "ERR_CANCELED") {
+          return;
+        }
         if (active) setError(getErrorMessage(requestError));
       } finally {
         if (active) setLoading(false);
@@ -476,8 +532,9 @@ const handleObjectMoving = useCallback((event) => {
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [id]);
+  }, [id, isCertificateSource]);
 
   // Initialize Fabric canvas and restore the saved layout.
   useEffect(() => {
@@ -530,9 +587,13 @@ const handleObjectMoving = useCallback((event) => {
 
         if (savedFabric && Array.isArray(savedFabric.objects)) {
           restoringRef.current = true;
+          await ensureFontsLoaded(collectFontFamilies(savedFabric));
+          if (!active) return;
           await canvas.loadFromJSON(savedFabric);
+          if (!active) return;
           canvas.backgroundColor =
             design.layout?.backgroundColor || "#ffffff";
+          canvas.getObjects().forEach((object) => object.setCoords());
           canvas.renderAll();
         }
 
@@ -641,6 +702,34 @@ const handleObjectMoving = useCallback((event) => {
     const canvas = canvasRef.current;
 
     if (!canvas || !field?.token) return;
+
+    if (
+      isCertificateSource &&
+      (field.kind === "image" || isImageToken(field.token))
+    ) {
+      const box = IMAGE_TOKEN_SIZES[field.token] || {
+        width: 160,
+        height: 110,
+      };
+
+      const placeholder = new ImagePlaceholder({
+        left: Math.max(0, canvas.getWidth() / 2 - box.width / 2),
+        top: Math.max(0, canvas.getHeight() / 2 - box.height / 2),
+        width: box.width,
+        height: box.height,
+        fill: "rgba(37, 99, 235, 0.08)",
+        stroke: "#2563eb",
+        strokeWidth: 2,
+        strokeDashArray: [8, 6],
+        strokeUniform: true,
+        dynamicFieldToken: field.token,
+        dynamicFieldLabel: field.label,
+        dynamicFieldKind: "image",
+      });
+
+      addObject(placeholder, field.label);
+      return;
+    }
 
     const fieldObject = new IText(field.token, {
       left: Math.max(0, canvas.getWidth() / 2 - 120),
@@ -811,7 +900,7 @@ const handleObjectMoving = useCallback((event) => {
     const active = canvas?.getActiveObject();
 
     if (!canvas || !active || active.type === "activeSelection") return;
-    if (active.studioLocked) return;
+    if (isObjectLocked(active)) return;
 
     active.set(key, value);
     active.setCoords();
@@ -888,15 +977,8 @@ const handleObjectMoving = useCallback((event) => {
     saveHistory();
   };
 
-  const toggleLock = () => {
-    const canvas = canvasRef.current;
-    const active = canvas?.getActiveObject();
-
-    if (!canvas || !active || active.type === "activeSelection") return;
-
-    const locked = !active.studioLocked;
-
-    active.set({
+  const applyObjectLockState = (object, locked) => {
+    object.set({
       studioLocked: locked,
       selectable: !locked,
       evented: !locked,
@@ -905,7 +987,19 @@ const handleObjectMoving = useCallback((event) => {
       lockScalingX: locked,
       lockScalingY: locked,
       lockRotation: locked,
+      hasControls: !locked,
     });
+  };
+
+  const toggleLock = () => {
+    const canvas = canvasRef.current;
+    const active = canvas?.getActiveObject();
+
+    if (!canvas || !active || active.type === "activeSelection") return;
+
+    const locked = !isObjectLocked(active);
+
+    applyObjectLockState(active, locked);
 
     if (locked) canvas.discardActiveObject();
 
@@ -931,25 +1025,27 @@ const handleObjectMoving = useCallback((event) => {
   };
 
   const selectLayer = (object) => {
-    if (!object || object.visible === false || object.studioLocked) return;
+    if (!object || object.visible === false || isObjectLocked(object)) return;
     selectObject(object);
   };
 
-  const undo = async () => {
+  const restoreHistoryStep = async (targetIndex) => {
     const canvas = canvasRef.current;
-    if (!canvas || historyIndexRef.current <= 0) return;
+    const snapshot = historyRef.current[targetIndex];
+    if (!canvas || !snapshot) return;
 
-    historyIndexRef.current -= 1;
-    const snapshot = historyRef.current[historyIndexRef.current];
+    historyIndexRef.current = targetIndex;
 
     try {
       restoringRef.current = true;
       await canvas.loadFromJSON(JSON.parse(snapshot));
+      canvas.getObjects().forEach((object) => object.setCoords());
       canvas.discardActiveObject();
       canvas.requestRenderAll();
 
       setSelectedObject(null);
       setSelectedIndex(-1);
+      setPageColor(toHexColor(canvas.backgroundColor, "#ffffff"));
       setDirty(true);
       refreshLayers();
     } catch (restoreError) {
@@ -960,35 +1056,14 @@ const handleObjectMoving = useCallback((event) => {
     }
   };
 
+  const undo = async () => {
+    if (historyIndexRef.current <= 0) return;
+    await restoreHistoryStep(historyIndexRef.current - 1);
+  };
+
   const redo = async () => {
-    const canvas = canvasRef.current;
-
-    if (
-      !canvas ||
-      historyIndexRef.current >= historyRef.current.length - 1
-    ) {
-      return;
-    }
-
-    historyIndexRef.current += 1;
-    const snapshot = historyRef.current[historyIndexRef.current];
-
-    try {
-      restoringRef.current = true;
-      await canvas.loadFromJSON(JSON.parse(snapshot));
-      canvas.discardActiveObject();
-      canvas.requestRenderAll();
-
-      setSelectedObject(null);
-      setSelectedIndex(-1);
-      setDirty(true);
-      refreshLayers();
-    } catch (restoreError) {
-      setError(getErrorMessage(restoreError));
-    } finally {
-      restoringRef.current = false;
-      updateHistoryState();
-    }
+    if (historyIndexRef.current >= historyRef.current.length - 1) return;
+    await restoreHistoryStep(historyIndexRef.current + 1);
   };
 
   const alignSelected = (alignment) => {
@@ -1173,32 +1248,58 @@ const handleObjectMoving = useCallback((event) => {
       setError("");
       setSuccess("");
 
-      const layout = serializeDocumentCanvas(canvas);
-      const payload = {
-        name: design.name,
-        description: design.description || "",
-        orientation: canvas.getWidth() >= canvas.getHeight()
-          ? "landscape"
-          : "portrait",
-        canvas: {
-          width: canvas.getWidth(),
-          height: canvas.getHeight(),
-        },
-        layout,
-      };
+      if (isCertificateSource) {
+        const certificatePayload = buildCertificateUpdatePayload({
+          design: {
+            ...design,
+            designConfiguration: certificateConfigRef.current,
+          },
+          canvas,
+        });
 
-      const serializedSize = new Blob([JSON.stringify(payload)]).size;
+        const certificateSize = new Blob([
+          JSON.stringify(certificatePayload.designConfiguration),
+        ]).size;
 
-      if (serializedSize > 8 * 1024 * 1024) {
-        throw new Error(
-          "The design is larger than 8 MB. Please use smaller images."
-        );
+        if (certificateSize > 8 * 1024 * 1024) {
+          throw new Error(
+            "The design is larger than 8 MB. Please use smaller images."
+          );
+        }
+
+        await certificateDesignService.update(id, certificatePayload);
+        certificateConfigRef.current = certificatePayload.designConfiguration;
+
+        setDirty(false);
+        setSuccess("Certificate design saved successfully.");
+      } else {
+        const layout = serializeDocumentCanvas(canvas);
+        const payload = {
+          name: design.name,
+          description: design.description || "",
+          orientation: canvas.getWidth() >= canvas.getHeight()
+            ? "landscape"
+            : "portrait",
+          canvas: {
+            width: canvas.getWidth(),
+            height: canvas.getHeight(),
+          },
+          layout,
+        };
+
+        const serializedSize = new Blob([JSON.stringify(payload)]).size;
+
+        if (serializedSize > 8 * 1024 * 1024) {
+          throw new Error(
+            "The design is larger than 8 MB. Please use smaller images."
+          );
+        }
+
+        await documentDesignService.updateDesign(id, payload);
+
+        setDirty(false);
+        setSuccess("Document design saved successfully.");
       }
-
-      await documentDesignService.updateDesign(id, payload);
-
-      setDirty(false);
-      setSuccess("Document design saved successfully.");
     } catch (saveError) {
       setError(getErrorMessage(saveError));
     } finally {
@@ -1265,7 +1366,7 @@ const handleObjectMoving = useCallback((event) => {
     const canvas = canvasRef.current;
     const active = canvas?.getActiveObject();
 
-    if (!canvas || !active || active.studioLocked) return;
+    if (!canvas || !active || isObjectLocked(active)) return;
 
     if (key === "ArrowLeft") active.set("left", (active.left || 0) - distance);
     if (key === "ArrowRight") active.set("left", (active.left || 0) + distance);
@@ -1427,7 +1528,7 @@ const handleObjectMoving = useCallback((event) => {
   }
 
   const selectedIsText = typeof selectedObject?.text === "string";
-  const selectedIsLocked = Boolean(selectedObject?.studioLocked);
+  const selectedIsLocked = isObjectLocked(selectedObject);
 
   return (
     <div className="document-editor-page">
@@ -1739,16 +1840,10 @@ const handleObjectMoving = useCallback((event) => {
                         onClick={() => {
                           const canvas = canvasRef.current;
                           if (!canvas) return;
-                          layer.object.set({
-                            studioLocked: !layer.object.studioLocked,
-                            selectable: Boolean(layer.object.studioLocked),
-                            evented: Boolean(layer.object.studioLocked),
-                            lockMovementX: !layer.object.studioLocked,
-                            lockMovementY: !layer.object.studioLocked,
-                            lockScalingX: !layer.object.studioLocked,
-                            lockScalingY: !layer.object.studioLocked,
-                            lockRotation: !layer.object.studioLocked,
-                          });
+                          applyObjectLockState(
+                            layer.object,
+                            !isObjectLocked(layer.object)
+                          );
                           canvas.discardActiveObject();
                           canvas.requestRenderAll();
                           refreshLayers();
@@ -2065,6 +2160,12 @@ const handleObjectMoving = useCallback((event) => {
                       disabled={selectedIsLocked}
                       onChange={(event) => updateProperty("fontFamily", event.target.value)}
                     >
+                      {!FONT_FAMILIES.includes(properties.fontFamily) &&
+                        properties.fontFamily && (
+                          <option value={properties.fontFamily}>
+                            {properties.fontFamily}
+                          </option>
+                        )}
                       {FONT_FAMILIES.map((font) => (
                         <option key={font} value={font}>{font}</option>
                       ))}
