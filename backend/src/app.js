@@ -68,6 +68,7 @@ import certificateDesignRoutes from "./routes/certificateDesign.routes.js";
 import documentDesignRoutes from "./routes/documentDesign.routes.js";
 
 import publicCertificateRoutes from "./routes/publicCertificate.routes.js";
+import publicDocumentVerificationRoutes from "./routes/publicDocumentVerification.routes.js";
 
 
 import leaveRequestRoutes from "./routes/leaveRequest.routes.js";
@@ -315,6 +316,13 @@ app.use("/api/platform", platformRoutes);
 app.use(
   "/api/public/certificates",
   publicCertificateRoutes
+);
+
+// Public shared document QR verification across Document Studio types.
+// Resolves institute ownership solely from the signed verification token.
+app.use(
+  "/api/public/document-verification",
+  publicDocumentVerificationRoutes
 );
 
 // --------------------------------------------------

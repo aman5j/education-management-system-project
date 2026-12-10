@@ -1,3 +1,7 @@
+import { getDocumentFields } from "./documentFieldRegistry";
+
+const getFieldPaths = (documentTypeId) =>
+  getDocumentFields(documentTypeId).map((field) => field.path);
 
 const DOCUMENT_TYPES = [
   {
@@ -12,37 +16,7 @@ const DOCUMENT_TYPES = [
       height: 794,
       unit: "px",
     },
-    fields: [
-      "student.name",
-      "student.rollNo",
-      "student.photo",
-      "student.signature",
-      "course.name",
-      "course.duration",
-      "certificate.number",
-      "certificate.issueDate",
-      "certificate.qr",
-      "certificate.verificationCode",
-      "certificate.verificationUrl",
-      "result.totalMarks",
-      "result.obtainedMarks",
-      "result.percentage",
-      "result.grade",
-      "result.status",
-      "institute.name",
-      "institute.legalName",
-      "institute.address",
-      "institute.city",
-      "institute.state",
-      "institute.postalCode",
-      "institute.country",
-      "institute.logo",
-      "institute.controllerSignature",
-      "institute.ownerSignature",
-      "institute.controllerName",
-      "institute.controllerDesignation",
-      "institute.ownerName",
-    ],
+    fields: getFieldPaths("certificate"),
   },
   {
     id: "paymentReceipt",
@@ -50,13 +24,13 @@ const DOCUMENT_TYPES = [
     description: "Payment receipt layout.",
     category: "finance",
     status: "planned",
-    integration: "payment-module-audit-required",
+    integration: "payment-module-provider-pending",
     page: {
       width: 794,
       height: 1123,
       unit: "px",
     },
-    fields: [],
+    fields: getFieldPaths("paymentReceipt"),
   },
   {
     id: "admissionForm",
@@ -64,13 +38,13 @@ const DOCUMENT_TYPES = [
     description: "Student admission form layout.",
     category: "admission",
     status: "planned",
-    integration: "admission-module-audit-required",
+    integration: "admission-module-provider-pending",
     page: {
       width: 794,
       height: 1123,
       unit: "px",
     },
-    fields: [],
+    fields: getFieldPaths("admissionForm"),
   },
   {
     id: "studentIdCard",
@@ -78,13 +52,13 @@ const DOCUMENT_TYPES = [
     description: "Student identity card layout.",
     category: "student",
     status: "planned",
-    integration: "student-module-audit-required",
+    integration: "student-module-provider-pending",
     page: {
       width: 321,
       height: 510,
       unit: "px",
     },
-    fields: [],
+    fields: getFieldPaths("studentIdCard"),
   },
   {
     id: "hallTicket",
@@ -92,13 +66,13 @@ const DOCUMENT_TYPES = [
     description: "Examination hall ticket layout.",
     category: "examination",
     status: "planned",
-    integration: "hall-ticket-module-audit-required",
+    integration: "hall-ticket-module-provider-pending",
     page: {
       width: 794,
       height: 1123,
       unit: "px",
     },
-    fields: [],
+    fields: getFieldPaths("hallTicket"),
   },
 ];
 

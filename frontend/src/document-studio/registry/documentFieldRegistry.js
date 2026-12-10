@@ -13,8 +13,33 @@ const createField = (
   description,
 });
 
-// These are logical document fields.
-// They do not directly represent database paths or API responses.
+const SHARED_VERIFICATION_FIELDS = [
+  createField(
+    "verification.qr",
+    "Verification QR Code",
+    "image",
+    "Verification",
+    "Scannable QR that opens the public document verification page"
+  ),
+  createField(
+    "verification.code",
+    "Verification Code",
+    "text",
+    "Verification",
+    "Unique document verification reference"
+  ),
+  createField(
+    "verification.url",
+    "Verification URL",
+    "text",
+    "Verification",
+    "Public document verification web address"
+  ),
+];
+
+// These are logical document fields reconciled against verified backend models.
+// Certificate tokens stay backward-compatible; generic document types remain
+// planned/partially integrated until their per-module data providers are built.
 const DOCUMENT_FIELDS = {
   certificate: [
     createField("student.name", "Student Name", "text", "Student Details", "Full student name"),
@@ -64,6 +89,7 @@ const DOCUMENT_FIELDS = {
     createField("payment.date", "Payment Date", "date", "Payment"),
     createField("payment.mode", "Payment Mode", "text", "Payment"),
     createField("payment.status", "Payment Status", "text", "Payment"),
+    ...SHARED_VERIFICATION_FIELDS.map((field) => ({ ...field })),
   ],
 
   admissionForm: [
@@ -75,6 +101,7 @@ const DOCUMENT_FIELDS = {
     createField("student.email", "Email Address", "text", "Student"),
     createField("institute.name", "Institute Name", "text", "Institute"),
     createField("institute.logo", "Institute Logo", "image", "Institute"),
+    ...SHARED_VERIFICATION_FIELDS.map((field) => ({ ...field })),
   ],
 
   studentIdCard: [
@@ -82,10 +109,10 @@ const DOCUMENT_FIELDS = {
     createField("student.rollNo", "Roll Number", "text", "Student"),
     createField("student.photo", "Student Photo", "image", "Student"),
     createField("student.phone", "Phone Number", "text", "Student"),
-    createField("student.bloodGroup", "Blood Group", "text", "Student"),
     createField("course.name", "Course Name", "text", "Course"),
     createField("institute.name", "Institute Name", "text", "Institute"),
     createField("institute.logo", "Institute Logo", "image", "Institute"),
+    ...SHARED_VERIFICATION_FIELDS.map((field) => ({ ...field })),
   ],
 
   hallTicket: [
@@ -93,13 +120,11 @@ const DOCUMENT_FIELDS = {
     createField("student.rollNo", "Roll Number", "text", "Student"),
     createField("student.photo", "Student Photo", "image", "Student"),
     createField("course.name", "Course Name", "text", "Course"),
-    createField("batch.name", "Batch Name", "text", "Course"),
-    createField("exam.name", "Exam Name", "text", "Examination"),
     createField("exam.date", "Exam Date", "date", "Examination"),
     createField("exam.time", "Exam Time", "text", "Examination"),
-    createField("exam.center", "Exam Center", "text", "Examination"),
     createField("institute.name", "Institute Name", "text", "Institute"),
     createField("institute.logo", "Institute Logo", "image", "Institute"),
+    ...SHARED_VERIFICATION_FIELDS.map((field) => ({ ...field })),
   ],
 };
 

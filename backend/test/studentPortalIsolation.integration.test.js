@@ -729,7 +729,11 @@ test(
       const linkedLogin = await login(b, "student", createdUser, "NewStudentPassword!234");
       assert.ok(linkedLogin);
       const foreignLogin = await request(a.institute, "/api/auth/login", { method: "POST", body: { email: createdUser.email, password: "NewStudentPassword!234", role: "student" } });
-      assert.equal(foreignLogin.status, 401);
+      assert.equal(foreignLogin.status, 200);
+      assert.equal(foreignLogin.data.data.user.instituteId, String(b.institute._id));
+      const crossDomainAccess = await request(a.institute, "/api/student-portal/dashboard", { token: foreignLogin.data.data.accessToken });
+      assert.equal(crossDomainAccess.status, 401);
+      assert.equal(crossDomainAccess.data.code, "INSTITUTE_SESSION_MISMATCH");
 
       const crossCreate = await request(b.institute, "/api/student-portal/admin/create-account", { token: tokens.bAdmin, method: "POST", body: { studentId: String(a.student._id), password: "NewStudentPassword!234" } });
       assert.equal(crossCreate.status, 404);

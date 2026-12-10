@@ -703,14 +703,12 @@ const handleObjectMoving = useCallback((event) => {
 
     if (!canvas || !field?.token) return;
 
-    if (
-      isCertificateSource &&
-      (field.kind === "image" || isImageToken(field.token))
-    ) {
-      const box = IMAGE_TOKEN_SIZES[field.token] || {
-        width: 160,
-        height: 110,
-      };
+    if (field.kind === "image" || isImageToken(field.token)) {
+      const box =
+        IMAGE_TOKEN_SIZES[field.token] ||
+        (field.token === "{{verification.qr}}"
+          ? { width: 140, height: 140 }
+          : { width: 160, height: 110 });
 
       const placeholder = new ImagePlaceholder({
         left: Math.max(0, canvas.getWidth() / 2 - box.width / 2),
