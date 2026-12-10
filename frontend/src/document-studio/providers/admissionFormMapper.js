@@ -38,6 +38,65 @@ export const formatAdmissionDate = (
   }).format(date);
 };
 
+export const formatAdmissionCurrency = (
+  value,
+  fallback = EMPTY_FIELD_PLACEHOLDER
+) => {
+  if (value === null || value === undefined || value === "") {
+    return fallback;
+  }
+
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return fallback;
+  }
+
+  return `Rs. ${numeric.toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+};
+
+export const formatAdmissionNumber = (
+  value,
+  fallback = EMPTY_FIELD_PLACEHOLDER
+) => {
+  if (value === null || value === undefined || value === "") {
+    return fallback;
+  }
+
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return fallback;
+  }
+
+  return numeric.toLocaleString("en-IN");
+};
+
+export const formatAdmissionBoolean = (
+  value,
+  fallback = EMPTY_FIELD_PLACEHOLDER
+) => {
+  if (value === null || value === undefined || value === "") {
+    return fallback;
+  }
+
+  return value ? "Yes" : "No";
+};
+
+const formatCourseDuration = (course) => {
+  if (!course) return EMPTY_FIELD_PLACEHOLDER;
+
+  const amount = Number(course.duration);
+  const unit = safeText(course.durationUnit, "");
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return EMPTY_FIELD_PLACEHOLDER;
+  }
+
+  return unit ? `${amount} ${unit}` : String(amount);
+};
+
 const defaultResolveAssetUrl = (filePath) => {
   if (typeof filePath !== "string") return "";
   return filePath.trim();
@@ -55,6 +114,30 @@ const buildStudentName = (student) => {
     .join(" ");
 
   return fullName || EMPTY_FIELD_PLACEHOLDER;
+};
+
+const resolveRemainingAmount = (admission) => {
+  if (!admission) return null;
+
+  if (
+    admission.remaining_amount !== undefined &&
+    admission.remaining_amount !== null &&
+    Number.isFinite(Number(admission.remaining_amount))
+  ) {
+    return Number(admission.remaining_amount);
+  }
+
+  if (
+    admission.final_amount !== undefined &&
+    admission.final_amount !== null &&
+    Number.isFinite(Number(admission.final_amount))
+  ) {
+    const finalAmount = Number(admission.final_amount);
+    const paidAmount = Number(admission.paid_amount || 0);
+    return Number(Math.max(finalAmount - paidAmount, 0).toFixed(2));
+  }
+
+  return null;
 };
 
 export const formatAdmissionOption = (admission = {}) => {
@@ -103,16 +186,71 @@ export const normalizeAdmissionPreviewData = ({
   };
 
   const studentName = buildStudentName(student);
+  const firstName = safeText(student?.firstName);
+  const surname = safeText(student?.surname);
   const rollNo = safeText(student?.rollNo);
-  const photo = resolveUrl(student?.profileImage);
+  const fatherName = safeText(student?.fatherName);
+  const motherName = safeText(student?.motherName);
+  const relationship = safeText(student?.relationship);
   const dateOfBirth = formatAdmissionDate(student?.dob);
+  const gender = safeText(student?.gender);
   const phone = safeText(student?.mobile);
+  const alternatePhone = safeText(student?.alternateMobile);
   const email = safeText(student?.email);
+  const address = safeText(student?.address);
+  const pincode = safeText(student?.pincode);
+  const photo = resolveUrl(student?.profileImage);
+  const studentSignature = resolveUrl(student?.signature);
+
+  const admissionDate = formatAdmissionDate(admission?.admission_date);
+  const admissionStatus = safeText(admission?.status);
+  const admissionCourseType = safeText(admission?.course_type);
+  const referralSource = safeText(admission?.referral_source);
+  const remark = safeText(admission?.remark);
+
+  const courseName = safeText(course?.courseTitle);
+  const courseType = safeText(course?.courseType);
+  const courseCategory = safeText(course?.courseCategory);
+  const courseDuration = formatCourseDuration(course);
+  const courseMrp = formatAdmissionCurrency(course?.mrp);
+  const coursePrice = formatAdmissionCurrency(course?.price);
+
+  const batchName = safeText(batch?.batch_name);
+  const batchStatus = safeText(batch?.status);
+  const batchMaxSeats = formatAdmissionNumber(batch?.max_seats);
+  const batchAvailableSeats = formatAdmissionNumber(batch?.available_seats);
+
+  const courseFee = formatAdmissionCurrency(admission?.course_fee);
+  const discountType = safeText(admission?.discount_type);
+  const discountValue = formatAdmissionNumber(admission?.discount_value);
+  const gstApplicable = formatAdmissionBoolean(admission?.is_gst_taken);
+  const gstAmount = formatAdmissionCurrency(admission?.gst_amount);
+  const admissionFee = formatAdmissionCurrency(admission?.admission_fee);
+  const finalAmount = formatAdmissionCurrency(admission?.final_amount);
+  const paidAmount = formatAdmissionCurrency(admission?.paid_amount);
+  const remainingAmount = formatAdmissionCurrency(
+    resolveRemainingAmount(admission)
+  );
 
   const instituteName = safeText(
     settings?.instituteName || settings?.legalName
   );
+  const instituteLegalName = safeText(settings?.legalName);
+  const instituteRegistrationNumber = safeText(settings?.registrationNumber);
+  const instituteDesignation = safeText(settings?.designation);
+  const instituteEmail = safeText(settings?.email);
+  const institutePhone = safeText(settings?.phone);
+  const instituteAlternatePhone = safeText(settings?.alternatePhone);
+  const instituteWebsite = safeText(settings?.website);
+  const instituteAddress = safeText(settings?.address);
+  const instituteCity = safeText(settings?.city);
+  const instituteState = safeText(settings?.state);
+  const institutePostalCode = safeText(settings?.postalCode);
+  const instituteCountry = safeText(settings?.country);
+  const instituteOwnerName = safeText(settings?.ownerName);
   const instituteLogo = resolveUrl(settings?.logoUrl);
+  const instituteStamp = resolveUrl(settings?.stampUrl);
+  const instituteOwnerSignature = resolveUrl(settings?.ownerSignatureUrl);
 
   if (student && !photo) {
     warnings.push(
@@ -129,15 +267,72 @@ export const normalizeAdmissionPreviewData = ({
   const values = {
     student: {
       name: studentName,
+      firstName,
+      surname,
       rollNo,
-      photo,
+      fatherName,
+      motherName,
+      relationship,
       dateOfBirth,
+      gender,
       phone,
+      alternatePhone,
       email,
+      address,
+      pincode,
+      photo,
+      signature: studentSignature,
+    },
+    admission: {
+      date: admissionDate,
+      status: admissionStatus,
+      courseType: admissionCourseType,
+      referralSource,
+      remark,
+    },
+    course: {
+      name: courseName,
+      type: courseType,
+      category: courseCategory,
+      duration: courseDuration,
+      mrp: courseMrp,
+      price: coursePrice,
+    },
+    batch: {
+      name: batchName,
+      status: batchStatus,
+      maxSeats: batchMaxSeats,
+      availableSeats: batchAvailableSeats,
+    },
+    fee: {
+      courseFee,
+      discountType,
+      discountValue,
+      gstApplicable,
+      gstAmount,
+      admissionFee,
+      finalAmount,
+      paidAmount,
+      remainingAmount,
     },
     institute: {
       name: instituteName,
+      legalName: instituteLegalName,
+      registrationNumber: instituteRegistrationNumber,
+      designation: instituteDesignation,
+      email: instituteEmail,
+      phone: institutePhone,
+      alternatePhone: instituteAlternatePhone,
+      website: instituteWebsite,
+      address: instituteAddress,
+      city: instituteCity,
+      state: instituteState,
+      postalCode: institutePostalCode,
+      country: instituteCountry,
+      ownerName: instituteOwnerName,
       logo: instituteLogo,
+      stamp: instituteStamp,
+      ownerSignature: instituteOwnerSignature,
     },
     verification: {
       qr: "",
@@ -149,13 +344,68 @@ export const normalizeAdmissionPreviewData = ({
 
   const tokenValues = {
     "{{student.name}}": studentName,
+    "{{student.firstName}}": firstName,
+    "{{student.surname}}": surname,
     "{{student.rollNo}}": rollNo,
-    "{{student.photo}}": photo,
+    "{{student.fatherName}}": fatherName,
+    "{{student.motherName}}": motherName,
+    "{{student.relationship}}": relationship,
     "{{student.dateOfBirth}}": dateOfBirth,
+    "{{student.gender}}": gender,
     "{{student.phone}}": phone,
+    "{{student.alternatePhone}}": alternatePhone,
     "{{student.email}}": email,
+    "{{student.address}}": address,
+    "{{student.pincode}}": pincode,
+    "{{student.photo}}": photo,
+    "{{student.signature}}": studentSignature,
+
+    "{{admission.date}}": admissionDate,
+    "{{admission.status}}": admissionStatus,
+    "{{admission.courseType}}": admissionCourseType,
+    "{{admission.referralSource}}": referralSource,
+    "{{admission.remark}}": remark,
+
+    "{{course.name}}": courseName,
+    "{{course.type}}": courseType,
+    "{{course.category}}": courseCategory,
+    "{{course.duration}}": courseDuration,
+    "{{course.mrp}}": courseMrp,
+    "{{course.price}}": coursePrice,
+
+    "{{batch.name}}": batchName,
+    "{{batch.status}}": batchStatus,
+    "{{batch.maxSeats}}": batchMaxSeats,
+    "{{batch.availableSeats}}": batchAvailableSeats,
+
+    "{{fee.courseFee}}": courseFee,
+    "{{fee.discountType}}": discountType,
+    "{{fee.discountValue}}": discountValue,
+    "{{fee.gstApplicable}}": gstApplicable,
+    "{{fee.gstAmount}}": gstAmount,
+    "{{fee.admissionFee}}": admissionFee,
+    "{{fee.finalAmount}}": finalAmount,
+    "{{fee.paidAmount}}": paidAmount,
+    "{{fee.remainingAmount}}": remainingAmount,
+
     "{{institute.name}}": instituteName,
+    "{{institute.legalName}}": instituteLegalName,
+    "{{institute.registrationNumber}}": instituteRegistrationNumber,
+    "{{institute.designation}}": instituteDesignation,
+    "{{institute.email}}": instituteEmail,
+    "{{institute.phone}}": institutePhone,
+    "{{institute.alternatePhone}}": instituteAlternatePhone,
+    "{{institute.website}}": instituteWebsite,
+    "{{institute.address}}": instituteAddress,
+    "{{institute.city}}": instituteCity,
+    "{{institute.state}}": instituteState,
+    "{{institute.postalCode}}": institutePostalCode,
+    "{{institute.country}}": instituteCountry,
+    "{{institute.ownerName}}": instituteOwnerName,
     "{{institute.logo}}": instituteLogo,
+    "{{institute.stamp}}": instituteStamp,
+    "{{institute.ownerSignature}}": instituteOwnerSignature,
+
     "{{verification.qr}}": "",
     "{{verification.code}}": PREVIEW_VERIFICATION_CODE,
     "{{verification.url}}": PREVIEW_VERIFICATION_URL,
@@ -170,7 +420,7 @@ export const normalizeAdmissionPreviewData = ({
       courseTitle: safeText(course?.courseTitle, ""),
       batchName: safeText(batch?.batch_name, ""),
       admissionStatus: safeText(admission?.status, ""),
-      admissionDate: formatAdmissionDate(admission?.admission_date),
+      admissionDate,
     },
     warnings,
   };

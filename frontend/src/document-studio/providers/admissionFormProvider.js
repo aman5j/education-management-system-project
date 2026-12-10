@@ -7,7 +7,10 @@ import {
   PREVIEW_VERIFICATION_QR_LABEL,
   PREVIEW_VERIFICATION_URL,
   createAdmissionFormProvider,
+  formatAdmissionBoolean,
+  formatAdmissionCurrency,
   formatAdmissionDate,
+  formatAdmissionNumber,
   formatAdmissionOption,
   normalizeAdmissionPreviewData,
 } from "./admissionFormMapper";
@@ -17,7 +20,10 @@ export {
   PREVIEW_VERIFICATION_CODE,
   PREVIEW_VERIFICATION_QR_LABEL,
   PREVIEW_VERIFICATION_URL,
+  formatAdmissionBoolean,
+  formatAdmissionCurrency,
   formatAdmissionDate,
+  formatAdmissionNumber,
   formatAdmissionOption,
   normalizeAdmissionPreviewData,
 };

@@ -7,12 +7,24 @@ import {
   PREVIEW_VERIFICATION_QR_LABEL,
   PREVIEW_VERIFICATION_URL,
   createAdmissionFormProvider,
+  formatAdmissionBoolean,
+  formatAdmissionCurrency,
   formatAdmissionDate,
+  formatAdmissionNumber,
   formatAdmissionOption,
   normalizeAdmissionPreviewData,
 } from "./admissionFormMapper.js";
-import { getDocumentFields } from "../registry/documentFieldRegistry.js";
-import { getDocumentTypeById } from "../registry/documentTypes.js";
+import {
+  getDocumentFieldByToken,
+  getDocumentFieldCategories,
+  getDocumentFields,
+  isDocumentFieldSupported,
+} from "../registry/documentFieldRegistry.js";
+import {
+  getDocumentTypeById,
+  isDocumentFieldAllowed,
+} from "../registry/documentTypes.js";
+import { adaptCertificateToEditorDesign } from "../core/certificateDesignAdapter.js";
 
 let previewRendererModule;
 let dom;
@@ -122,29 +134,73 @@ test("maps all supported admissionForm registry fields without exposing internal
     instituteId: "65f000000000000000000999",
     status: "Active",
     admission_date: "2026-04-12T00:00:00.000Z",
+    course_type: "Offline",
+    course_fee: 15000,
+    discount_type: "Amount",
+    discount_value: 2000,
+    is_gst_taken: true,
+    gst_amount: 500,
+    admission_fee: 1000,
+    final_amount: 14500,
+    paid_amount: 6000,
+    remaining_amount: 8500,
+    referral_source: "Website",
+    remark: "Merit scholarship candidate",
     student_id: {
       _id: "65f000000000000000000202",
       rollNo: "RN-2026-042",
       firstName: "Aarav",
       surname: "Sharma",
+      fatherName: "Rajesh Sharma",
+      motherName: "Meena Sharma",
+      relationship: "Father",
       dob: "2004-08-19T00:00:00.000Z",
+      gender: "Male",
       mobile: "9876543210",
+      alternateMobile: "9876500000",
       email: "aarav.sharma@example.edu",
+      address: "42 MG Road, Civil Lines",
+      pincode: "474001",
       profileImage: "/uploads/students/aarav.png",
+      signature: "/uploads/students/aarav-sign.png",
     },
     course_id: {
       _id: "65f000000000000000000303",
       courseTitle: "Diploma in Computer Science",
+      courseType: "Offline",
+      courseCategory: "Diploma",
+      duration: 6,
+      durationUnit: "Months",
+      mrp: 18000,
+      price: 15000,
     },
     batch_id: {
       _id: "65f000000000000000000404",
       batch_name: "Morning Batch A",
+      status: "Ongoing",
+      max_seats: 30,
+      available_seats: 12,
     },
   };
 
   const instituteSettings = {
     instituteName: "Sunrise Institute of Technology",
+    legalName: "Sunrise Education Trust",
+    registrationNumber: "REG-MP-2026-77",
+    designation: "Skill & Technical Training Institute",
+    email: "admissions@sunrise.example.edu",
+    phone: "07512345678",
+    alternatePhone: "07512345679",
+    website: "https://sunrise.example.edu",
+    address: "10 University Road",
+    city: "Gwalior",
+    state: "Madhya Pradesh",
+    postalCode: "474011",
+    country: "India",
+    ownerName: "Dr. R. K. Verma",
     logoUrl: "/uploads/logos/sunrise.png",
+    stampUrl: "/uploads/stamps/sunrise-stamp.png",
+    ownerSignatureUrl: "/uploads/signatures/owner-sign.png",
   };
 
   const result = normalizeAdmissionPreviewData({
@@ -153,34 +209,96 @@ test("maps all supported admissionForm registry fields without exposing internal
     resolveAssetUrlFn: (path) => `https://api.example.edu${path}`,
   });
 
-  const supportedTokens = getDocumentFields("admissionForm").map(
-    (field) => field.token
-  );
+  const supportedFields = getDocumentFields("admissionForm");
+  assert.equal(supportedFields.length, 60);
 
-  for (const token of supportedTokens) {
+  for (const field of supportedFields) {
     assert.ok(
-      Object.prototype.hasOwnProperty.call(result.tokenValues, token),
-      `Expected normalized tokenValues to include ${token}`
+      Object.prototype.hasOwnProperty.call(result.tokenValues, field.token),
+      `Expected normalized tokenValues to include ${field.token}`
     );
   }
 
+  // Student
   assert.equal(result.values.student.name, "Aarav Sharma");
+  assert.equal(result.values.student.firstName, "Aarav");
+  assert.equal(result.values.student.surname, "Sharma");
   assert.equal(result.values.student.rollNo, "RN-2026-042");
+  assert.equal(result.values.student.fatherName, "Rajesh Sharma");
+  assert.equal(result.values.student.motherName, "Meena Sharma");
+  assert.equal(result.values.student.relationship, "Father");
+  assert.equal(result.values.student.dateOfBirth, "19 Aug 2004");
+  assert.equal(result.values.student.gender, "Male");
+  assert.equal(result.values.student.phone, "9876543210");
+  assert.equal(result.values.student.alternatePhone, "9876500000");
+  assert.equal(result.values.student.email, "aarav.sharma@example.edu");
+  assert.equal(result.values.student.address, "42 MG Road, Civil Lines");
+  assert.equal(result.values.student.pincode, "474001");
   assert.equal(
     result.values.student.photo,
     "https://api.example.edu/uploads/students/aarav.png"
   );
-  assert.equal(result.values.student.dateOfBirth, "19 Aug 2004");
-  assert.equal(result.values.student.phone, "9876543210");
-  assert.equal(result.values.student.email, "aarav.sharma@example.edu");
+  assert.equal(
+    result.values.student.signature,
+    "https://api.example.edu/uploads/students/aarav-sign.png"
+  );
+
+  // Admission
+  assert.equal(result.values.admission.date, "12 Apr 2026");
+  assert.equal(result.values.admission.status, "Active");
+  assert.equal(result.values.admission.courseType, "Offline");
+  assert.equal(result.values.admission.referralSource, "Website");
+  assert.equal(result.values.admission.remark, "Merit scholarship candidate");
+
+  // Course & Batch
+  assert.equal(result.values.course.name, "Diploma in Computer Science");
+  assert.equal(result.values.course.type, "Offline");
+  assert.equal(result.values.course.category, "Diploma");
+  assert.equal(result.values.course.duration, "6 Months");
+  assert.equal(result.values.course.mrp, "Rs. 18,000.00");
+  assert.equal(result.values.course.price, "Rs. 15,000.00");
+  assert.equal(result.values.batch.name, "Morning Batch A");
+  assert.equal(result.values.batch.status, "Ongoing");
+  assert.equal(result.values.batch.maxSeats, "30");
+  assert.equal(result.values.batch.availableSeats, "12");
+
+  // Fee
+  assert.equal(result.values.fee.courseFee, "Rs. 15,000.00");
+  assert.equal(result.values.fee.discountType, "Amount");
+  assert.equal(result.values.fee.discountValue, "2,000");
+  assert.equal(result.values.fee.gstApplicable, "Yes");
+  assert.equal(result.values.fee.gstAmount, "Rs. 500.00");
+  assert.equal(result.values.fee.admissionFee, "Rs. 1,000.00");
+  assert.equal(result.values.fee.finalAmount, "Rs. 14,500.00");
+  assert.equal(result.values.fee.paidAmount, "Rs. 6,000.00");
+  assert.equal(result.values.fee.remainingAmount, "Rs. 8,500.00");
+
+  // Institute
   assert.equal(
     result.values.institute.name,
     "Sunrise Institute of Technology"
   );
+  assert.equal(result.values.institute.legalName, "Sunrise Education Trust");
+  assert.equal(
+    result.values.institute.registrationNumber,
+    "REG-MP-2026-77"
+  );
+  assert.equal(result.values.institute.city, "Gwalior");
+  assert.equal(result.values.institute.ownerName, "Dr. R. K. Verma");
   assert.equal(
     result.values.institute.logo,
     "https://api.example.edu/uploads/logos/sunrise.png"
   );
+  assert.equal(
+    result.values.institute.stamp,
+    "https://api.example.edu/uploads/stamps/sunrise-stamp.png"
+  );
+  assert.equal(
+    result.values.institute.ownerSignature,
+    "https://api.example.edu/uploads/signatures/owner-sign.png"
+  );
+
+  // Verification
   assert.equal(result.values.verification.qr, "");
   assert.equal(result.values.verification.code, PREVIEW_VERIFICATION_CODE);
   assert.equal(result.values.verification.url, PREVIEW_VERIFICATION_URL);
@@ -451,4 +569,74 @@ test("preview renderer substitutes tokens, draws preview-only QR warning, falls 
   } finally {
     result.canvas.dispose();
   }
+});
+
+test("admissionForm registry enforces uniqueness, categories, type isolation, and preserves all 29 certificate fields", () => {
+  const admissionFields = getDocumentFields("admissionForm");
+  const uniquePaths = new Set(admissionFields.map((field) => field.path));
+  const uniqueTokens = new Set(admissionFields.map((field) => field.token));
+
+  assert.equal(uniquePaths.size, admissionFields.length);
+  assert.equal(uniqueTokens.size, admissionFields.length);
+
+  for (const field of admissionFields) {
+    assert.equal(field.token, `{{${field.path}}}`);
+    assert.equal(isDocumentFieldAllowed("admissionForm", field.path), true);
+    assert.equal(isDocumentFieldSupported("admissionForm", field.token), true);
+  }
+
+  const categories = getDocumentFieldCategories("admissionForm");
+  assert.deepEqual(categories, [
+    "Student",
+    "Admission",
+    "Course",
+    "Batch",
+    "Fee",
+    "Institute",
+    "Verification",
+  ]);
+
+  assert.equal(isDocumentFieldAllowed("paymentReceipt", "fee.finalAmount"), false);
+  assert.equal(
+    getDocumentFieldByToken("admissionForm", "{{fee.remainingAmount}}")?.kind,
+    "currency"
+  );
+  assert.equal(
+    getDocumentFieldByToken("admissionForm", "{{fee.gstApplicable}}")?.kind,
+    "boolean"
+  );
+
+  // Zero-value formatters and missing optional fallbacks
+  assert.equal(formatAdmissionCurrency(0), "Rs. 0.00");
+  assert.equal(formatAdmissionCurrency(null), EMPTY_FIELD_PLACEHOLDER);
+  assert.equal(formatAdmissionNumber(0), "0");
+  assert.equal(formatAdmissionBoolean(false), "No");
+  assert.equal(formatAdmissionBoolean(null), EMPTY_FIELD_PLACEHOLDER);
+
+  // Preserve exact 29 certificate fields & adapter compatibility
+  const certificateFields = getDocumentFields("certificate");
+  assert.equal(certificateFields.length, 29);
+  assert.equal(
+    isDocumentFieldSupported("certificate", "{{certificate.qr}}"),
+    true
+  );
+  assert.equal(
+    isDocumentFieldSupported("certificate", "{{certificate.verificationCode}}"),
+    true
+  );
+  assert.equal(
+    isDocumentFieldSupported("certificate", "{{certificate.verificationUrl}}"),
+    true
+  );
+
+  const adaptedCert = adaptCertificateToEditorDesign({
+    id: "cert-1",
+    name: "Sample Certificate",
+    designConfiguration: {
+      backgroundColor: "#ffffff",
+      fabric: { version: "6.7.1", objects: [] },
+    },
+  });
+  assert.equal(adaptedCert.documentType, "certificate");
+  assert.equal(adaptedCert.source, "certificate");
 });

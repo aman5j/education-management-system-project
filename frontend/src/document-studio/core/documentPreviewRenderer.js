@@ -228,8 +228,17 @@ const buildMissingImageLabel = (token, dynamicFieldLabel) => {
   if (token === "{{student.photo}}") {
     return "Student Photo\n(Not uploaded)";
   }
+  if (token === "{{student.signature}}") {
+    return "Student Signature\n(Not uploaded)";
+  }
   if (token === "{{institute.logo}}") {
     return "Institute Logo\n(Not configured)";
+  }
+  if (token === "{{institute.stamp}}") {
+    return "Institute Stamp\n(Not configured)";
+  }
+  if (token === "{{institute.ownerSignature}}") {
+    return "Owner Signature\n(Not configured)";
   }
   if (dynamicFieldLabel) {
     return `${dynamicFieldLabel}\n(Not available)`;
