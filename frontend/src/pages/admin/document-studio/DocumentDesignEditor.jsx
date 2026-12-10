@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Canvas,
@@ -44,6 +44,7 @@ import SmartAlignmentGuides from "./components/SmartAlignmentGuides";
 import PrintLayoutGuides from "./components/PrintLayoutGuides";
 import WorkspaceGrid from "./components/WorkspaceGrid";
 import DynamicFieldLibrary from "./components/DynamicFieldLibrary";
+import AdmissionFormPreviewModal from "./components/AdmissionFormPreviewModal";
 
 import {
   DEFAULT_GRID_SPACING,
@@ -211,6 +212,7 @@ const DocumentDesignEditor = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [admissionPreviewOpen, setAdmissionPreviewOpen] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [canvasReady, setCanvasReady] = useState(false);
@@ -248,6 +250,24 @@ const DocumentDesignEditor = () => {
     y: [],
   });
   const [properties, setProperties] = useState(DEFAULT_PROPERTIES);
+
+  const getPreviewLayoutSnapshot = useCallback(() => {
+    const canvas = canvasRef.current;
+    return canvas ? serializeDocumentCanvas(canvas) : null;
+  }, []);
+
+  const previewDesignSnapshot = useMemo(() => {
+    if (!design) return null;
+
+    return {
+      ...design,
+      canvas: {
+        ...(design.canvas || {}),
+        width: Number(pageWidth) || design.canvas?.width || 794,
+        height: Number(pageHeight) || design.canvas?.height || 1123,
+      },
+    };
+  }, [design, pageWidth, pageHeight]);
 
   const updateHistoryState = useCallback(() => {
     setHistoryState({
@@ -1407,11 +1427,14 @@ const handleObjectMoving = useCallback((event) => {
       zoomIn,
       zoomOut,
       zoomTo100,
+      isPreviewOpen: admissionPreviewOpen,
     };
   });
 
   useEffect(() => {
     const onKeyDown = (event) => {
+      if (actionsRef.current?.isPreviewOpen) return;
+
       const target = event.target;
       const tag = target?.tagName;
 
@@ -1553,6 +1576,19 @@ const handleObjectMoving = useCallback((event) => {
         </div>
 
         <div className="document-editor-header-actions">
+          {!isCertificateSource && design.documentType === "admissionForm" && (
+            <button
+              type="button"
+              className="de-secondary-button"
+              onClick={() => setAdmissionPreviewOpen(true)}
+              disabled={!canvasReady}
+              title="Preview this Admission Form layout with real institute admission data"
+            >
+              <FiEye />
+              Preview with Data
+            </button>
+          )}
+
           <button
             type="button"
             className="de-secondary-button"
@@ -2369,6 +2405,15 @@ const handleObjectMoving = useCallback((event) => {
           )}
         </aside>
       </div>
+
+      {!isCertificateSource && design.documentType === "admissionForm" && (
+        <AdmissionFormPreviewModal
+          open={admissionPreviewOpen}
+          onClose={() => setAdmissionPreviewOpen(false)}
+          design={previewDesignSnapshot}
+          getLayoutSnapshot={getPreviewLayoutSnapshot}
+        />
+      )}
     </div>
   );
 };
