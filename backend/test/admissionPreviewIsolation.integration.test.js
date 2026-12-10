@@ -43,6 +43,7 @@ let Student;
 let Course;
 let Batch;
 let StudentAdmission;
+let DocumentDesign;
 let DocumentVerification;
 let bundleA;
 let bundleB;
@@ -194,6 +195,7 @@ before(async () => {
   Batch = (await import("../src/models/Batch.js")).default;
   StudentAdmission = (await import("../src/models/StudentAdmission.js"))
     .default;
+  DocumentDesign = (await import("../src/models/DocumentDesign.js")).default;
   DocumentVerification = (await import("../src/models/DocumentVerification.js"))
     .default;
 
@@ -291,4 +293,150 @@ test("Missing admission ID returns 404 and unauthenticated requests are rejected
     `/api/admissions/${bundleA.admission._id}`
   );
   assert.equal(unauthRes.status, 401);
+});
+
+test("Active Default Admission Form selection & switching is institute-isolated and creates no verification records", async () => {
+  const sampleLayout = (heading) => ({
+    backgroundColor: "#ffffff",
+    fabric: {
+      version: "6.7.1",
+      objects: [
+        {
+          type: "i-text",
+          left: 40,
+          top: 40,
+          text: heading,
+        },
+        {
+          type: "i-text",
+          left: 40,
+          top: 90,
+          text: "{{student.name}}",
+          dynamicFieldToken: "{{student.name}}",
+        },
+      ],
+    },
+  });
+
+  const createDesign = async (bundle, token, payload) =>
+    request(bundle.institute, "/api/document-designs", {
+      token,
+      method: "POST",
+      body: payload,
+    });
+
+  const draftA = await createDesign(bundleA, tokenA, {
+    documentType: "admissionForm",
+    name: "Draft Admission A",
+    orientation: "portrait",
+    canvas: { width: 794, height: 1123 },
+    layout: sampleLayout("Draft A"),
+  });
+  assert.equal(draftA.status, 201);
+
+  const activeA1 = await createDesign(bundleA, tokenA, {
+    documentType: "admissionForm",
+    name: "Active Admission A1",
+    orientation: "portrait",
+    canvas: { width: 794, height: 1123 },
+    layout: sampleLayout("Active A1"),
+  });
+  assert.equal(activeA1.status, 201);
+
+  const activeA2 = await createDesign(bundleA, tokenA, {
+    documentType: "admissionForm",
+    name: "Active Admission A2",
+    orientation: "portrait",
+    canvas: { width: 794, height: 1123 },
+    layout: sampleLayout("Active A2"),
+  });
+  assert.equal(activeA2.status, 201);
+
+  // Activate A1 and A2, leave Draft A as Draft, set A1 as Default.
+  for (const id of [activeA1.data.data.id, activeA2.data.data.id]) {
+    const activateRes = await request(
+      bundleA.institute,
+      `/api/document-designs/${id}/status`,
+      { token: tokenA, method: "PATCH", body: { status: "Active" } }
+    );
+    assert.equal(activateRes.status, 200);
+  }
+
+  // PATCH /api/document-designs/:id/default uses MongoDB transactions requiring a replica set;
+  // simulate setting the active default cleanly for local standalone mongod test DB.
+  const setDefaultInStandaloneDb = async (instituteId, designId) => {
+    await DocumentDesign.updateMany(
+      { instituteId, documentType: "admissionForm", isDefault: true },
+      { $set: { isDefault: false } }
+    );
+    await DocumentDesign.updateOne(
+      { _id: designId, instituteId, status: "Active" },
+      { $set: { isDefault: true }, $inc: { version: 1 } }
+    );
+  };
+
+  await setDefaultInStandaloneDb(bundleA.institute._id, activeA1.data.data.id);
+
+  // Also create an Active Default in Institute B so isolation is explicitly tested.
+  const activeB = await createDesign(bundleB, tokenB, {
+    documentType: "admissionForm",
+    name: "Active Admission B",
+    orientation: "portrait",
+    canvas: { width: 794, height: 1123 },
+    layout: sampleLayout("Active B"),
+  });
+  assert.equal(activeB.status, 201);
+  const activateB = await request(
+    bundleB.institute,
+    `/api/document-designs/${activeB.data.data.id}/status`,
+    { token: tokenB, method: "PATCH", body: { status: "Active" } }
+  );
+  assert.equal(activateB.status, 200);
+  await setDefaultInStandaloneDb(bundleB.institute._id, activeB.data.data.id);
+
+  // Institute A active query returns A1 (default) and A2 (non-default), never Draft A or Institute B.
+  const listA = await request(
+    bundleA.institute,
+    "/api/document-designs?documentType=admissionForm&status=Active",
+    { token: tokenA }
+  );
+  assert.equal(listA.status, 200);
+  assert.equal(listA.data.data.length, 2);
+  const defaultItemA = listA.data.data.find((item) => item.isDefault === true);
+  assert.equal(defaultItemA?.id, activeA1.data.data.id);
+
+  const detailA1 = await request(
+    bundleA.institute,
+    `/api/document-designs/${defaultItemA.id}`,
+    { token: tokenA }
+  );
+  assert.equal(detailA1.status, 200);
+  assert.equal(detailA1.data.data.layout.fabric.objects[0].text, "Active A1");
+
+  // Switching default to A2 makes next lookup select A2.
+  await setDefaultInStandaloneDb(bundleA.institute._id, activeA2.data.data.id);
+
+  const listAAfterSwitch = await request(
+    bundleA.institute,
+    "/api/document-designs?documentType=admissionForm&status=Active",
+    { token: tokenA }
+  );
+  const newDefaultA = listAAfterSwitch.data.data.find(
+    (item) => item.isDefault === true
+  );
+  assert.equal(newDefaultA?.id, activeA2.data.data.id);
+
+  // Institute B cannot read Institute A's default design by ID even with spoofed instituteId.
+  const crossTenantDesign = await request(
+    bundleB.institute,
+    `/api/document-designs/${activeA2.data.data.id}?instituteId=${bundleA.institute._id}`,
+    {
+      token: tokenB,
+      headers: { "x-institute-id": String(bundleA.institute._id) },
+    }
+  );
+  assert.equal(crossTenantDesign.status, 404);
+
+  const verificationCount = await DocumentVerification.countDocuments({});
+  assert.equal(verificationCount, 0);
 });

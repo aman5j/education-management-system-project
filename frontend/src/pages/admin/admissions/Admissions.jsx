@@ -6,7 +6,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { hasPermission } from "../../../utils/permissions";
 import { getAssetUrl } from "../../../utils/assetUrl";
 import { downloadAdmissionIdCard } from "../../../utils/downloadAdmissionIdCard";
-import { downloadAdmissionForm } from "../../../utils/downloadAdmissionForm";
+import { downloadAdmissionFormFromDocumentStudio } from "../../../utils/downloadAdmissionFormFromDocumentStudio";
 
 import Pagination from "../../../components/common/Pagination";
 import notification from "../../../utils/notification";
@@ -173,8 +173,13 @@ const Admissions = () => {
   const handleDownloadAdmissionForm = async (admission) => {
     try {
       setDownloadingAdmissionForm(admission._id);
-      await downloadAdmissionForm(admission);
-      notification.success("Admission form downloaded.");
+      const result = await downloadAdmissionFormFromDocumentStudio(admission);
+      notification.success(
+        `Admission form downloaded using "${result.designName}" template.`
+      );
+      notification.info(
+        "Official verification QR issuance is pending. Any verification fields use preview-only placeholders."
+      );
     } catch (error) {
       notification.error(
         getApiErrorMessage(error)
