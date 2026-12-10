@@ -5,10 +5,10 @@ import {
   FiCheckCircle,
   FiClock,
   FiEye,
-  FiFilter,
+  FiInbox,
+  FiMinusCircle,
   FiRefreshCw,
   FiSearch,
-  FiX,
   FiXCircle,
 } from "react-icons/fi";
 
@@ -18,12 +18,13 @@ import {
 } from "../../../services/practiceService";
 
 import Pagination from "../../../components/common/Pagination";
-
-import notification, {
-  getApiErrorMessage,
-} from "../../../utils/notification";
+import notification, { getApiErrorMessage } from "../../../utils/notification";
 
 import "../../../styles/PracticeAttempts.css";
+
+/* ------------------------------------------------------------------ */
+/* Constants & helpers                                                 */
+/* ------------------------------------------------------------------ */
 
 const DEFAULT_LIMIT = 10;
 
@@ -35,41 +36,35 @@ const EMPTY_FILTERS = {
   status: "",
 };
 
-const EMPTY_STATS = {
-  total: 0,
-  inProgress: 0,
-  submitted: 0,
-  timedOut: 0,
-};
+const EMPTY_STATS = { total: 0, inProgress: 0, submitted: 0, timedOut: 0 };
+
+const REVIEW_TABS = [
+  { label: "All", value: "all" },
+  { label: "Wrong", value: "incorrect" },
+  { label: "Skipped", value: "unanswered" },
+  { label: "Correct", value: "correct" },
+];
 
 const unwrap = (response) => response?.data ?? response;
 
 const getStudentName = (student) => {
   if (!student) return "Unknown Student";
-
-  const name = [
-    student.firstName,
-    student.surname,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-
+  const name = [student.firstName, student.surname].filter(Boolean).join(" ").trim();
   return name || student.name || "Unknown Student";
 };
 
-const getStatusClass = (status) =>
-  `practice-attempt-status practice-attempt-${String(status || "")
-    .toLowerCase()
-    .replace(/\s+/g, "-")}`;
+const getInitials = (student) =>
+  getStudentName(student)
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join("") || "?";
 
 const formatDateTime = (value) => {
   if (!value) return "—";
-
   const date = new Date(value);
-
   if (Number.isNaN(date.getTime())) return "—";
-
   return date.toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -80,26 +75,252 @@ const formatDateTime = (value) => {
 };
 
 const formatMarks = (value) => {
-  const number = Number(value);
-
-  return Number.isFinite(number)
-    ? Number(number.toFixed(2)).toString()
-    : "0";
+  const n = Number(value);
+  return Number.isFinite(n) ? Number(n.toFixed(2)).toString() : "0";
 };
 
-const getOptionText = (question, option) => {
-  if (!option) return "Not answered";
-
-  return question?.[`option${option}`] || option;
+const formatDuration = (seconds) => {
+  const total = Math.max(Number(seconds) || 0, 0);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m ? `${m}m ${s}s` : `${s}s`;
 };
 
-const getAnswerClass = (question) => {
-  if (!question.selectedAnswer) return "unanswered";
-
-  return question.selectedAnswer === question.correctAnswer
-    ? "correct"
-    : "incorrect";
+const getTone = (percentage) => {
+  const p = Number(percentage) || 0;
+  if (p >= 70) return "green";
+  if (p >= 40) return "amber";
+  return "red";
 };
+
+const getOptionText = (question, option) =>
+  question?.[`option${option}`] || option;
+
+const getAnswerState = (q) => {
+  if (!q.selectedAnswer) return "unanswered";
+  return q.selectedAnswer === q.correctAnswer ? "correct" : "incorrect";
+};
+
+/* ------------------------------------------------------------------ */
+/* Skeleton loaders                                                    */
+/* ------------------------------------------------------------------ */
+
+function Sk({ w = "100%", h = 12, r = 6, style }) {
+  return (
+    <span
+      className="pa-sk"
+      style={{ width: w, height: h, borderRadius: r, ...style }}
+    />
+  );
+}
+
+function TableSkeleton({ rows = DEFAULT_LIMIT }) {
+  return Array.from({ length: rows }).map((_, i) => (
+    <tr key={i} className="pa-sk-row">
+      <td>
+        <div className="pa-student">
+          <Sk w={38} h={38} r="50%" />
+          <div className="pa-sk-stack">
+            <Sk w={120} h={12} />
+            <Sk w={80} h={10} />
+          </div>
+        </div>
+      </td>
+
+      <td>
+        <div className="pa-sk-stack">
+          <Sk w={140} h={12} />
+          <Sk w={100} h={10} />
+        </div>
+      </td>
+
+      <td>
+        <Sk w={110} h={12} />
+      </td>
+
+      <td>
+        <Sk w={80} h={24} r={99} />
+      </td>
+
+      <td>
+        <div className="pa-sk-stack">
+          <Sk w={110} h={12} />
+          <Sk w={140} h={7} r={99} />
+          <Sk w={90} h={10} />
+        </div>
+      </td>
+
+      <td>
+        <Sk w={70} h={32} r={8} />
+      </td>
+    </tr>
+  ));
+}
+
+function DetailSkeleton() {
+  return (
+    <section className="pa-detail">
+      {/* header */}
+      <div className="pa-sk-header">
+        <div className="pa-sk-stack">
+          <Sk w={220} h={22} />
+          <Sk w={340} h={12} />
+        </div>
+        <Sk w={150} h={38} r={8} />
+      </div>
+
+      {/* score hero */}
+      <section className="common-card">
+        <div className="cardbody">
+          <div className="pa-score-hero">
+            <Sk w={130} h={130} r="50%" style={{ flex: "none" }} />
+
+            <div className="pa-score-info pa-sk-stack">
+              <Sk w={180} h={22} />
+              <Sk h={12} r={99} />
+              <Sk w={260} h={12} />
+              <Sk w={300} h={12} />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* review heading */}
+      <div className="pa-review-head">
+        <Sk w={200} h={20} />
+        <Sk w={260} h={36} r={8} />
+      </div>
+
+      {/* question cards */}
+      <div className="pa-questions">
+        {[1, 2, 3].map((n) => (
+          <article className="pa-question" key={n}>
+            <div className="pa-sk-header">
+              <Sk w={110} h={16} />
+              <Sk w={90} h={14} />
+            </div>
+
+            <Sk w="70%" h={16} style={{ margin: "14px 0" }} />
+
+            <div className="pa-options">
+              {[1, 2, 3, 4].map((o) => (
+                <Sk key={o} h={46} r={5} />
+              ))}
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Small components                                                    */
+/* ------------------------------------------------------------------ */
+
+function StatusBadge({ status }) {
+  const tone =
+    status === "Submitted" ? "green" : status === "Timed Out" ? "red" : "amber";
+  return <span className={`pa-badge ${tone}`}>{status}</span>;
+}
+
+function ScoreCell({ attempt }) {
+  const done = ["Submitted", "Timed Out"].includes(attempt.status);
+  if (!done) return <span className="pa-muted">Not submitted</span>;
+
+  const pct = Number(attempt.percentage) || 0;
+
+  return (
+    <div className="pa-score">
+      <div className="pa-score-top">
+        <strong>
+          {formatMarks(attempt.marksObtained)} / {formatMarks(attempt.totalMarks)}
+        </strong>
+        <span>{formatMarks(pct)}%</span>
+      </div>
+
+      <div className="pa-bar">
+        <i className={getTone(pct)} style={{ width: `${Math.min(pct, 100)}%` }} />
+      </div>
+
+      <div className="pa-mini-counts">
+        <span className="green">✓ {attempt.correctCount ?? 0}</span>
+        <span className="red">✗ {attempt.incorrectCount ?? 0}</span>
+        <span className="grey">– {attempt.unansweredCount ?? 0}</span>
+      </div>
+    </div>
+  );
+}
+
+function QuestionCard({ question, index, marksPerQuestion }) {
+  const state = getAnswerState(question);
+  const awarded = state === "correct" ? marksPerQuestion : 0;
+
+  const label = {
+    correct: "Correct",
+    incorrect: "Wrong",
+    unanswered: "Skipped",
+  }[state];
+
+  return (
+    <article className={`pa-question ${state}`}>
+      <header>
+        <div className="pa-q-title">
+          <span className="pa-q-num">Q{index + 1}</span>
+          <span className={`pa-badge ${state}`}>{label}</span>
+        </div>
+        <span className="pa-q-marks">
+          {formatMarks(awarded)} / {formatMarks(marksPerQuestion)} marks
+        </span>
+      </header>
+
+      <h4>{question.questionText}</h4>
+
+      <div className="pa-options">
+        {["A", "B", "C", "D"].map((opt) => {
+          const isSelected = question.selectedAnswer === opt;
+          const isCorrect = question.correctAnswer === opt;
+
+          const cls = [
+            isCorrect && "is-correct",
+            isSelected && !isCorrect && "is-wrong",
+            isSelected && "is-selected",
+          ]
+            .filter(Boolean)
+            .join(" ");
+
+          return (
+            <div className={`pa-option ${cls}`} key={opt}>
+              <b>{opt}</b>
+              <span>{getOptionText(question, opt)}</span>
+
+              {isSelected && (
+                <em className="pa-tag">
+                  {isCorrect ? "Student's answer" : "Student chose this"}
+                </em>
+              )}
+              {isCorrect && !isSelected && (
+                <em className="pa-tag ok">Correct answer</em>
+              )}
+              {isCorrect && <FiCheckCircle className="pa-ico ok" />}
+              {isSelected && !isCorrect && <FiXCircle className="pa-ico bad" />}
+            </div>
+          );
+        })}
+      </div>
+
+      {state === "unanswered" && (
+        <p className="pa-skipped-note">
+          <FiMinusCircle /> The student did not answer this question.
+        </p>
+      )}
+    </article>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Main page                                                           */
+/* ------------------------------------------------------------------ */
 
 export default function PracticeAttempts() {
   const [attempts, setAttempts] = useState([]);
@@ -109,76 +330,47 @@ export default function PracticeAttempts() {
     subjects: [],
     students: [],
   });
-
   const [stats, setStats] = useState(EMPTY_STATS);
-
-  const [pagination, setPagination] = useState({
-    page: 1,
-    limit: DEFAULT_LIMIT,
-    total: 0,
-    totalPages: 0,
-  });
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 0 });
 
   const [filters, setFilters] = useState(EMPTY_FILTERS);
-
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(DEFAULT_LIMIT);
-
   const [loading, setLoading] = useState(false);
 
   const [selectedAttempt, setSelectedAttempt] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState("all");
 
-  // Debounce server-side search to avoid one request per keystroke.
+  // Debounced search
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearch(searchInput.trim());
       setPage(1);
     }, 350);
-
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // ---------------------------------------------------------
-  // LOAD ATTEMPTS
-  // ---------------------------------------------------------
+  /* ---------------- Load attempts ---------------- */
 
   const loadAttempts = useCallback(async () => {
     setLoading(true);
 
     try {
-      const params = {
-        page,
-        limit,
-      };
+      const params = { page, limit };
+      if (search) params.search = search;
+      Object.entries(filters).forEach(([k, v]) => v && (params[k] = v));
 
-      if (search) {
-        params.search = search;
-      }
-
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) {
-          params[key] = value;
-        }
-      });
-
-      const response = await getPracticeAttempts(params);
-
-      const root = unwrap(response);
+      const root = unwrap(await getPracticeAttempts(params));
       const data = root?.data ?? root;
+      const list = (x) => (Array.isArray(x) ? x : []);
 
-      setAttempts(
-        Array.isArray(data?.attempts)
-          ? data.attempts
-          : []
-      );
+      setAttempts(list(data?.attempts));
 
       setPagination({
-        page: Number(data?.pagination?.page) || page,
-        limit: Number(data?.pagination?.limit) || limit,
         total: Number(data?.pagination?.total) || 0,
         totalPages: Number(data?.pagination?.totalPages) || 0,
       });
@@ -191,28 +383,15 @@ export default function PracticeAttempts() {
       });
 
       setFilterOptions({
-        tests: Array.isArray(data?.filterOptions?.tests)
-          ? data.filterOptions.tests
-          : [],
-        courses: Array.isArray(data?.filterOptions?.courses)
-          ? data.filterOptions.courses
-          : [],
-        subjects: Array.isArray(data?.filterOptions?.subjects)
-          ? data.filterOptions.subjects
-          : [],
-        students: Array.isArray(data?.filterOptions?.students)
-          ? data.filterOptions.students
-          : [],
+        tests: list(data?.filterOptions?.tests),
+        courses: list(data?.filterOptions?.courses),
+        subjects: list(data?.filterOptions?.subjects),
+        students: list(data?.filterOptions?.students),
       });
     } catch (err) {
       notification.error(getApiErrorMessage(err));
       setAttempts([]);
-      setPagination({
-        page,
-        limit,
-        total: 0,
-        totalPages: 0,
-      });
+      setPagination({ total: 0, totalPages: 0 });
     } finally {
       setLoading(false);
     }
@@ -222,65 +401,35 @@ export default function PracticeAttempts() {
     loadAttempts();
   }, [loadAttempts]);
 
-  // ---------------------------------------------------------
-  // FILTER HANDLING
-  // ---------------------------------------------------------
+  /* ---------------- Filters ---------------- */
 
-  const handleFilterChange = (event) => {
-    const { name, value } = event.target;
-
-    setFilters((current) => ({
-      ...current,
-      [name]: value,
-    }));
-
-    setPage(1);
-  };
-
-  const clearFilters = () => {
-    setFilters(EMPTY_FILTERS);
-    setSearchInput("");
-    setSearch("");
-    setPage(1);
-  };
-
-  const handleLimitChange = (nextLimit) => {
-    setLimit(nextLimit);
+  const updateFilter = (name, value) => {
+    setFilters((cur) => ({ ...cur, [name]: value }));
     setPage(1);
   };
 
   const hasActiveFilters =
-    Object.values(filters).some(Boolean) ||
-    Boolean(searchInput.trim());
+    Object.values(filters).some(Boolean) || Boolean(searchInput.trim());
 
-  // ---------------------------------------------------------
-  // VIEW ATTEMPT
-  // ---------------------------------------------------------
+  /* ---------------- View attempt ---------------- */
 
   const handleViewAttempt = async (attempt) => {
     setSelectedAttempt(null);
+    setReviewFilter("all");
 
     if (attempt.status === "In Progress") {
-      setSelectedAttempt({
-        ...attempt,
-        _reviewUnavailable: true,
-      });
-
+      setSelectedAttempt({ ...attempt, _reviewUnavailable: true });
       return;
     }
 
     setDetailLoading(true);
 
     try {
-      const response = await getPracticeAttempt(attempt._id);
-
-      const root = unwrap(response);
+      const root = unwrap(await getPracticeAttempt(attempt._id));
       const data = root?.data ?? root;
 
       if (!data || !Array.isArray(data.questions)) {
-        throw new Error(
-          "Attempt review data is incomplete. Please refresh and try again."
-        );
+        throw new Error("Attempt review data is incomplete. Please refresh and try again.");
       }
 
       setSelectedAttempt(data);
@@ -291,380 +440,236 @@ export default function PracticeAttempts() {
     }
   };
 
-  const closeDetail = () => {
-    setSelectedAttempt(null);
-  };
+  /* ---------------- Detail data ---------------- */
 
-  // ---------------------------------------------------------
-  // DETAIL DATA
-  // ---------------------------------------------------------
+  const a = selectedAttempt;
+  const questions = a?.questions || [];
+  const correct = Number(a?.correctCount || 0);
+  const incorrect = Number(a?.incorrectCount || 0);
+  const unanswered = Number(a?.unansweredCount || 0);
+  const totalQ = Math.max(correct + incorrect + unanswered, 1);
+  const pct = Number(a?.percentage) || 0;
 
-  const reviewQuestions = selectedAttempt?.questions || [];
+  const visibleQuestions = questions
+    .map((q, i) => ({ q, i }))
+    .filter(({ q }) => reviewFilter === "all" || getAnswerState(q) === reviewFilter);
 
-  const detailStudent = selectedAttempt?.student_id;
-  const detailTest = selectedAttempt?.practiceTest_id;
-  const detailCourse = selectedAttempt?.course_id;
-  const detailSubject = selectedAttempt?.subject_id;
+  const inListView = !selectedAttempt && !detailLoading;
 
-  const correctCount = Number(
-    selectedAttempt?.correctCount || 0
-  );
-
-  const incorrectCount = Number(
-    selectedAttempt?.incorrectCount || 0
-  );
-
-  const unansweredCount = Number(
-    selectedAttempt?.unansweredCount || 0
-  );
-
-  const totalPages = Math.max(
-    pagination.totalPages,
-    1
-  );
-
-  // ---------------------------------------------------------
-  // UI
-  // ---------------------------------------------------------
+  /* ---------------- UI ---------------- */
 
   return (
     <main className="practice-attempts-page">
-      <header className="practice-attempts-header">
-        <div>
-          <span className="practice-attempts-eyebrow">
-            PRACTICE ZONE / RESULTS
-          </span>
+      {inListView && (
+        <header className="page-header">
+          <div>
+            <h1>Attempts &amp; Results</h1>
+            <p>Monitor student practice attempts, scores and question-wise answers.</p>
+          </div>
 
-          <h1>Attempts & Results</h1>
+          <div className="practice-attempts-header-actions">
+            <button
+              type="button"
+              className="themebtn themebtnline"
+              onClick={loadAttempts}
+              disabled={loading}
+            >
+              <FiRefreshCw />
+              Refresh
+            </button>
+          </div>
+        </header>
+      )}
 
-          <p>
-            Monitor student practice attempts, scores and
-            question-wise answers.
-          </p>
-        </div>
-
-        <div className="practice-attempts-header-actions">
-          <button
-            type="button"
-            className="practice-attempts-secondary-btn"
-            onClick={loadAttempts}
-            disabled={loading}
-          >
-            <FiRefreshCw />
-            Refresh
-          </button>
-        </div>
-      </header>
-
-      {!selectedAttempt && !detailLoading && (
-        <>
-          {/* GLOBAL STATISTICS */}
-          <section className="practice-attempts-stats">
-            <article className="practice-attempts-stat-card">
-              <span className="stat-icon blue">
+      {inListView && (
+        <section className="db-kpis">
+          <article className="dashboard-stat-card card-warning">
+            <div className="stat-card-top">
+              <div className="stat-icon stat-icon-warning">
                 <FiActivity />
-              </span>
-
-              <div>
-                <small>Total Attempts</small>
-                <strong>{stats.total}</strong>
               </div>
-            </article>
+            </div>
+            <div className="stat-card-body">
+              <span className="stat-card-title">Total Attempts</span>
+              <strong className="stat-card-value">{stats.total}</strong>
+            </div>
+          </article>
 
-            <article className="practice-attempts-stat-card">
-              <span className="stat-icon orange">
+          <article className="dashboard-stat-card card-purple">
+            <div className="stat-card-top">
+              <div className="stat-icon stat-icon-purple">
                 <FiClock />
-              </span>
-
-              <div>
-                <small>In Progress</small>
-                <strong>{stats.inProgress}</strong>
               </div>
-            </article>
+            </div>
+            <div className="stat-card-body">
+              <span className="stat-card-title">In Progress</span>
+              <strong className="stat-card-value">{stats.inProgress}</strong>
+            </div>
+          </article>
 
-            <article className="practice-attempts-stat-card">
-              <span className="stat-icon green">
+          <article className="dashboard-stat-card card-success">
+            <div className="stat-card-top">
+              <div className="stat-icon stat-icon-success">
                 <FiCheckCircle />
-              </span>
-
-              <div>
-                <small>Submitted</small>
-                <strong>{stats.submitted}</strong>
-              </div>
-            </article>
-
-            <article className="practice-attempts-stat-card">
-              <span className="stat-icon red">
-                <FiXCircle />
-              </span>
-
-              <div>
-                <small>Timed Out</small>
-                <strong>{stats.timedOut}</strong>
-              </div>
-            </article>
-          </section>
-
-          {/* ATTEMPTS TABLE */}
-          <section className="practice-attempts-card">
-            <div className="practice-attempts-section-heading">
-              <div>
-                <h2>Student Attempts</h2>
-
-                <p>
-                  {loading
-                    ? "Loading attempts..."
-                    : `${pagination.total} attempt(s) found`}
-                  {hasActiveFilters
-                    ? " with current filters"
-                    : ""}
-                </p>
               </div>
             </div>
-
-            {/* SEARCH AND FILTERS */}
-            <div className="practice-attempts-filters">
-              <label className="practice-attempts-search">
-                <FiSearch />
-
-                <input
-                  type="search"
-                  value={searchInput}
-                  maxLength={100}
-                  onChange={(event) =>
-                    setSearchInput(event.target.value)
-                  }
-                  placeholder="Search student, roll number, test..."
-                  aria-label="Search attempts"
-                />
-              </label>
-
-              <select
-                name="test_id"
-                value={filters.test_id}
-                onChange={handleFilterChange}
-                aria-label="Filter by practice test"
-              >
-                <option value="">All Tests</option>
-
-                {filterOptions.tests.map((item) => (
-                  <option key={item._id} value={item._id}>
-                    {item.title || "Untitled Test"}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                name="course_id"
-                value={filters.course_id}
-                onChange={handleFilterChange}
-                aria-label="Filter by course"
-              >
-                <option value="">All Courses</option>
-
-                {filterOptions.courses.map((item) => (
-                  <option key={item._id} value={item._id}>
-                    {item.courseTitle || "Unknown Course"}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                name="subject_id"
-                value={filters.subject_id}
-                onChange={handleFilterChange}
-                aria-label="Filter by subject"
-              >
-                <option value="">All Subjects</option>
-
-                {filterOptions.subjects.map((item) => (
-                  <option key={item._id} value={item._id}>
-                    {item.subjectName || "Unknown Subject"}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                name="student_id"
-                value={filters.student_id}
-                onChange={handleFilterChange}
-                aria-label="Filter by student"
-              >
-                <option value="">All Students</option>
-
-                {filterOptions.students.map((item) => (
-                  <option key={item._id} value={item._id}>
-                    {getStudentName(item)}
-                    {" ("}
-                    {item.rollNo || "No Roll No"}
-                    {")"}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                name="status"
-                value={filters.status}
-                onChange={handleFilterChange}
-                aria-label="Filter by attempt status"
-              >
-                <option value="">All Statuses</option>
-                <option value="In Progress">In Progress</option>
-                <option value="Submitted">Submitted</option>
-                <option value="Timed Out">Timed Out</option>
-              </select>
-
-              <button
-                type="button"
-                className="practice-attempts-clear-btn"
-                onClick={clearFilters}
-                disabled={!hasActiveFilters}
-              >
-                <FiFilter />
-                Clear
-              </button>
+            <div className="stat-card-body">
+              <span className="stat-card-title">Submitted</span>
+              <strong className="stat-card-value">{stats.submitted}</strong>
             </div>
+          </article>
 
-            {/* TABLE */}
-            <div className="practice-attempts-table-wrap">
-              <table className="practice-attempts-table">
+          <article className="dashboard-stat-card card-danger">
+            <div className="stat-card-top">
+              <div className="stat-icon stat-icon-danger">
+                <FiCheckCircle />
+              </div>
+            </div>
+            <div className="stat-card-body">
+              <span className="stat-card-title">Timed Out</span>
+              <strong className="stat-card-value">{stats.timedOut}</strong>
+            </div>
+          </article>
+        </section>
+      )}
+
+      {inListView && (
+        <div className="common-card-filters">
+          <div className="input-search">
+            <FiSearch />
+            <input
+              type="search"
+              value={searchInput}
+              maxLength={100}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search by student, roll number or test…"
+              aria-label="Search attempts"
+            />
+          </div>
+
+          <div className="input-search">
+            <select
+              value={filters.course_id}
+              onChange={(e) => updateFilter("course_id", e.target.value)}
+              aria-label="Filter by course"
+            >
+              <option value="">All Courses</option>
+              {filterOptions.courses.map((c) => (
+                <option key={c._id} value={c._id}>
+                  {c.courseTitle || "Unknown Course"}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="input-search">
+            <select
+              value={filters.subject_id}
+              onChange={(e) => updateFilter("subject_id", e.target.value)}
+              aria-label="Filter by subject"
+            >
+              <option value="">All Subjects</option>
+              {filterOptions.subjects.map((s) => (
+                <option key={s._id} value={s._id}>
+                  {s.subjectName || "Unknown Subject"}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="input-search">
+            <select
+              value={filters.status}
+              onChange={(e) => updateFilter("status", e.target.value)}
+              aria-label="Filter by attempt status"
+            >
+              <option value="">All Statuses</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Submitted">Submitted</option>
+              <option value="Timed Out">Timed Out</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      <div className="pa-body">
+        {/* ============ LIST VIEW ============ */}
+        {inListView && (
+          <section className="pa-card common-card">
+            <div className="common-table-wrapper">
+              <table className="common-table">
                 <thead>
                   <tr>
-                    <th>#</th>
                     <th>Student</th>
-                    <th>Practice Test</th>
-                    <th>Course / Subject</th>
-                    <th>Attempt Date</th>
+                    <th>Test</th>
+                    <th>Date</th>
                     <th>Status</th>
                     <th>Score</th>
-                    <th>Correct / Incorrect / Unanswered</th>
-                    <th>Action</th>
+                    <th />
                   </tr>
                 </thead>
 
                 <tbody>
                   {loading ? (
-                    <tr>
-                      <td
-                        colSpan="9"
-                        className="practice-attempts-empty"
-                      >
-                        Loading student attempts...
-                      </td>
-                    </tr>
+                    <TableSkeleton rows={limit} />
                   ) : attempts.length === 0 ? (
                     <tr>
-                      <td
-                        colSpan="9"
-                        className="practice-attempts-empty"
-                      >
-                        {hasActiveFilters
-                          ? "No attempts match your search or filters."
-                          : "No practice attempts found."}
+                      <td colSpan="6">
+                        <div className="pa-empty-state">
+                          <FiInbox />
+                          <p>
+                            {hasActiveFilters
+                              ? "No attempts match your search or filters."
+                              : "No practice attempts yet."}
+                          </p>
+                        </div>
                       </td>
                     </tr>
                   ) : (
-                    attempts.map((attempt, index) => {
+                    attempts.map((attempt) => {
                       const student = attempt.student_id;
-
-                      const isSubmitted = [
-                        "Submitted",
-                        "Timed Out",
-                      ].includes(attempt.status);
 
                       return (
                         <tr key={attempt._id}>
                           <td>
-                            {(page - 1) * limit + index + 1}
+                            <div className="pa-student">
+                              <span className="pa-avatar">{getInitials(student)}</span>
+                              <div>
+                                <strong className="tabletitle">
+                                  {getStudentName(student)}
+                                </strong>
+                                <small>Roll No: {student?.rollNo || "—"}</small>
+                              </div>
+                            </div>
                           </td>
 
                           <td>
-                            <strong>
-                              {getStudentName(student)}
-                            </strong>
-
-                            <small>
-                              Roll No: {student?.rollNo || "—"}
-                            </small>
-                          </td>
-
-                          <td>
-                            <strong>
+                            <strong className="tabletitle">
                               {attempt.practiceTest_id?.title || "—"}
                             </strong>
-                          </td>
-
-                          <td>
-                            <strong>
-                              {attempt.course_id?.courseTitle || "—"}
-                            </strong>
-
                             <small>
+                              {attempt.course_id?.courseTitle || "—"} ·{" "}
                               {attempt.subject_id?.subjectName || "—"}
                             </small>
                           </td>
 
-                          <td>
-                            {formatDateTime(
-                              attempt.startedAt || attempt.createdAt
-                            )}
+                          <td className="pa-date">
+                            {formatDateTime(attempt.startedAt || attempt.createdAt)}
                           </td>
 
                           <td>
-                            <span
-                              className={getStatusClass(attempt.status)}
-                            >
-                              {attempt.status}
-                            </span>
+                            <StatusBadge status={attempt.status} />
                           </td>
 
                           <td>
-                            {isSubmitted ? (
-                              <>
-                                <strong>
-                                  {formatMarks(attempt.marksObtained)}
-                                  {" / "}
-                                  {formatMarks(attempt.totalMarks)}
-                                </strong>
-
-                                <small>
-                                  {formatMarks(attempt.percentage)}%
-                                </small>
-                              </>
-                            ) : (
-                              <span className="practice-attempts-muted">
-                                Not submitted
-                              </span>
-                            )}
-                          </td>
-
-                          <td>
-                            {isSubmitted ? (
-                              <span className="practice-attempts-counts">
-                                <b className="count-correct">
-                                  {attempt.correctCount ?? 0}
-                                </b>
-
-                                <b className="count-incorrect">
-                                  {attempt.incorrectCount ?? 0}
-                                </b>
-
-                                <b className="count-unanswered">
-                                  {attempt.unansweredCount ?? 0}
-                                </b>
-                              </span>
-                            ) : (
-                              "—"
-                            )}
+                            <ScoreCell attempt={attempt} />
                           </td>
 
                           <td>
                             <button
                               type="button"
-                              className="practice-attempts-view-btn"
-                              onClick={() =>
-                                handleViewAttempt(attempt)
-                              }
+                              className="tablebtn pending"
+                              onClick={() => handleViewAttempt(attempt)}
                               disabled={detailLoading}
                             >
                               <FiEye />
@@ -681,327 +686,141 @@ export default function PracticeAttempts() {
 
             <Pagination
               page={page}
-              totalPages={totalPages}
+              totalPages={Math.max(pagination.totalPages, 1)}
               total={pagination.total}
               itemCount={attempts.length}
               itemLabel="attempts"
               limit={limit}
               loading={loading}
               onPageChange={setPage}
-              onLimitChange={handleLimitChange}
+              onLimitChange={(n) => {
+                setLimit(n);
+                setPage(1);
+              }}
             />
           </section>
-        </>
-      )}
+        )}
 
-      {/* DETAIL LOADING */}
-      {detailLoading && (
-        <section className="practice-attempts-card">
-          <div className="practice-attempts-loading">
-            <FiRefreshCw />
-            Loading attempt details...
-          </div>
-        </section>
-      )}
+        {/* ============ DETAIL LOADING (skeleton) ============ */}
+        {detailLoading && <DetailSkeleton />}
 
-      {/* DETAIL VIEW */}
-      {selectedAttempt && (
-        <section className="practice-attempts-detail">
-          <div className="practice-attempts-detail-header">
-            <div>
-              <span className="practice-attempts-eyebrow">
-                ATTEMPT DETAILS
-              </span>
-
-              <h2>Question-wise Answer Review</h2>
-
-              <p>
-                {detailTest?.title || "Practice Attempt"}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              className="practice-attempts-secondary-btn"
-              onClick={closeDetail}
-            >
-              <FiArrowLeft />
-              Back to Attempts
-            </button>
-          </div>
-
-          {/* STUDENT AND TEST INFORMATION */}
-          <section className="practice-attempts-card practice-attempts-student-info">
-            <div>
-              <small>Student</small>
-              <strong>{getStudentName(detailStudent)}</strong>
-              <span>
-                Roll No: {detailStudent?.rollNo || "—"}
-              </span>
-            </div>
-
-            <div>
-              <small>Practice Test</small>
-              <strong>{detailTest?.title || "—"}</strong>
-            </div>
-
-            <div>
-              <small>Course</small>
-              <strong>{detailCourse?.courseTitle || "—"}</strong>
-            </div>
-
-            <div>
-              <small>Subject</small>
-              <strong>{detailSubject?.subjectName || "—"}</strong>
-            </div>
-
-            <div>
-              <small>Attempt Date</small>
-              <strong>
-                {formatDateTime(
-                  selectedAttempt.startedAt ||
-                  selectedAttempt.createdAt
-                )}
-              </strong>
-            </div>
-
-            <div>
-              <small>Status</small>
-              <strong>
-                <span className={getStatusClass(selectedAttempt.status)}>
-                  {selectedAttempt.status}
-                </span>
-              </strong>
-            </div>
-          </section>
-
-          {/* IN-PROGRESS ATTEMPT: NO ANSWER KEY */}
-          {selectedAttempt._reviewUnavailable ? (
-            <section className="practice-attempts-card practice-attempts-unavailable">
-              <FiClock />
-
+        {/* ============ DETAIL VIEW ============ */}
+        {a && (
+          <section className="pa-detail">
+            <header className="page-header">
               <div>
-                <h3>Answer review is not available yet</h3>
-
-                <p>
-                  This attempt is still in progress. Correct answers
-                  are intentionally hidden until the student submits
-                  the test or the attempt times out.
-                </p>
+                <h1>Attempts &amp; Results</h1>
+                <p>Monitor student practice attempts, scores and question-wise answers.</p>
               </div>
-            </section>
-          ) : (
-            <>
-              {/* RESULT SUMMARY */}
-              <section className="practice-attempts-result-grid">
-                <article>
-                  <small>Marks Obtained</small>
 
-                  <strong>
-                    {formatMarks(selectedAttempt.marksObtained)}
-                    {" / "}
-                    {formatMarks(selectedAttempt.totalMarks)}
-                  </strong>
-                </article>
+              <div className="practice-attempts-header-actions">
+                <button
+                  className="themebtn themebtnline"
+                  onClick={() => setSelectedAttempt(null)}
+                >
+                  <FiArrowLeft />
+                  Back to attempts
+                </button>
+              </div>
+            </header>
 
-                <article>
-                  <small>Percentage</small>
-
-                  <strong>
-                    {formatMarks(selectedAttempt.percentage)}%
-                  </strong>
-                </article>
-
-                <article>
-                  <small>Correct</small>
-
-                  <strong className="result-correct">
-                    {correctCount}
-                  </strong>
-                </article>
-
-                <article>
-                  <small>Incorrect</small>
-
-                  <strong className="result-incorrect">
-                    {incorrectCount}
-                  </strong>
-                </article>
-
-                <article>
-                  <small>Unanswered</small>
-
-                  <strong className="result-unanswered">
-                    {unansweredCount}
-                  </strong>
-                </article>
-              </section>
-
-              {/* ANSWER REVIEW */}
-              <div className="practice-attempts-review-heading">
+            {a._reviewUnavailable ? (
+              <section className="pa-card pa-locked">
+                <FiClock />
                 <div>
-                  <h3>Answer Review</h3>
-
+                  <h3>Answer review isn't available yet</h3>
                   <p>
-                    {reviewQuestions.length} question(s)
+                    This attempt is still in progress. Correct answers stay hidden until
+                    the student submits or the time runs out.
                   </p>
                 </div>
-
-                <div className="practice-attempts-review-legend">
-                  <span>
-                    <i className="correct" />
-                    Correct
-                  </span>
-
-                  <span>
-                    <i className="incorrect" />
-                    Incorrect
-                  </span>
-
-                  <span>
-                    <i className="unanswered" />
-                    Unanswered
-                  </span>
-                </div>
-              </div>
-
-              {reviewQuestions.length === 0 ? (
-                <section className="practice-attempts-card practice-attempts-empty">
-                  No question review data is available.
-                </section>
-              ) : (
-                <div className="practice-attempts-questions">
-                  {reviewQuestions.map((question, index) => {
-                    const statusClass = getAnswerClass(question);
-
-                    const marksAwarded =
-                      question.selectedAnswer &&
-                      question.selectedAnswer === question.correctAnswer
-                        ? selectedAttempt.marksPerQuestion
-                        : 0;
-
-                    return (
-                      <article
-                        className={`practice-attempt-question ${statusClass}`}
-                        key={`${question.question_id || index}-${index}`}
+              </section>
+            ) : (
+              <>
+                {/* Score hero */}
+                <section className="common-card">
+                  <div className="cardbody">
+                    <div className="pa-card pa-score-hero">
+                      <div
+                        className={`pa-ring ${getTone(pct)}`}
+                        style={{ "--p": Math.min(pct, 100) }}
                       >
-                        <header>
-                          <div>
-                            <span className="question-number">
-                              Question {index + 1}
-                            </span>
+                        <div>
+                          <strong>{formatMarks(pct)}%</strong>
+                          <small>Score</small>
+                        </div>
+                      </div>
 
-                            <span
-                              className={`question-result ${statusClass}`}
-                            >
-                              {statusClass === "correct"
-                                ? "Correct"
-                                : statusClass === "incorrect"
-                                  ? "Incorrect"
-                                  : "Unanswered"}
-                            </span>
-                          </div>
+                      <div className="pa-score-info">
+                        <h3>
+                          {formatMarks(a.marksObtained)} / {formatMarks(a.totalMarks)} marks
+                        </h3>
 
-                          <span>
-                            {formatMarks(marksAwarded)}
-                            {" / "}
-                            {formatMarks(
-                              selectedAttempt.marksPerQuestion
-                            )}
-                            {" marks"}
-                          </span>
-                        </header>
-
-                        <h4>{question.questionText}</h4>
-
-                        <div className="practice-attempt-options">
-                          {["A", "B", "C", "D"].map((option) => {
-                            const isSelected =
-                              question.selectedAnswer === option;
-
-                            const isCorrect =
-                              question.correctAnswer === option;
-
-                            const optionClass = [
-                              isSelected ? "selected" : "",
-                              isCorrect ? "correct-answer" : "",
-                              isSelected && !isCorrect
-                                ? "wrong-answer"
-                                : "",
-                            ]
-                              .filter(Boolean)
-                              .join(" ");
-
-                            return (
-                              <div
-                                className={`practice-attempt-option ${optionClass}`}
-                                key={option}
-                              >
-                                <span className="option-label">
-                                  {option}
-                                </span>
-
-                                <span>
-                                  {getOptionText(question, option)}
-                                </span>
-
-                                {isCorrect && (
-                                  <FiCheckCircle className="option-correct-icon" />
-                                )}
-
-                                {isSelected && !isCorrect && (
-                                  <FiXCircle className="option-wrong-icon" />
-                                )}
-                              </div>
-                            );
-                          })}
+                        <div className="pa-stack">
+                          <i className="green" style={{ width: `${(correct / totalQ) * 100}%` }} />
+                          <i className="red" style={{ width: `${(incorrect / totalQ) * 100}%` }} />
+                          <i className="grey" style={{ width: `${(unanswered / totalQ) * 100}%` }} />
                         </div>
 
-                        <div className="practice-attempt-answer-summary">
-                          <span>
-                            Selected Answer:{" "}
-                            <strong>
-                              {question.selectedAnswer || "Not answered"}
-                            </strong>
-                          </span>
-
-                          <span>
-                            Correct Answer:{" "}
-                            <strong>
-                              {question.correctAnswer || "—"}
-                            </strong>
-                          </span>
+                        <div className="pa-legend">
+                          <span className="green">● {correct} Correct</span>
+                          <span className="red">● {incorrect} Wrong</span>
+                          <span className="grey">● {unanswered} Skipped</span>
                         </div>
-                      </article>
-                    );
-                  })}
+
+                        <p className="pa-times">
+                          <FiClock /> Time taken: <b>{formatDuration(a.timeTakenSeconds)}</b>
+                          <span>·</span> Submitted: <b>{formatDateTime(a.submittedAt)}</b>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Review */}
+                <div className="pa-review-head">
+                  <h3>
+                    Answer Review <small>({questions.length} questions)</small>
+                  </h3>
+
+                  <div className="student-profile__tabs">
+                    {REVIEW_TABS.map((tab) => (
+                      <button
+                        key={tab.value}
+                        type="button"
+                        className={reviewFilter === tab.value ? "active" : ""}
+                        onClick={() => setReviewFilter(tab.value)}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              )}
-            </>
-          )}
 
-          {/* ATTEMPT TIMING */}
-          <div className="practice-attempts-detail-footer">
-            <span>
-              Started: {formatDateTime(selectedAttempt.startedAt)}
-            </span>
-
-            <span>
-              Submitted: {formatDateTime(selectedAttempt.submittedAt)}
-            </span>
-
-            <span>
-              Time Taken:{" "}
-              {Math.floor(
-                Number(selectedAttempt.timeTakenSeconds || 0) / 60
-              )}
-              {" min "}
-              {Number(selectedAttempt.timeTakenSeconds || 0) % 60}
-              {" sec"}
-            </span>
-          </div>
-        </section>
-      )}
+                {visibleQuestions.length === 0 ? (
+                  <section className="pa-card pa-empty">
+                    <FiInbox />
+                    {questions.length === 0
+                      ? "No question review data is available."
+                      : "No questions in this category."}
+                  </section>
+                ) : (
+                  <div className="pa-questions">
+                    {visibleQuestions.map(({ q, i }) => (
+                      <QuestionCard
+                        key={`${q.question_id || i}-${i}`}
+                        question={q}
+                        index={i}
+                        marksPerQuestion={a.marksPerQuestion}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        )}
+      </div>
     </main>
   );
 }
