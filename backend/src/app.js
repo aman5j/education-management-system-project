@@ -66,6 +66,7 @@ import examAccessRoutes from "./routes/examAccess.routes.js";
 import certificateRoutes from "./routes/certificate.routes.js";
 import certificateDesignRoutes from "./routes/certificateDesign.routes.js";
 import documentDesignRoutes from "./routes/documentDesign.routes.js";
+import documentIssuanceRoutes from "./routes/documentIssuance.routes.js";
 
 import publicCertificateRoutes from "./routes/publicCertificate.routes.js";
 import publicDocumentVerificationRoutes from "./routes/publicDocumentVerification.routes.js";
@@ -466,6 +467,11 @@ app.use(
 app.use(
   "/api/document-designs",
   documentDesignRoutes
+);
+
+app.use(
+  "/api/document-issuances",
+  documentIssuanceRoutes
 );
 
 
