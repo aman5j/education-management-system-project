@@ -13,8 +13,8 @@ const PaymentFilters = ({
   onReset,
 }) => {
   return (
-    <div className="payment-filters">
-      <div className="payment-search">
+    <div className="common-card-filters">
+      <div className="input-search">
         <FiSearch />
 
         <input
@@ -26,7 +26,7 @@ const PaymentFilters = ({
           placeholder="Search receipt no, student name or roll no..."
         />
       </div>
-
+ <div className="input-search">
       <select
         value={status}
         onChange={(event) =>
@@ -53,7 +53,8 @@ const PaymentFilters = ({
           Overdue
         </option>
       </select>
-
+</div>
+ <div className="input-search">
       <select
         value={paymentMode}
         onChange={(event) =>
@@ -80,10 +81,10 @@ const PaymentFilters = ({
           Bank Transfer
         </option>
       </select>
-
+</div>
       <button
         type="button"
-        className="payment-reset-button"
+        className="themebtn themebtnline"
         onClick={onReset}
       >
         <FiRefreshCw />

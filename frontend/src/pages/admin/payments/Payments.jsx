@@ -221,7 +221,7 @@ const Payments = () => {
 
   return (
     <div className="payment-page">
-      <div className="payment-page-header">
+      <div className="page-header">
         <div>
           <h1>Manage Payments</h1>
           <p>
@@ -232,7 +232,7 @@ const Payments = () => {
         {canManagePayments && (
           <Link
             to={`${basePath}/payments/add`}
-            className="payment-primary-button"
+            className="themebtn"
           >
             <FiPlus />
             Add Payment

@@ -1,0 +1,847 @@
+/* ===== Payment module: ek hi CSS sab pages ke liye ===== */
+
+.payment-page {
+  --p-ink: #17202e;
+  --p-muted: #667085;
+  --p-line: #e6e8ee;
+  --p-brand: #0f766e;
+  --p-soft: #ecfdf8;
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  color: var(--p-ink);
+}
+.payment-page-narrow { max-width: 820px; }
+.payment-page,
+.payment-page * { box-sizing: border-box; }
+.payment-page h1 { margin: 0; font-size: 26px; }
+.payment-page h2 { margin: 0; font-size: 17px; }
+
+/* ---------- Header ---------- */
+.payment-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.payment-page-header p { margin: 4px 0 0; color: var(--p-muted); }
+.payment-page a.payment-back-link,
+.payment-back-link a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--p-brand);
+  font-weight: 600;
+  text-decoration: none;
+}
+.payment-view-header-actions,
+.student-payment-header-actions,
+.payment-bottom-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.payment-bottom-actions { justify-content: space-between; }
+
+/* ---------- Buttons ---------- */
+.payment-page .payment-primary-button,
+.payment-page .payment-secondary-button,
+.payment-page .student-whatsapp-button,
+.payment-page button:not([class]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border: 1px solid var(--p-line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--p-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.payment-page .payment-primary-button {
+  background: var(--p-brand);
+  border-color: var(--p-brand);
+  color: #fff;
+}
+.payment-page .student-whatsapp-button {
+  background: #15803d;
+  border-color: #15803d;
+  color: #fff;
+}
+.payment-page button:disabled { opacity: 0.5; cursor: not-allowed; }
+.payment-page button:focus-visible,
+.payment-page a:focus-visible { outline: 2px solid var(--p-brand); outline-offset: 2px; }
+
+/* ---------- Cards and summary ---------- */
+.payment-card {
+  background: #fff;
+  border: 1px solid var(--p-line);
+  border-radius: 16px;
+  padding: 18px;
+  margin-bottom: 16px;
+}
+.payment-summary-grid,
+.payment-view-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.payment-view-summary { margin-bottom: 0; }
+.payment-summary-card,
+.payment-view-summary-card {
+  background: #fff;
+  border: 1px solid var(--p-line);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.payment-summary-card span,
+.payment-view-summary-card span { display: block; color: var(--p-muted); font-size: 13px; }
+.payment-summary-card strong,
+.payment-view-summary-card strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.payment-good strong { color: #166534; }
+.payment-warn strong,
+.payment-remaining-card strong { color: #b45309; }
+
+.payment-progress-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.payment-progress-label span { color: var(--p-muted); }
+.payment-progress {
+  height: 10px;
+  margin: 10px 0 0;
+  border-radius: 99px;
+  background: var(--p-line);
+  overflow: hidden;
+}
+.payment-progress i { display: block; height: 100%; background: var(--p-brand); }
+.payment-progress + .payment-view-summary { margin-top: 14px; }
+
+/* ---------- Steps ---------- */
+.payment-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.payment-steps li {
+  flex: 1 1 170px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 3px solid var(--p-brand);
+  font-size: 14px;
+  counter-increment: step;
+}
+.payment-steps li::before {
+  content: counter(step);
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--p-brand);
+  color: #fff;
+}
+
+.payment-page .input-felid label{
+    padding: 0;
+    margin-bottom: 3px;
+    font-weight: 600;
+    font-size: 14px;
+    color: #000;
+}
+
+
+/* ---------- Table ---------- */
+.payment-table-wrapper,
+.payment-table-wrap { overflow-x: auto; }
+.payment-page table { width: 100%; border-collapse: collapse; }
+.payment-page th,
+.payment-page td {
+  text-align: left;
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--p-line);
+}
+.payment-page th { color: var(--p-muted); font-size: 13px; font-weight: 600; }
+.payment-section-header { margin-bottom: 8px; }
+.payment-section-header p { margin: 4px 0 0; color: var(--p-muted); }
+
+.payment-action-buttons { display: flex; gap: 6px; }
+.payment-page .payment-action-button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--p-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--p-ink);
+  cursor: pointer;
+}
+.payment-page .payment-share-receipt { color: #15803d; }
+
+.payment-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+}
+.payment-status-verified { background: #dcfce7; color: #166534; }
+.payment-status-pending { background: #fef3c7; color: #92400e; }
+.payment-status-rejected,
+.payment-status-failed,
+.payment-status-cancelled { background: #fee2e2; color: #991b1b; }
+
+.payment-state,
+.payment-error { padding: 32px 12px; text-align: center; color: var(--p-muted); }
+.payment-error { color: #b91c1c; }
+
+/* ---------- Student history ---------- */
+.payment-student-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 18px;
+}
+.payment-student-profile,
+.payment-receipt-info { display: flex; align-items: center; gap: 14px; }
+.payment-student-image img,
+.payment-student-detail-image img,
+.payment-student-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.payment-student-avatar,
+.payment-receipt-icon {
+  display: grid;
+  place-items: center;
+  background: var(--p-soft);
+  color: var(--p-brand);
+  font-size: 22px;
+  font-weight: 700;
+}
+.payment-student-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  color: var(--p-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.payment-admission-info { display: flex; flex-wrap: wrap; gap: 24px; }
+.payment-admission-info span,
+.payment-receipt-info span { display: block; color: var(--p-muted); font-size: 13px; }
+
+/* ---------- View payment ---------- */
+.payment-detail-header-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.payment-receipt-icon { width: 48px; height: 48px; border-radius: 12px; }
+.payment-detail-section-title { margin-bottom: 12px; }
+.payment-student-detail-layout { display: flex; flex-wrap: wrap; gap: 18px; }
+.payment-student-detail-layout .payment-detail-grid { flex: 1 1 260px; }
+.payment-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+}
+.payment-detail-item span,
+.payment-notes-box span { display: block; color: var(--p-muted); font-size: 13px; }
+.payment-detail-item strong { overflow-wrap: anywhere; }
+.payment-amount-highlight { color: var(--p-brand); font-size: 20px; }
+.payment-fee-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px dashed var(--p-line);
+}
+.payment-fee-total { border-bottom: 0; font-size: 18px; color: var(--p-brand); }
+.payment-notes-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--p-soft);
+}
+.payment-notes-box p { margin: 4px 0 0; }
+
+/* ---------- Mobile ---------- */
+@media (max-width: 700px) {
+  .payment-page { padding: 16px 12px; }
+  .payment-page td[data-label] {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    border: 0;
+    padding: 6px 0;
+  }
+  .payment-page td[data-label]::before {
+    content: attr(data-label);
+    color: var(--p-muted);
+    font-size: 13px;
+  }
+  .payment-page table:has(td[data-label]) thead { display: none; }
+  .payment-page table:has(td[data-label]) tbody,
+  .payment-page table:has(td[data-label]) tr { display: block; width: 100%; }
+  .payment-page table:has(td[data-label]) tr {
+    margin-bottom: 10px;
+    padding: 6px 12px;
+    border: 1px solid var(--p-line);
+    border-radius: 12px;
+  }
+}
+
+/* =====================================================
+   Form, Filters, Table, Pagination (component files)
+   ===================================================== */
+
+/* ---------- Filters ---------- */
+.payment-page [class*="filter"]:has(input, select) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.payment-page [class*="filter"] > * { flex: 1 1 180px; min-width: 0; margin: 0; }
+.payment-page [class*="filter"] > button { flex: 0 0 auto; }
+.payment-page [class*="search"] { display: flex; align-items: center; gap: 8px; }
+.payment-page [class*="search"] input { flex: 1; min-width: 0; }
+
+/* ---------- Table actions and badges ---------- */
+.payment-page td [class*="action"]:has(> a, > button) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.payment-page td [class*="action"] > a,
+.payment-page td [class*="action"] > button {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--p-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--p-ink);
+  cursor: pointer;
+}
+.payment-page td [class*="delete"] { color: #dc2626; }
+
+/* ---------- Pagination ---------- */
+.payment-page [class*="pagination"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.payment-page [class*="pagination"] select { width: auto; }
+.payment-page [class*="pagination"] button {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--p-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--p-ink);
+  cursor: pointer;
+}
+.payment-page [class*="pagination"] button[class*="active"],
+.payment-page [class*="pagination"] button[aria-current="page"] {
+  background: var(--p-brand);
+  border-color: var(--p-brand);
+  color: #fff;
+}
+
+/* =====================================================
+   Payment list table (PaymentTable.jsx)
+   ===================================================== */
+.plist {
+  border: 1px solid #e6e8ee;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+  color: #17202e;
+}
+.plist * { box-sizing: border-box; }
+.plist-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: linear-gradient(90deg, #ecfdf8, #fff);
+  border-bottom: 1px solid #e6e8ee;
+}
+.plist .plist-head h2 { margin: 0; font-size: 17px; }
+.plist-head span { color: #667085; font-size: 13px; }
+.plist-total { text-align: right; }
+.plist-total strong {
+  display: block;
+  color: #0f766e;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.plist-scroll { overflow-x: auto; }
+.plist .plist-table { width: 100%; border-collapse: collapse; }
+.plist .plist-table th {
+  padding: 10px 12px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e6e8ee;
+  color: #667085;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.plist .plist-table td {
+  padding: 13px 12px;
+  border-bottom: 1px solid #eef0f4;
+  text-align: left;
+  vertical-align: middle;
+}
+.plist .plist-table th.plist-right,
+.plist .plist-table td.plist-right { text-align: right; }
+.plist-table tbody tr:last-child td { border-bottom: 0; }
+.plist-table tbody tr:hover { background: #f6fdfb; }
+.plist-table td small {
+  display: block;
+  margin-top: 2px;
+  color: #667085;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.plist .plist-table td.plist-main { box-shadow: inset 4px 0 0 #cbd5e1; }
+.plist .plist-table tr.is-verified td.plist-main { box-shadow: inset 4px 0 0 #16a34a; }
+.plist .plist-table tr.is-pending td.plist-main { box-shadow: inset 4px 0 0 #f59e0b; }
+.plist .plist-table tr.is-rejected td.plist-main,
+.plist .plist-table tr.is-failed td.plist-main,
+.plist .plist-table tr.is-cancelled td.plist-main { box-shadow: inset 4px 0 0 #dc2626; }
+
+.plist-student { display: flex; align-items: center; gap: 10px; }
+.plist-student strong { display: block; }
+.plist-avatar {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.plist-avatar.tone-0 { background: #ccfbf1; color: #0f766e; }
+.plist-avatar.tone-1 { background: #dbeafe; color: #1d4ed8; }
+.plist-avatar.tone-2 { background: #ede9fe; color: #6d28d9; }
+.plist-avatar.tone-3 { background: #fce7f3; color: #be185d; }
+.plist-avatar.tone-4 { background: #ffedd5; color: #c2410c; }
+.plist-course { font-size: 14px; }
+.plist-receipt {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px dashed #94a3b8;
+  border-radius: 6px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.plist-mode,
+.plist-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.plist-mode { padding: 5px 10px; border-radius: 8px; background: #f1f5f9; }
+.plist-status {
+  padding: 5px 11px;
+  border-radius: 99px;
+  background: #f1f5f9;
+  color: #475569;
+}
+.plist-status.verified { background: #dcfce7; color: #166534; }
+.plist-status.pending { background: #fef3c7; color: #92400e; }
+.plist-status.rejected,
+.plist-status.failed,
+.plist-status.cancelled { background: #fee2e2; color: #991b1b; }
+.plist-amount {
+  font-size: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.plist-btns { display: inline-flex; gap: 6px; }
+.plist .plist-btns a,
+.plist .plist-btns button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.plist .plist-btns .view { background: #ecfdf8; color: #0f766e; }
+.plist .plist-btns .edit { background: #eff6ff; color: #1d4ed8; }
+.plist .plist-btns .remove { background: #fef2f2; color: #dc2626; }
+.plist .plist-btns a:hover,
+.plist .plist-btns button:hover:not(:disabled) { filter: brightness(0.94); }
+.plist .plist-btns button:disabled { opacity: 0.4; cursor: not-allowed; }
+.plist-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 44px 16px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 14px;
+  color: #667085;
+  text-align: center;
+}
+.plist-empty svg { font-size: 34px; color: #0f766e; }
+.plist-empty strong { color: #17202e; }
+
+/* Mobile aur tablet: har row ek card */
+@media (max-width: 900px) {
+  .plist .plist-table thead { display: none; }
+  .plist .plist-table,
+  .plist .plist-table tbody,
+  .plist .plist-table tr { display: block; width: 100%; }
+  .plist .plist-table tr {
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-bottom: 8px solid #f1f5f9;
+    border-radius: 0;
+  }
+  .plist .plist-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 14px;
+    border: 0;
+  }
+  .plist .plist-table td.plist-right { text-align: right; }
+  .plist .plist-table td[data-label]::before {
+    content: attr(data-label);
+    color: #667085;
+    font-size: 13px;
+  }
+  .plist .plist-table td[data-label="Receipt"] > div { text-align: right; }
+  .plist .plist-table td.plist-main { padding-top: 12px; }
+}
+
+/* =====================================================
+   Payment form (PaymentForm.jsx)
+   ===================================================== */
+.payment-page.payment-page-narrow:has(.pf) { max-width: 1100px; }
+.payment-page:has(.pf) .payment-steps { display: none; }
+.pf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+.pf * { box-sizing: border-box; }
+.pf-main { flex: 999 1 460px; min-width: 0; display: grid; gap: 16px; }
+.pf-side { flex: 1 1 290px; position: sticky; top: 16px; }
+
+.pf .pf-card h3 { margin: 0; font-size: 17px; }
+.pf-title { display: flex; gap: 12px; margin-bottom: 16px; }
+.pf-title > span {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #0f766e;
+  color: #fff;
+  font-weight: 700;
+}
+.pf .common-card{
+    overflow: visible;
+}
+.pf-title p { margin: 2px 0 0; color: #667085; font-size: 13px; }
+
+.pf-picker { position: relative; }
+.pf .pf-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid #d5d9e2;
+  border-radius: 10px;
+}
+.pf .pf-box:focus-within { border-color: #0f766e; box-shadow: 0 0 0 3px #ccfbf1; }
+.pf .pf-box input { flex: 1; min-width: 0; border: 0; outline: 0; padding-left: 0; }
+.pf-results {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #e6e8ee;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(16, 24, 40, 0.14);
+}
+.pf-message { padding: 14px; color: #667085; font-size: 14px; }
+.pf .pf-option {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border: 0;
+  border-bottom: 1px solid #eef0f4;
+  background: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pf .pf-option:hover,
+.pf .pf-option:focus-visible { background: #ecfdf8; }
+.pf-option strong,
+.pf-option small { display: block; }
+.pf-option small { color: #667085; }
+.pf-option b { color: #b45309; font-size: 13px; white-space: nowrap; }
+
+.pf-student {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid #99f6e4;
+  border-radius: 12px;
+  background: #f0fdfa;
+}
+.pf-avatar {
+  width: 54px;
+  height: 54px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #ccfbf1;
+  color: #0f766e;
+  font-weight: 700;
+}
+.pf-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.pf-student-info { flex: 1; min-width: 0; }
+.pf-student-info strong,
+.pf-student-info span { display: block; overflow-wrap: anywhere; }
+.pf-student-info span { color: #475569; font-size: 13px; }
+.pf .pf-link {
+  border: 0;
+  background: none;
+  color: #0f766e;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pf .pf-field {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.pf .pf-field:last-child { margin-bottom: 0; }
+.pf-field legend { padding: 0; margin-bottom: 6px; font-weight: 600; font-size: 14px; }
+.pf-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 14px;
+  margin-bottom: 15px;
+}
+.pf-two .pf-field { margin-bottom: 14px; }
+.pf .pf-amount b { font-size: 22px; color: #0f766e; }
+.pf .pf-amount input { font-size: 24px; font-weight: 700; min-height: 54px; }
+.pf .pf-box.error { border-color: #dc2626; }
+.pf-error { display: flex; align-items: center; gap: 6px; color: #b91c1c; }
+.pf-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.pf .pf-chip {
+  padding: 6px 12px;
+  border: 1px dashed #0f766e;
+  border-radius: 99px;
+  background: #fff;
+  color: #0f766e;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pf-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+.pf .pf-modes label {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 8px;
+  border: 1px solid #d5d9e2;
+  border-radius: 12px;
+  text-align: center;
+  cursor: pointer;
+}
+.pf-modes label svg,
+.pf-modes label b { font-size: 20px; line-height: 20px; }
+.pf-modes input { position: absolute; opacity: 0; pointer-events: none; }
+.pf .pf-modes label.active {
+  border-color: #0f766e;
+  background: #ecfdf8;
+  color: #0f766e;
+  box-shadow: inset 0 0 0 1px #0f766e;
+}
+.pf-modes label:focus-within { outline: 2px solid #0f766e; outline-offset: 2px; }
+
+.pf-paying {
+  margin: 0 0 14px 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: #0f766e;
+  color: #fff;
+  text-align: center;
+}
+.pf-paying span,
+.pf-paying small { display: block; opacity: 0.85; font-size: 13px; }
+.pf-paying strong { display: block; font-size: 30px; overflow-wrap: anywhere; }
+.pf-lines { margin: 0 0 12px; }
+.pf-lines div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px dashed #e6e8ee;
+}
+.pf-lines dt { color: #667085; }
+.pf-lines dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pf-lines .pf-after { border-bottom: 0; }
+.pf-lines .pf-after dd { color: #b45309; font-size: 18px; }
+.pf-bar { height: 8px; border-radius: 99px; background: #e6e8ee; overflow: hidden; }
+.pf-bar i { display: block; height: 100%; background: #16a34a; }
+.pf-note { margin: 8px 0 0; color: #667085; font-size: 13px; }
+.pf .pf-submit {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 13px;
+  border: 0;
+  border-radius: 12px;
+  background: #0f766e;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 860px) {
+  .pf-side { position: static; flex-basis: 100%; }
+}
+.payment-page .pf .pf-box input[type] {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  padding-left: 0;
+  background: transparent;
+}
+.payment-page .pf .pf-field > input[type],
+.payment-page .pf .pf-field > select { height: 44px; margin: 0; }
+.pf .pf-two .pf-field.pf-field { margin: 0 0 14px; align-content: start; }
+
+/* Purani form CSS kahin load ho rahi ho tab bhi layout sahi rahe */
+.payment-page form.pf {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.payment-page form.pf .pf-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.payment-page form.pf .pf-side .pf-card { display: block; }
+.payment-page form.pf .pf-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+.payment-page form.pf .pf-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 14px;
+}
+.payment-page form.pf button.pf-submit {
+  display: flex;
+  width: 100%;
+  background: #0f766e;
+  color: #fff;
+  border: 0;
+}
+.payment-page form.pf button.pf-option {
+  justify-content: space-between;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+.payment-page form.pf button.pf-chip {
+  border: 1px dashed #0f766e;
+  border-radius: 99px;
+  padding: 6px 12px;
+  color: #0f766e;
+}
+.payment-page form.pf button.pf-link { border: 0; background: none; color: #0f766e; }
