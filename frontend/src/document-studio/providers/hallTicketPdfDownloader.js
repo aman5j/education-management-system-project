@@ -6,6 +6,11 @@ import {
   createDocumentPdfBlob,
   downloadDocumentPdfBlob,
 } from "../core/documentPdfRenderer.js";
+import {
+  assertDesignSupportsOfficialQr,
+  buildOfficialDesignSnapshot,
+  renderAndBuildOfficialPdfBlob,
+} from "../core/officialDesignHelper.js";
 
 export const NO_ACTIVE_DEFAULT_HALL_TICKET_DESIGN_ERROR =
   "No Active Default Hall Ticket design found. Open Document Studio, activate a Hall Ticket design, and select Set Default.";
@@ -119,6 +124,215 @@ const defaultCreateCanvasElement = () => {
   return document.createElement("canvas");
 };
 
+const loadAndValidateHallTicketDesignAndData = async ({
+  ticketOrId,
+  getDesignsFn,
+  getDesignFn,
+  loadHallTicketPreviewDataFn,
+  requireOfficialQrPlaceholder = false,
+}) => {
+  const hallTicketId = extractHallTicketId(ticketOrId);
+  if (!hallTicketId) {
+    throw new Error("Hall ticket ID is required to download the Hall Ticket.");
+  }
+
+  if (
+    ticketOrId &&
+    typeof ticketOrId === "object" &&
+    ticketOrId.status === "Cancelled"
+  ) {
+    throw new Error(CANCELLED_HALL_TICKET_ERROR);
+  }
+
+  if (
+    ticketOrId &&
+    typeof ticketOrId === "object" &&
+    ticketOrId.status &&
+    ticketOrId.status !== "Active"
+  ) {
+    throw new Error(INACTIVE_HALL_TICKET_ERROR);
+  }
+
+  const listResponse = await getDesignsFn({
+    documentType: "hallTicket",
+    status: "Active",
+  });
+
+  const candidates = extractDesignList(listResponse);
+  const activeDefaultSummary =
+    selectActiveDefaultHallTicketDesign(candidates);
+  const selectedDesignId = extractDesignId(activeDefaultSummary);
+
+  if (!selectedDesignId) {
+    throw new Error(NO_ACTIVE_DEFAULT_HALL_TICKET_DESIGN_ERROR);
+  }
+
+  const detailResponse = await getDesignFn(selectedDesignId);
+  const fullDesign = extractDesignDetail(detailResponse);
+  const fullDesignId = extractDesignId(fullDesign);
+
+  if (
+    !fullDesign ||
+    !fullDesignId ||
+    fullDesign.documentType !== "hallTicket" ||
+    fullDesign.status !== "Active" ||
+    fullDesign.isDefault !== true
+  ) {
+    throw new Error(NO_ACTIVE_DEFAULT_HALL_TICKET_DESIGN_ERROR);
+  }
+
+  if (!validateCanvasDimensions(fullDesign.canvas)) {
+    throw new Error(
+      "The Active Default Hall Ticket design has invalid page dimensions. Open Document Studio and save valid dimensions."
+    );
+  }
+
+  if (
+    !fullDesign.layout ||
+    typeof fullDesign.layout !== "object" ||
+    Array.isArray(fullDesign.layout) ||
+    !fullDesign.layout.fabric ||
+    typeof fullDesign.layout.fabric !== "object" ||
+    !Array.isArray(fullDesign.layout.fabric.objects)
+  ) {
+    throw new Error(
+      "The Active Default Hall Ticket design has no saved layout. Open Document Studio, design the hall ticket layout, and save it before downloading."
+    );
+  }
+
+  if (requireOfficialQrPlaceholder) {
+    assertDesignSupportsOfficialQr(fullDesign);
+  }
+
+  const previewData = await loadHallTicketPreviewDataFn(hallTicketId);
+
+  const serverStatus = previewData?.summary?.status;
+  if (serverStatus === "Cancelled") {
+    throw new Error(CANCELLED_HALL_TICKET_ERROR);
+  }
+  if (serverStatus !== "Active") {
+    throw new Error(INACTIVE_HALL_TICKET_ERROR);
+  }
+
+  if (previewData?.relations && !previewData.relations.hasStudent) {
+    throw new Error(
+      "Hall ticket cannot be downloaded because the linked student record is missing."
+    );
+  }
+  if (previewData?.relations && !previewData.relations.hasCourse) {
+    throw new Error(
+      "Hall ticket cannot be downloaded because the linked course record is missing."
+    );
+  }
+  if (previewData?.relations && !previewData.relations.hasExam) {
+    throw new Error(
+      "Hall ticket cannot be downloaded because the linked examination record is missing."
+    );
+  }
+
+  return {
+    sourceRecordId: hallTicketId,
+    fullDesign: { ...fullDesign, id: fullDesignId },
+    fullDesignId,
+    previewData,
+    designSnapshot: buildOfficialDesignSnapshot({
+      ...fullDesign,
+      id: fullDesignId,
+    }),
+    sourceSnapshot: {
+      recipientName:
+        previewData?.summary?.studentName !== "—"
+          ? previewData?.summary?.studentName || ""
+          : "",
+      recipientCode:
+        previewData?.summary?.rollNo !== "—"
+          ? previewData?.summary?.rollNo || ""
+          : "",
+      documentNumber:
+        previewData?.summary?.hallTicketNo !== "—"
+          ? previewData?.summary?.hallTicketNo || ""
+          : "",
+      courseTitle: previewData?.summary?.courseTitle || "",
+      instituteName: previewData?.values?.institute?.name || "",
+    },
+  };
+};
+
+export const createHallTicketOfficialPdfGenerator = ({
+  getDesignsFn,
+  getDesignFn,
+  loadHallTicketPreviewDataFn,
+  renderPreviewCanvasFn = renderDocumentPreviewCanvas,
+  createPdfBlobFn = createDocumentPdfBlob,
+  createCanvasElementFn = defaultCreateCanvasElement,
+} = {}) => {
+  if (
+    typeof getDesignsFn !== "function" ||
+    typeof getDesignFn !== "function" ||
+    typeof loadHallTicketPreviewDataFn !== "function"
+  ) {
+    throw new Error(
+      "Document design and hall ticket provider services are required."
+    );
+  }
+
+  const prepareOfficialContext = (ticketOrId) =>
+    loadAndValidateHallTicketDesignAndData({
+      ticketOrId,
+      getDesignsFn,
+      getDesignFn,
+      loadHallTicketPreviewDataFn,
+      requireOfficialQrPlaceholder: true,
+    });
+
+  const generateOfficialPdf = async ({
+    recordOrId,
+    preloadedContext = null,
+    officialVerification,
+  } = {}) => {
+    const context =
+      preloadedContext || (await prepareOfficialContext(recordOrId));
+    const { fullDesign, previewData } = context;
+
+    const fileBaseName = buildHallTicketPdfFileBaseName({
+      previewData,
+      hallTicket:
+        typeof recordOrId === "object" && recordOrId !== null
+          ? recordOrId
+          : null,
+    });
+    const hallTicketNo = previewData?.summary?.hallTicketNo;
+    const documentTitle =
+      hallTicketNo && hallTicketNo !== "—"
+        ? `${fullDesign.name || "Hall Ticket"} - ${hallTicketNo}`
+        : fullDesign.name || "Hall Ticket";
+
+    const result = await renderAndBuildOfficialPdfBlob({
+      design: fullDesign,
+      tokenValues: previewData.tokenValues,
+      fileBaseName,
+      documentTitle,
+      officialVerification,
+      renderPreviewCanvasFn,
+      createPdfBlobFn,
+      createCanvasElementFn,
+      sourceWarnings: previewData.warnings || [],
+    });
+
+    return {
+      ...result,
+      hallTicketNo: hallTicketNo || "",
+      designSnapshot: context.designSnapshot,
+      sourceSnapshot: context.sourceSnapshot,
+    };
+  };
+
+  return {
+    prepareOfficialContext,
+    generateOfficialPdf,
+  };
+};
+
 export const createHallTicketPdfDownloader = ({
   getDesignsFn,
   getDesignFn,
@@ -138,101 +352,15 @@ export const createHallTicketPdfDownloader = ({
     );
   }
 
-  return async (ticketOrId) => {
-    const hallTicketId = extractHallTicketId(ticketOrId);
-    if (!hallTicketId) {
-      throw new Error("Hall ticket ID is required to download the Hall Ticket.");
-    }
-
-    if (
-      ticketOrId &&
-      typeof ticketOrId === "object" &&
-      ticketOrId.status === "Cancelled"
-    ) {
-      throw new Error(CANCELLED_HALL_TICKET_ERROR);
-    }
-
-    if (
-      ticketOrId &&
-      typeof ticketOrId === "object" &&
-      ticketOrId.status &&
-      ticketOrId.status !== "Active"
-    ) {
-      throw new Error(INACTIVE_HALL_TICKET_ERROR);
-    }
-
-    const listResponse = await getDesignsFn({
-      documentType: "hallTicket",
-      status: "Active",
-    });
-
-    const candidates = extractDesignList(listResponse);
-    const activeDefaultSummary =
-      selectActiveDefaultHallTicketDesign(candidates);
-    const selectedDesignId = extractDesignId(activeDefaultSummary);
-
-    if (!selectedDesignId) {
-      throw new Error(NO_ACTIVE_DEFAULT_HALL_TICKET_DESIGN_ERROR);
-    }
-
-    const detailResponse = await getDesignFn(selectedDesignId);
-    const fullDesign = extractDesignDetail(detailResponse);
-    const fullDesignId = extractDesignId(fullDesign);
-
-    if (
-      !fullDesign ||
-      !fullDesignId ||
-      fullDesign.documentType !== "hallTicket" ||
-      fullDesign.status !== "Active" ||
-      fullDesign.isDefault !== true
-    ) {
-      throw new Error(NO_ACTIVE_DEFAULT_HALL_TICKET_DESIGN_ERROR);
-    }
-
-    if (!validateCanvasDimensions(fullDesign.canvas)) {
-      throw new Error(
-        "The Active Default Hall Ticket design has invalid page dimensions. Open Document Studio and save valid dimensions."
-      );
-    }
-
-    if (
-      !fullDesign.layout ||
-      typeof fullDesign.layout !== "object" ||
-      Array.isArray(fullDesign.layout) ||
-      !fullDesign.layout.fabric ||
-      typeof fullDesign.layout.fabric !== "object" ||
-      !Array.isArray(fullDesign.layout.fabric.objects)
-    ) {
-      throw new Error(
-        "The Active Default Hall Ticket design has no saved layout. Open Document Studio, design the hall ticket layout, and save it before downloading."
-      );
-    }
-
-    const previewData = await loadHallTicketPreviewDataFn(hallTicketId);
-
-    const serverStatus = previewData?.summary?.status;
-    if (serverStatus === "Cancelled") {
-      throw new Error(CANCELLED_HALL_TICKET_ERROR);
-    }
-    if (serverStatus !== "Active") {
-      throw new Error(INACTIVE_HALL_TICKET_ERROR);
-    }
-
-    if (previewData?.relations && !previewData.relations.hasStudent) {
-      throw new Error(
-        "Hall ticket cannot be downloaded because the linked student record is missing."
-      );
-    }
-    if (previewData?.relations && !previewData.relations.hasCourse) {
-      throw new Error(
-        "Hall ticket cannot be downloaded because the linked course record is missing."
-      );
-    }
-    if (previewData?.relations && !previewData.relations.hasExam) {
-      throw new Error(
-        "Hall ticket cannot be downloaded because the linked examination record is missing."
-      );
-    }
+  const downloadPreview = async (ticketOrId) => {
+    const { fullDesign, fullDesignId, previewData } =
+      await loadAndValidateHallTicketDesignAndData({
+        ticketOrId,
+        getDesignsFn,
+        getDesignFn,
+        loadHallTicketPreviewDataFn,
+        requireOfficialQrPlaceholder: false,
+      });
 
     const designSnapshot = {
       ...fullDesign,
@@ -251,6 +379,7 @@ export const createHallTicketPdfDownloader = ({
         canvasElement,
         design: designSnapshot,
         tokenValues: previewData.tokenValues,
+        verificationMode: "preview",
       });
 
       const fileBaseName = buildHallTicketPdfFileBaseName({
@@ -297,6 +426,20 @@ export const createHallTicketPdfDownloader = ({
       }
     }
   };
+
+  const official = createHallTicketOfficialPdfGenerator({
+    getDesignsFn,
+    getDesignFn,
+    loadHallTicketPreviewDataFn,
+    renderPreviewCanvasFn,
+    createPdfBlobFn,
+    createCanvasElementFn,
+  });
+
+  downloadPreview.prepareOfficialContext = official.prepareOfficialContext;
+  downloadPreview.generateOfficialPdf = official.generateOfficialPdf;
+
+  return downloadPreview;
 };
 
 export default {
@@ -306,5 +449,6 @@ export default {
   extractHallTicketId,
   selectActiveDefaultHallTicketDesign,
   buildHallTicketPdfFileBaseName,
+  createHallTicketOfficialPdfGenerator,
   createHallTicketPdfDownloader,
 };

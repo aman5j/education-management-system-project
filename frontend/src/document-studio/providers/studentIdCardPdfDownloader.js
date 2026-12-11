@@ -6,6 +6,11 @@ import {
   createDocumentPdfBlob,
   downloadDocumentPdfBlob,
 } from "../core/documentPdfRenderer.js";
+import {
+  assertDesignSupportsOfficialQr,
+  buildOfficialDesignSnapshot,
+  renderAndBuildOfficialPdfBlob,
+} from "../core/officialDesignHelper.js";
 
 export const NO_ACTIVE_DEFAULT_STUDENT_ID_CARD_DESIGN_ERROR =
   "No Active Default Student ID Card design found. Open Document Studio, activate your Student ID Card design, and select Set Default.";
@@ -113,6 +118,182 @@ const defaultCreateCanvasElement = () => {
   return document.createElement("canvas");
 };
 
+const loadAndValidateIdCardDesignAndData = async ({
+  admissionOrId,
+  getDesignsFn,
+  getDesignFn,
+  loadStudentIdCardPreviewDataFn,
+  requireOfficialQrPlaceholder = false,
+}) => {
+  const admissionId = extractAdmissionIdForIdCard(admissionOrId);
+  if (!admissionId) {
+    throw new Error("Admission ID is required to download the Student ID Card.");
+  }
+
+  const listResponse = await getDesignsFn({
+    documentType: "studentIdCard",
+    status: "Active",
+  });
+
+  const candidates = extractDesignList(listResponse);
+  const activeDefaultSummary =
+    selectActiveDefaultStudentIdCardDesign(candidates);
+  const selectedDesignId = extractDesignId(activeDefaultSummary);
+
+  if (!selectedDesignId) {
+    throw new Error(NO_ACTIVE_DEFAULT_STUDENT_ID_CARD_DESIGN_ERROR);
+  }
+
+  const detailResponse = await getDesignFn(selectedDesignId);
+  const fullDesign = extractDesignDetail(detailResponse);
+  const fullDesignId = extractDesignId(fullDesign);
+
+  if (
+    !fullDesign ||
+    !fullDesignId ||
+    fullDesign.documentType !== "studentIdCard" ||
+    fullDesign.status !== "Active" ||
+    fullDesign.isDefault !== true
+  ) {
+    throw new Error(NO_ACTIVE_DEFAULT_STUDENT_ID_CARD_DESIGN_ERROR);
+  }
+
+  if (!validateCanvasDimensions(fullDesign.canvas)) {
+    throw new Error(
+      "The Active Default Student ID Card design has invalid page dimensions. Open Document Studio and save valid dimensions."
+    );
+  }
+
+  if (
+    !fullDesign.layout ||
+    typeof fullDesign.layout !== "object" ||
+    Array.isArray(fullDesign.layout) ||
+    !fullDesign.layout.fabric ||
+    typeof fullDesign.layout.fabric !== "object" ||
+    !Array.isArray(fullDesign.layout.fabric.objects)
+  ) {
+    throw new Error(
+      "The Active Default Student ID Card design has no saved layout. Open Document Studio, design the ID card layout, and save it before downloading."
+    );
+  }
+
+  if (requireOfficialQrPlaceholder) {
+    assertDesignSupportsOfficialQr(fullDesign);
+  }
+
+  const previewData = await loadStudentIdCardPreviewDataFn(admissionId);
+
+  if (previewData?.relations && !previewData.relations.hasStudent) {
+    throw new Error(
+      "Student ID Card cannot be generated because the linked student record is missing."
+    );
+  }
+
+  return {
+    sourceRecordId: admissionId,
+    fullDesign: { ...fullDesign, id: fullDesignId },
+    fullDesignId,
+    previewData,
+    designSnapshot: buildOfficialDesignSnapshot({
+      ...fullDesign,
+      id: fullDesignId,
+    }),
+    sourceSnapshot: {
+      recipientName:
+        previewData?.summary?.studentName !== "—"
+          ? previewData?.summary?.studentName || ""
+          : "",
+      recipientCode:
+        previewData?.summary?.rollNo !== "—"
+          ? previewData?.summary?.rollNo || ""
+          : "",
+      documentNumber:
+        previewData?.summary?.rollNo !== "—"
+          ? previewData?.summary?.rollNo || ""
+          : "",
+      courseTitle: previewData?.summary?.courseTitle || "",
+      instituteName: previewData?.values?.institute?.name || "",
+      extraSummary: {
+        batchName: previewData?.summary?.batchName || "",
+      },
+    },
+  };
+};
+
+export const createStudentIdCardOfficialPdfGenerator = ({
+  getDesignsFn,
+  getDesignFn,
+  loadStudentIdCardPreviewDataFn,
+  renderPreviewCanvasFn = renderDocumentPreviewCanvas,
+  createPdfBlobFn = createDocumentPdfBlob,
+  createCanvasElementFn = defaultCreateCanvasElement,
+} = {}) => {
+  if (
+    typeof getDesignsFn !== "function" ||
+    typeof getDesignFn !== "function" ||
+    typeof loadStudentIdCardPreviewDataFn !== "function"
+  ) {
+    throw new Error(
+      "Document design and student ID card provider services are required."
+    );
+  }
+
+  const prepareOfficialContext = (admissionOrId) =>
+    loadAndValidateIdCardDesignAndData({
+      admissionOrId,
+      getDesignsFn,
+      getDesignFn,
+      loadStudentIdCardPreviewDataFn,
+      requireOfficialQrPlaceholder: true,
+    });
+
+  const generateOfficialPdf = async ({
+    recordOrId,
+    preloadedContext = null,
+    officialVerification,
+  } = {}) => {
+    const context =
+      preloadedContext || (await prepareOfficialContext(recordOrId));
+    const { fullDesign, previewData } = context;
+
+    const fileBaseName = buildStudentIdCardPdfFileBaseName({
+      previewData,
+      admission:
+        typeof recordOrId === "object" && recordOrId !== null
+          ? recordOrId
+          : null,
+    });
+    const studentName = previewData?.summary?.studentName;
+    const documentTitle =
+      studentName && studentName !== "—"
+        ? `${fullDesign.name || "Student ID Card"} - ${studentName}`
+        : fullDesign.name || "Student ID Card";
+
+    const result = await renderAndBuildOfficialPdfBlob({
+      design: fullDesign,
+      tokenValues: previewData.tokenValues,
+      fileBaseName,
+      documentTitle,
+      officialVerification,
+      renderPreviewCanvasFn,
+      createPdfBlobFn,
+      createCanvasElementFn,
+      sourceWarnings: previewData.warnings || [],
+    });
+
+    return {
+      ...result,
+      designSnapshot: context.designSnapshot,
+      sourceSnapshot: context.sourceSnapshot,
+    };
+  };
+
+  return {
+    prepareOfficialContext,
+    generateOfficialPdf,
+  };
+};
+
 export const createStudentIdCardPdfDownloader = ({
   getDesignsFn,
   getDesignFn,
@@ -132,68 +313,15 @@ export const createStudentIdCardPdfDownloader = ({
     );
   }
 
-  return async (admissionOrId) => {
-    const admissionId = extractAdmissionIdForIdCard(admissionOrId);
-    if (!admissionId) {
-      throw new Error(
-        "Admission ID is required to download the Student ID Card."
-      );
-    }
-
-    const listResponse = await getDesignsFn({
-      documentType: "studentIdCard",
-      status: "Active",
-    });
-
-    const candidates = extractDesignList(listResponse);
-    const activeDefaultSummary =
-      selectActiveDefaultStudentIdCardDesign(candidates);
-    const selectedDesignId = extractDesignId(activeDefaultSummary);
-
-    if (!selectedDesignId) {
-      throw new Error(NO_ACTIVE_DEFAULT_STUDENT_ID_CARD_DESIGN_ERROR);
-    }
-
-    const detailResponse = await getDesignFn(selectedDesignId);
-    const fullDesign = extractDesignDetail(detailResponse);
-    const fullDesignId = extractDesignId(fullDesign);
-
-    if (
-      !fullDesign ||
-      !fullDesignId ||
-      fullDesign.documentType !== "studentIdCard" ||
-      fullDesign.status !== "Active" ||
-      fullDesign.isDefault !== true
-    ) {
-      throw new Error(NO_ACTIVE_DEFAULT_STUDENT_ID_CARD_DESIGN_ERROR);
-    }
-
-    if (!validateCanvasDimensions(fullDesign.canvas)) {
-      throw new Error(
-        "The Active Default Student ID Card design has invalid page dimensions. Open Document Studio and save valid dimensions."
-      );
-    }
-
-    if (
-      !fullDesign.layout ||
-      typeof fullDesign.layout !== "object" ||
-      Array.isArray(fullDesign.layout) ||
-      !fullDesign.layout.fabric ||
-      typeof fullDesign.layout.fabric !== "object" ||
-      !Array.isArray(fullDesign.layout.fabric.objects)
-    ) {
-      throw new Error(
-        "The Active Default Student ID Card design has no saved layout. Open Document Studio, design the ID card layout, and save it before downloading."
-      );
-    }
-
-    const previewData = await loadStudentIdCardPreviewDataFn(admissionId);
-
-    if (previewData?.relations && !previewData.relations.hasStudent) {
-      throw new Error(
-        "Student ID Card cannot be generated because the linked student record is missing."
-      );
-    }
+  const downloadPreview = async (admissionOrId) => {
+    const { fullDesign, fullDesignId, previewData } =
+      await loadAndValidateIdCardDesignAndData({
+        admissionOrId,
+        getDesignsFn,
+        getDesignFn,
+        loadStudentIdCardPreviewDataFn,
+        requireOfficialQrPlaceholder: false,
+      });
 
     const designSnapshot = {
       ...fullDesign,
@@ -212,6 +340,7 @@ export const createStudentIdCardPdfDownloader = ({
         canvasElement,
         design: designSnapshot,
         tokenValues: previewData.tokenValues,
+        verificationMode: "preview",
       });
 
       const fileBaseName = buildStudentIdCardPdfFileBaseName({
@@ -257,6 +386,20 @@ export const createStudentIdCardPdfDownloader = ({
       }
     }
   };
+
+  const official = createStudentIdCardOfficialPdfGenerator({
+    getDesignsFn,
+    getDesignFn,
+    loadStudentIdCardPreviewDataFn,
+    renderPreviewCanvasFn,
+    createPdfBlobFn,
+    createCanvasElementFn,
+  });
+
+  downloadPreview.prepareOfficialContext = official.prepareOfficialContext;
+  downloadPreview.generateOfficialPdf = official.generateOfficialPdf;
+
+  return downloadPreview;
 };
 
 export default {
@@ -264,5 +407,6 @@ export default {
   extractAdmissionIdForIdCard,
   selectActiveDefaultStudentIdCardDesign,
   buildStudentIdCardPdfFileBaseName,
+  createStudentIdCardOfficialPdfGenerator,
   createStudentIdCardPdfDownloader,
 };

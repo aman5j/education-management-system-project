@@ -27,9 +27,14 @@ export const cloneDocumentLayout = (layout) => {
 export const resolvePreviewTokens = (
   text,
   tokenValues = {},
-  { emptyFallback = "—" } = {}
+  {
+    emptyFallback = "—",
+    verificationMode = "preview",
+  } = {}
 ) => {
   if (typeof text !== "string" || !text) return text || "";
+
+  const isOfficialMode = verificationMode === "official";
 
   return text.replace(TOKEN_PATTERN, (fullMatch) => {
     if (!Object.prototype.hasOwnProperty.call(tokenValues, fullMatch)) {
@@ -37,7 +42,7 @@ export const resolvePreviewTokens = (
     }
 
     if (fullMatch === "{{verification.qr}}") {
-      return PREVIEW_ONLY_QR_TEXT;
+      return isOfficialMode ? "" : PREVIEW_ONLY_QR_TEXT;
     }
 
     const rawValue = tokenValues[fullMatch];
@@ -51,6 +56,17 @@ export const resolvePreviewTokens = (
 
 export const isPreviewVerificationQrToken = (token) =>
   token === "{{verification.qr}}" || token === "{{certificate.qr}}";
+
+export const hasVisibleOfficialQrPlaceholder = (layout) => {
+  const objects = layout?.fabric?.objects;
+  if (!Array.isArray(objects)) return false;
+
+  return objects.some((obj) => {
+    if (!obj || obj.studioHidden) return false;
+    const token = getObjectToken(obj);
+    return token === "{{verification.qr}}" && isImagePlaceholderObject(obj);
+  });
+};
 
 const getObjectToken = (obj) => {
   if (!obj || typeof obj !== "object") return "";
@@ -253,6 +269,8 @@ export const renderDocumentPreviewCanvas = async ({
   canvasElement,
   design,
   tokenValues = {},
+  verificationMode = "preview",
+  officialVerification = null,
   loadImageFn = defaultLoadImage,
   signal = null,
 }) => {
@@ -260,9 +278,40 @@ export const renderDocumentPreviewCanvas = async ({
     throw new Error("Preview canvas element is required.");
   }
 
+  const mode = verificationMode === "official" ? "official" : "preview";
+  if (mode === "official") {
+    const qrDataUrl = officialVerification?.qrDataUrl;
+    if (
+      typeof qrDataUrl !== "string" ||
+      !/^data:image\//i.test(qrDataUrl.trim())
+    ) {
+      throw new Error(
+        "A valid official verification QR image is required for official issuance."
+      );
+    }
+  }
+
   if (signal?.aborted) {
     throw new DOMException("Preview rendering aborted", "AbortError");
   }
+
+  const effectiveTokenValues =
+    mode === "official"
+      ? {
+          ...tokenValues,
+          ...(officialVerification?.verificationCode
+            ? { "{{verification.code}}": officialVerification.verificationCode }
+            : {}),
+          ...(officialVerification?.verificationUrl
+            ? { "{{verification.url}}": officialVerification.verificationUrl }
+            : {}),
+          "{{verification.qr}}": officialVerification.qrDataUrl,
+        }
+      : {
+          ...tokenValues,
+          // Never allow accidental official QR data inside preview mode.
+          "{{verification.qr}}": "",
+        };
 
   const size = getDocumentCanvasSize(design?.canvas);
   const clonedLayout = cloneDocumentLayout(design?.layout);
@@ -302,6 +351,7 @@ export const renderDocumentPreviewCanvas = async ({
     canvas.backgroundColor = backgroundColor;
 
     const currentObjects = [...canvas.getObjects()];
+    let renderedOfficialQrCount = 0;
 
     for (const obj of currentObjects) {
       if (obj.studioHidden) {
@@ -316,6 +366,61 @@ export const renderDocumentPreviewCanvas = async ({
         canvas.remove(obj);
 
         if (isPreviewVerificationQrToken(token)) {
+          if (mode === "official" && token === "{{verification.qr}}") {
+            let qrImg;
+            try {
+              qrImg = await loadImageFn(officialVerification.qrDataUrl);
+            } catch {
+              throw new Error(
+                "Official verification QR image failed to load and cannot be issued."
+              );
+            }
+
+            if (signal?.aborted) {
+              canvas.dispose();
+              throw new DOMException("Preview rendering aborted", "AbortError");
+            }
+
+            if (!qrImg || !qrImg.width || !qrImg.height) {
+              throw new Error(
+                "Official verification QR image has empty dimensions."
+              );
+            }
+
+            const qrScale = Math.min(
+              bounds.width / qrImg.width,
+              bounds.height / qrImg.height
+            );
+
+            const qrBoundsRect = new Rect({
+              left: bounds.left,
+              top: bounds.top,
+              width: bounds.width,
+              height: bounds.height,
+              originX: bounds.originX,
+              originY: bounds.originY,
+              angle: bounds.angle,
+            });
+            const qrCenter = qrBoundsRect.getCenterPoint();
+
+            qrImg.set({
+              left: qrCenter.x,
+              top: qrCenter.y,
+              originX: "center",
+              originY: "center",
+              scaleX: qrScale,
+              scaleY: qrScale,
+              angle: bounds.angle,
+              opacity: bounds.opacity,
+              selectable: false,
+              evented: false,
+            });
+
+            canvas.insertAt(Math.max(0, index), qrImg);
+            renderedOfficialQrCount += 1;
+            continue;
+          }
+
           const fallbackItems = createPlaceholderFallbackObjects({
             bounds,
             label: PREVIEW_ONLY_QR_TEXT,
@@ -327,7 +432,7 @@ export const renderDocumentPreviewCanvas = async ({
           continue;
         }
 
-        const imageUrl = token ? tokenValues[token] : "";
+        const imageUrl = token ? effectiveTokenValues[token] : "";
         if (!imageUrl) {
           const fallbackItems = createPlaceholderFallbackObjects({
             bounds,
@@ -401,7 +506,11 @@ export const renderDocumentPreviewCanvas = async ({
           Boolean(obj.dynamicFieldToken) || obj.text.includes("{{");
 
         if (hasDynamicToken) {
-          const nextText = resolvePreviewTokens(obj.text, tokenValues);
+          const nextText = resolvePreviewTokens(
+            obj.text,
+            effectiveTokenValues,
+            { verificationMode: mode }
+          );
           const nextProps = { text: nextText };
 
           if (
@@ -417,6 +526,12 @@ export const renderDocumentPreviewCanvas = async ({
       }
     }
 
+    if (mode === "official" && renderedOfficialQrCount === 0) {
+      throw new Error(
+        "The selected Active Default design does not include a visible Verification QR placeholder ({{verification.qr}}). Add and save a Verification QR field in Document Studio before issuing."
+      );
+    }
+
     canvas.renderAll();
 
     return {
@@ -424,6 +539,8 @@ export const renderDocumentPreviewCanvas = async ({
       size,
       warnings,
       customProps: CUSTOM_PROPS,
+      verificationMode: mode,
+      officialQrRenderedCount: renderedOfficialQrCount,
     };
   } catch (error) {
     canvas.dispose();
@@ -436,5 +553,6 @@ export default {
   cloneDocumentLayout,
   resolvePreviewTokens,
   isPreviewVerificationQrToken,
+  hasVisibleOfficialQrPlaceholder,
   renderDocumentPreviewCanvas,
 };

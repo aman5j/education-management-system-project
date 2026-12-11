@@ -16,6 +16,7 @@ import {
 import documentDesignService from "../../../services/documentDesignService";
 import certificateDesignService from "../../../services/certificateDesignService";
 import { getDocumentTypes } from "../../../document-studio/registry/documentTypes";
+import DocumentIssuanceHistoryTab from "./components/DocumentIssuanceHistoryTab";
 import "./DocumentStudio.css";
 
 const DOCUMENT_TYPES = getDocumentTypes();
@@ -63,6 +64,7 @@ const DocumentStudio = () => {
   const [selectedType, setSelectedType] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [activeView, setActiveView] = useState("designs");
 
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState("");
@@ -405,19 +407,49 @@ const openEditor = (design) => {
           </p>
         </div>
 
-        <button
-          type="button"
-          className="ds-primary-button"
-          onClick={() => {
-            setError("");
-            setSuccess("");
-            setShowCreate(true);
-          }}
-        >
-          <FiPlus />
-          Create Design
-        </button>
+        <div className="ds-heading-actions">
+          <div className="ds-view-tabs" role="tablist" aria-label="Document Studio views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === "designs"}
+              className={`ds-view-tab ${activeView === "designs" ? "active" : ""}`}
+              onClick={() => setActiveView("designs")}
+            >
+              Saved Designs
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === "history"}
+              className={`ds-view-tab ${activeView === "history" ? "active" : ""}`}
+              onClick={() => setActiveView("history")}
+            >
+              Issuance History
+            </button>
+          </div>
+
+          {activeView === "designs" && (
+            <button
+              type="button"
+              className="ds-primary-button"
+              onClick={() => {
+                setError("");
+                setSuccess("");
+                setShowCreate(true);
+              }}
+            >
+              <FiPlus />
+              Create Design
+            </button>
+          )}
+        </div>
       </div>
+
+      {activeView === "history" ? (
+        <DocumentIssuanceHistoryTab />
+      ) : (
+        <>
 
       <div className="ds-stat-grid">
         <div className="ds-stat-card">
@@ -718,6 +750,8 @@ const openEditor = (design) => {
           </div>
         )}
       </section>
+        </>
+      )}
 
       {showCreate && (
         <div

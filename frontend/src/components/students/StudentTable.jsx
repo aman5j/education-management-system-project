@@ -11,6 +11,7 @@ import {
   // FiFileText,
   FiTrash2,
   FiCreditCard,
+  FiShield,
 } from "react-icons/fi";
 
 import { Link } from "react-router-dom";
@@ -34,6 +35,7 @@ import {
 } from "../../services/receiptService";
 
 import { downloadPaymentReceiptFromDocumentStudio } from "../../utils/downloadPaymentReceiptFromDocumentStudio";
+import { runOfficialIssuanceAction } from "../../utils/officialIssuanceUiAction";
 
 const StudentTable = ({
   canUpdateStudent = false,
@@ -57,6 +59,8 @@ const StudentTable = ({
 }) => {
   const [downloadingReceiptStudentId, setDownloadingReceiptStudentId] =
     useState("");
+  const [issuingReceiptStudentId, setIssuingReceiptStudentId] = useState("");
+  const [issuanceStepLabel, setIssuanceStepLabel] = useState("");
   const renderSortIcon = (
     field
   ) => {
@@ -126,6 +130,61 @@ const handleDownloadReceipt = async (student) => {
     notification.error(getApiErrorMessage(error));
   } finally {
     setDownloadingReceiptStudentId("");
+  }
+};
+
+const handleIssueLatestReceipt = async (student) => {
+  if (issuingReceiptStudentId || downloadingReceiptStudentId) {
+    return;
+  }
+
+  try {
+    if (!student?._id) {
+      notification.warning("Student information is missing.");
+      return;
+    }
+
+    setIssuingReceiptStudentId(student._id);
+    setIssuanceStepLabel("Finding latest verified payment");
+
+    const response = await getStudentPayments(student._id);
+    const data = response?.data?.data;
+    const payments = Array.isArray(data?.payments)
+      ? data.payments
+      : Array.isArray(response?.data?.payments)
+        ? response.data.payments
+        : [];
+
+    const verifiedPayments = payments.filter(
+      (payment) => payment.status === "Verified"
+    );
+
+    if (!verifiedPayments.length) {
+      await notification.alert({
+        title: "No receipt available",
+        text: "No verified payment receipt is available for this student.",
+        icon: "info",
+      });
+      return;
+    }
+
+    const latestPayment = [...verifiedPayments].sort(
+      (a, b) =>
+        new Date(b.payment_date || 0).getTime() -
+        new Date(a.payment_date || 0).getTime()
+    )[0];
+
+    await runOfficialIssuanceAction({
+      documentType: "paymentReceipt",
+      recordOrId: latestPayment._id,
+      subjectLabel: latestPayment.receipt_no || student.rollNo || "",
+      onStepChange: setIssuanceStepLabel,
+    });
+  } catch (error) {
+    notification.error(getApiErrorMessage(error));
+  } finally {
+    setIssuingReceiptStudentId("");
+    setIssuanceStepLabel("");
   }
 };
 
@@ -409,19 +468,41 @@ const handleDownloadReceipt = async (student) => {
 
                       
                       {canViewPayments && (
-                        <button
-                          className="tooltip"
-                          data-tooltip={
-                            downloadingReceiptStudentId === student._id
-                              ? "Preparing Receipt..."
-                              : "Download Latest Verified Receipt"
-                          }
-                          disabled={Boolean(downloadingReceiptStudentId)}
-                          type="button"
-                          onClick={() => handleDownloadReceipt(student)}
-                        >
-                          <FiDownload />
-                        </button>
+                        <>
+                          <button
+                            className="tooltip"
+                            data-tooltip={
+                              downloadingReceiptStudentId === student._id
+                                ? "Preparing Preview Receipt..."
+                                : "Download Latest Verified Receipt (Preview PDF)"
+                            }
+                            disabled={
+                              Boolean(downloadingReceiptStudentId) ||
+                              Boolean(issuingReceiptStudentId)
+                            }
+                            type="button"
+                            onClick={() => handleDownloadReceipt(student)}
+                          >
+                            <FiDownload />
+                          </button>
+
+                          <button
+                            className="tooltip"
+                            data-tooltip={
+                              issuingReceiptStudentId === student._id
+                                ? issuanceStepLabel || "Issuing..."
+                                : "Issue Official Latest Verified Receipt (Ledger + QR)"
+                            }
+                            disabled={
+                              Boolean(downloadingReceiptStudentId) ||
+                              Boolean(issuingReceiptStudentId)
+                            }
+                            type="button"
+                            onClick={() => handleIssueLatestReceipt(student)}
+                          >
+                            <FiShield />
+                          </button>
+                        </>
                       )}
 
 

@@ -6,6 +6,11 @@ import {
   createDocumentPdfBlob,
   downloadDocumentPdfBlob,
 } from "../core/documentPdfRenderer.js";
+import {
+  assertDesignSupportsOfficialQr,
+  buildOfficialDesignSnapshot,
+  renderAndBuildOfficialPdfBlob,
+} from "../core/officialDesignHelper.js";
 
 export const NO_ACTIVE_DEFAULT_PAYMENT_RECEIPT_DESIGN_ERROR =
   "No Active Default Payment Receipt design found. Open Document Studio, activate your Payment Receipt design, and select Set Default.";
@@ -108,6 +113,177 @@ const defaultCreateCanvasElement = () => {
   return document.createElement("canvas");
 };
 
+const loadAndValidatePaymentReceiptDesignAndData = async ({
+  paymentOrId,
+  getDesignsFn,
+  getDesignFn,
+  loadPaymentReceiptPreviewDataFn,
+  requireOfficialQrPlaceholder = false,
+}) => {
+  const paymentId = extractPaymentRecordId(paymentOrId);
+  if (!paymentId) {
+    throw new Error("Payment ID is required to download the Payment Receipt.");
+  }
+
+  const listResponse = await getDesignsFn({
+    documentType: "paymentReceipt",
+    status: "Active",
+  });
+
+  const candidates = extractDesignList(listResponse);
+  const activeDefaultSummary =
+    selectActiveDefaultPaymentReceiptDesign(candidates);
+  const selectedDesignId = extractDesignId(activeDefaultSummary);
+
+  if (!selectedDesignId) {
+    throw new Error(NO_ACTIVE_DEFAULT_PAYMENT_RECEIPT_DESIGN_ERROR);
+  }
+
+  const detailResponse = await getDesignFn(selectedDesignId);
+  const fullDesign = extractDesignDetail(detailResponse);
+  const fullDesignId = extractDesignId(fullDesign);
+
+  if (
+    !fullDesign ||
+    !fullDesignId ||
+    fullDesign.documentType !== "paymentReceipt" ||
+    fullDesign.status !== "Active" ||
+    fullDesign.isDefault !== true
+  ) {
+    throw new Error(NO_ACTIVE_DEFAULT_PAYMENT_RECEIPT_DESIGN_ERROR);
+  }
+
+  if (!validateCanvasDimensions(fullDesign.canvas)) {
+    throw new Error(
+      "The Active Default Payment Receipt design has invalid page dimensions. Open Document Studio and save valid dimensions."
+    );
+  }
+
+  if (
+    !fullDesign.layout ||
+    typeof fullDesign.layout !== "object" ||
+    Array.isArray(fullDesign.layout) ||
+    !fullDesign.layout.fabric ||
+    typeof fullDesign.layout.fabric !== "object" ||
+    !Array.isArray(fullDesign.layout.fabric.objects)
+  ) {
+    throw new Error(
+      "The Active Default Payment Receipt design has no saved layout. Open Document Studio, design the receipt layout, and save it before downloading."
+    );
+  }
+
+  if (requireOfficialQrPlaceholder) {
+    assertDesignSupportsOfficialQr(fullDesign);
+  }
+
+  const previewData = await loadPaymentReceiptPreviewDataFn(paymentId);
+
+  if (
+    previewData?.relations &&
+    (!previewData.relations.hasStudent || !previewData.relations.hasAdmission)
+  ) {
+    throw new Error(
+      "Payment receipt cannot be generated because the linked student or admission record is missing."
+    );
+  }
+
+  return {
+    sourceRecordId: paymentId,
+    fullDesign: { ...fullDesign, id: fullDesignId },
+    fullDesignId,
+    previewData,
+    designSnapshot: buildOfficialDesignSnapshot({
+      ...fullDesign,
+      id: fullDesignId,
+    }),
+    sourceSnapshot: {
+      recipientName:
+        previewData?.summary?.studentName !== "—"
+          ? previewData?.summary?.studentName || ""
+          : "",
+      recipientCode:
+        previewData?.summary?.rollNo !== "—"
+          ? previewData?.summary?.rollNo || ""
+          : "",
+      documentNumber:
+        previewData?.summary?.receiptNo !== "—"
+          ? previewData?.summary?.receiptNo || ""
+          : "",
+      courseTitle: previewData?.summary?.courseTitle || "",
+      instituteName: previewData?.values?.institute?.name || "",
+    },
+  };
+};
+
+export const createPaymentReceiptOfficialPdfGenerator = ({
+  getDesignsFn,
+  getDesignFn,
+  loadPaymentReceiptPreviewDataFn,
+  renderPreviewCanvasFn = renderDocumentPreviewCanvas,
+  createPdfBlobFn = createDocumentPdfBlob,
+  createCanvasElementFn = defaultCreateCanvasElement,
+} = {}) => {
+  if (
+    typeof getDesignsFn !== "function" ||
+    typeof getDesignFn !== "function" ||
+    typeof loadPaymentReceiptPreviewDataFn !== "function"
+  ) {
+    throw new Error(
+      "Document design and payment receipt provider services are required."
+    );
+  }
+
+  const prepareOfficialContext = (paymentOrId) =>
+    loadAndValidatePaymentReceiptDesignAndData({
+      paymentOrId,
+      getDesignsFn,
+      getDesignFn,
+      loadPaymentReceiptPreviewDataFn,
+      requireOfficialQrPlaceholder: true,
+    });
+
+  const generateOfficialPdf = async ({
+    recordOrId,
+    preloadedContext = null,
+    officialVerification,
+  } = {}) => {
+    const context =
+      preloadedContext || (await prepareOfficialContext(recordOrId));
+    const { fullDesign, previewData } = context;
+
+    const fileBaseName = buildPaymentReceiptPdfFileBaseName({ previewData });
+    const receiptNo =
+      previewData?.summary?.receiptNo && previewData.summary.receiptNo !== "—"
+        ? previewData.summary.receiptNo
+        : "Receipt";
+    const documentTitle = `${fullDesign.name || "Payment Receipt"} - ${receiptNo}`;
+
+    const result = await renderAndBuildOfficialPdfBlob({
+      design: fullDesign,
+      tokenValues: previewData.tokenValues,
+      fileBaseName,
+      documentTitle,
+      officialVerification,
+      renderPreviewCanvasFn,
+      createPdfBlobFn,
+      createCanvasElementFn,
+      sourceWarnings: previewData.warnings || [],
+    });
+
+    return {
+      ...result,
+      receiptNo,
+      designSnapshot: context.designSnapshot,
+      sourceSnapshot: context.sourceSnapshot,
+    };
+  };
+
+  return {
+    prepareOfficialContext,
+    generateOfficialPdf,
+  };
+};
+
 export const createPaymentReceiptPdfDownloader = ({
   getDesignsFn,
   getDesignFn,
@@ -127,71 +303,15 @@ export const createPaymentReceiptPdfDownloader = ({
     );
   }
 
-  return async (paymentOrId) => {
-    const paymentId = extractPaymentRecordId(paymentOrId);
-    if (!paymentId) {
-      throw new Error(
-        "Payment ID is required to download the Payment Receipt."
-      );
-    }
-
-    const listResponse = await getDesignsFn({
-      documentType: "paymentReceipt",
-      status: "Active",
-    });
-
-    const candidates = extractDesignList(listResponse);
-    const activeDefaultSummary =
-      selectActiveDefaultPaymentReceiptDesign(candidates);
-    const selectedDesignId = extractDesignId(activeDefaultSummary);
-
-    if (!selectedDesignId) {
-      throw new Error(NO_ACTIVE_DEFAULT_PAYMENT_RECEIPT_DESIGN_ERROR);
-    }
-
-    const detailResponse = await getDesignFn(selectedDesignId);
-    const fullDesign = extractDesignDetail(detailResponse);
-    const fullDesignId = extractDesignId(fullDesign);
-
-    if (
-      !fullDesign ||
-      !fullDesignId ||
-      fullDesign.documentType !== "paymentReceipt" ||
-      fullDesign.status !== "Active" ||
-      fullDesign.isDefault !== true
-    ) {
-      throw new Error(NO_ACTIVE_DEFAULT_PAYMENT_RECEIPT_DESIGN_ERROR);
-    }
-
-    if (!validateCanvasDimensions(fullDesign.canvas)) {
-      throw new Error(
-        "The Active Default Payment Receipt design has invalid page dimensions. Open Document Studio and save valid dimensions."
-      );
-    }
-
-    if (
-      !fullDesign.layout ||
-      typeof fullDesign.layout !== "object" ||
-      Array.isArray(fullDesign.layout) ||
-      !fullDesign.layout.fabric ||
-      typeof fullDesign.layout.fabric !== "object" ||
-      !Array.isArray(fullDesign.layout.fabric.objects)
-    ) {
-      throw new Error(
-        "The Active Default Payment Receipt design has no saved layout. Open Document Studio, design the receipt layout, and save it before downloading."
-      );
-    }
-
-    const previewData = await loadPaymentReceiptPreviewDataFn(paymentId);
-
-    if (
-      previewData?.relations &&
-      (!previewData.relations.hasStudent || !previewData.relations.hasAdmission)
-    ) {
-      throw new Error(
-        "Payment receipt cannot be generated because the linked student or admission record is missing."
-      );
-    }
+  const downloadPreview = async (paymentOrId) => {
+    const { fullDesign, fullDesignId, previewData } =
+      await loadAndValidatePaymentReceiptDesignAndData({
+        paymentOrId,
+        getDesignsFn,
+        getDesignFn,
+        loadPaymentReceiptPreviewDataFn,
+        requireOfficialQrPlaceholder: false,
+      });
 
     const designSnapshot = {
       ...fullDesign,
@@ -210,6 +330,7 @@ export const createPaymentReceiptPdfDownloader = ({
         canvasElement,
         design: designSnapshot,
         tokenValues: previewData.tokenValues,
+        verificationMode: "preview",
       });
 
       const fileBaseName = buildPaymentReceiptPdfFileBaseName({
@@ -252,6 +373,20 @@ export const createPaymentReceiptPdfDownloader = ({
       }
     }
   };
+
+  const official = createPaymentReceiptOfficialPdfGenerator({
+    getDesignsFn,
+    getDesignFn,
+    loadPaymentReceiptPreviewDataFn,
+    renderPreviewCanvasFn,
+    createPdfBlobFn,
+    createCanvasElementFn,
+  });
+
+  downloadPreview.prepareOfficialContext = official.prepareOfficialContext;
+  downloadPreview.generateOfficialPdf = official.generateOfficialPdf;
+
+  return downloadPreview;
 };
 
 export default {
@@ -259,5 +394,6 @@ export default {
   extractPaymentRecordId,
   selectActiveDefaultPaymentReceiptDesign,
   buildPaymentReceiptPdfFileBaseName,
+  createPaymentReceiptOfficialPdfGenerator,
   createPaymentReceiptPdfDownloader,
 };

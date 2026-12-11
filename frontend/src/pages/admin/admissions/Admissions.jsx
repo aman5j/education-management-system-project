@@ -7,6 +7,7 @@ import { hasPermission } from "../../../utils/permissions";
 import { getAssetUrl } from "../../../utils/assetUrl";
 import { downloadStudentIdCardFromDocumentStudio } from "../../../utils/downloadStudentIdCardFromDocumentStudio";
 import { downloadAdmissionFormFromDocumentStudio } from "../../../utils/downloadAdmissionFormFromDocumentStudio";
+import { runOfficialIssuanceAction } from "../../../utils/officialIssuanceUiAction";
 
 import Pagination from "../../../components/common/Pagination";
 import notification from "../../../utils/notification";
@@ -17,11 +18,13 @@ import {
 import "../../../styles/AdmissionManagement.css";
 
 import {
+  FiCheckCircle,
   FiEdit2,
   FiEye,
   FiPlus,
   FiRefreshCw,
   FiSearch,
+  FiShield,
   FiTrash2,
 } from "react-icons/fi";
 import { FaIdCard } from "react-icons/fa6";
@@ -72,6 +75,8 @@ const Admissions = () => {
   const [downloadingIdCard, setDownloadingIdCard] = useState("");
   const [downloadingAdmissionForm, setDownloadingAdmissionForm] =
     useState("");
+  const [issuingDocument, setIssuingDocument] = useState("");
+  const [issuanceStepLabel, setIssuanceStepLabel] = useState("");
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -193,6 +198,32 @@ const Admissions = () => {
       );
     } finally {
       setDownloadingAdmissionForm("");
+    }
+  };
+
+  const handleIssueOfficialAdmission = async (admission, documentType) => {
+    if (!admission?._id || issuingDocument) return;
+
+    const studentName = [
+      admission.student_id?.firstName,
+      admission.student_id?.surname,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const busyToken = `${documentType}:${admission._id}`;
+
+    try {
+      setIssuingDocument(busyToken);
+      setIssuanceStepLabel("Preparing issuance");
+      await runOfficialIssuanceAction({
+        documentType,
+        recordOrId: admission._id,
+        subjectLabel: studentName || admission.student_id?.rollNo || "",
+        onStepChange: setIssuanceStepLabel,
+      });
+    } finally {
+      setIssuingDocument("");
+      setIssuanceStepLabel("");
     }
   };
 
@@ -431,10 +462,11 @@ const Admissions = () => {
                           <button
                             type="button"
                             className="tooltip"
-                            data-tooltip="Download Admission Form"
-                            title="Download Admission Form"
+                            data-tooltip="Download Preview Admission Form PDF"
+                            title="Download Preview Admission Form PDF"
                             disabled={
-                              downloadingAdmissionForm === admission._id
+                              Boolean(downloadingAdmissionForm) ||
+                              Boolean(issuingDocument)
                             }
                             onClick={() =>
                               handleDownloadAdmissionForm(admission)
@@ -447,15 +479,58 @@ const Admissions = () => {
                             type="button"
                             className="tooltip"
                             data-tooltip={
-                              downloadingIdCard === admission._id
-                                ? "Preparing ID Card..."
-                                : "Download Student ID Card (Document Studio)"
+                              issuingDocument === `admissionForm:${admission._id}`
+                                ? issuanceStepLabel || "Issuing..."
+                                : "Issue Official Admission Form (Ledger + QR)"
                             }
-                            title="Download Student ID Card"
-                            disabled={Boolean(downloadingIdCard)}
+                            title="Issue Official Admission Form"
+                            disabled={Boolean(issuingDocument)}
+                            onClick={() =>
+                              handleIssueOfficialAdmission(
+                                admission,
+                                "admissionForm"
+                              )
+                            }
+                          >
+                            <FiCheckCircle />
+                          </button>
+
+                          <button
+                            type="button"
+                            className="tooltip"
+                            data-tooltip={
+                              downloadingIdCard === admission._id
+                                ? "Preparing Preview ID Card..."
+                                : "Download Preview Student ID Card PDF"
+                            }
+                            title="Download Preview Student ID Card PDF"
+                            disabled={
+                              Boolean(downloadingIdCard) ||
+                              Boolean(issuingDocument)
+                            }
                             onClick={() => handleDownloadIdCard(admission)}
                           >
                             <FaIdCard />
+                          </button>
+
+                          <button
+                            type="button"
+                            className="tooltip"
+                            data-tooltip={
+                              issuingDocument === `studentIdCard:${admission._id}`
+                                ? issuanceStepLabel || "Issuing..."
+                                : "Issue Official Student ID Card (Ledger + QR)"
+                            }
+                            title="Issue Official Student ID Card"
+                            disabled={Boolean(issuingDocument)}
+                            onClick={() =>
+                              handleIssueOfficialAdmission(
+                                admission,
+                                "studentIdCard"
+                              )
+                            }
+                          >
+                            <FiShield />
                           </button>
                         </div>
                       </td>

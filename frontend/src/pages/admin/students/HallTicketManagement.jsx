@@ -11,6 +11,7 @@ import {
   FiPlus,
   FiRefreshCw,
   FiSearch,
+  FiShield,
   FiSlash,
   FiUsers,
   FiX,
@@ -19,6 +20,7 @@ import {
 import { getCourses } from "../../../services/courseService";
 import { getExams } from "../../../services/examService";
 import { downloadHallTicketFromDocumentStudio } from "../../../utils/downloadHallTicketFromDocumentStudio";
+import { runOfficialIssuanceAction } from "../../../utils/officialIssuanceUiAction";
 
 import {
   getHallTickets,
@@ -283,6 +285,8 @@ export default function HallTicketManagement() {
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [loadingTickets, setLoadingTickets] = useState(false);
   const [downloadingTicketId, setDownloadingTicketId] = useState("");
+  const [issuingTicketId, setIssuingTicketId] = useState("");
+  const [issuanceStepLabel, setIssuanceStepLabel] = useState("");
   const [saving, setSaving] = useState(false);
 
   const [reissueTicket, setReissueTicket] = useState(null);
@@ -674,6 +678,38 @@ export default function HallTicketManagement() {
       notification.error(getErrorMessage(error));
     } finally {
       setDownloadingTicketId("");
+    }
+  };
+
+  const handleIssueOfficialTicket = async (ticket) => {
+    if (!ticket?._id || issuingTicketId || downloadingTicketId) return;
+
+    if (ticket.status === "Cancelled") {
+      notification.warning(
+        "A cancelled hall ticket cannot be officially issued."
+      );
+      return;
+    }
+
+    if (ticket.status !== "Active") {
+      notification.warning(
+        "Only Active hall tickets can be officially issued."
+      );
+      return;
+    }
+
+    try {
+      setIssuingTicketId(ticket._id);
+      setIssuanceStepLabel("Preparing issuance");
+      await runOfficialIssuanceAction({
+        documentType: "hallTicket",
+        recordOrId: ticket._id,
+        subjectLabel: `${getFullName(ticket.student_id)} (${ticket.hallTicketNo})`,
+        onStepChange: setIssuanceStepLabel,
+      });
+    } finally {
+      setIssuingTicketId("");
+      setIssuanceStepLabel("");
     }
   };
 
@@ -1257,7 +1293,8 @@ export default function HallTicketManagement() {
                           disabled={
                             cancelled ||
                             ticket.status !== "Active" ||
-                            Boolean(downloadingTicketId)
+                            Boolean(downloadingTicketId) ||
+                            Boolean(issuingTicketId)
                           }
                           onClick={() => handleDownloadPDF(ticket)}
                           title={
@@ -1265,13 +1302,37 @@ export default function HallTicketManagement() {
                               ? "Cancelled tickets cannot be downloaded"
                               : ticket.status !== "Active"
                                 ? "Only Active tickets can be downloaded"
-                                : "Download PDF"
+                                : "Download Preview PDF (not officially issued)"
                           }
                         >
                           <FiDownload />{" "}
                           {downloadingTicketId === ticket._id
                             ? "Preparing..."
-                            : "PDF"}
+                            : "Preview PDF"}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="tablebtn accept"
+                          disabled={
+                            cancelled ||
+                            ticket.status !== "Active" ||
+                            Boolean(downloadingTicketId) ||
+                            Boolean(issuingTicketId)
+                          }
+                          onClick={() => handleIssueOfficialTicket(ticket)}
+                          title={
+                            cancelled
+                              ? "Cancelled tickets cannot be issued"
+                              : ticket.status !== "Active"
+                                ? "Only Active tickets can be issued"
+                                : "Issue Official Hall Ticket (Ledger + QR)"
+                          }
+                        >
+                          <FiShield />{" "}
+                          {issuingTicketId === ticket._id
+                            ? issuanceStepLabel || "Issuing..."
+                            : "Issue Official"}
                         </button>
 
                         {ticket.status === "Active" && (

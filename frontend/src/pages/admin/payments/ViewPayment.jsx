@@ -21,6 +21,7 @@ import {
   FiDownload,
   FiEdit,
   FiFileText,
+  FiShield,
 } from "react-icons/fi";
 
 import {
@@ -28,6 +29,7 @@ import {
 } from "../../../services/paymentService";
 
 import { downloadPaymentReceiptFromDocumentStudio } from "../../../utils/downloadPaymentReceiptFromDocumentStudio";
+import { runOfficialIssuanceAction } from "../../../utils/officialIssuanceUiAction";
 
 import {
   getAssetUrl,
@@ -64,6 +66,8 @@ const ViewPayment = () => {
 
   const [downloadingReceipt, setDownloadingReceipt] =
     useState(false);
+  const [issuingReceipt, setIssuingReceipt] = useState(false);
+  const [issuanceStepLabel, setIssuanceStepLabel] = useState("");
 
   /*
   |--------------------------------------------------------------------------
@@ -247,6 +251,31 @@ const handleDownloadReceipt = async () => {
   }
 };
 
+const handleIssueOfficialReceipt = async () => {
+  if (!payment?._id || issuingReceipt || downloadingReceipt) return;
+
+  if (payment.status !== "Verified") {
+    notification.warning(
+      "Official receipt can only be issued for verified payments."
+    );
+    return;
+  }
+
+  try {
+    setIssuingReceipt(true);
+    setIssuanceStepLabel("Preparing issuance");
+    await runOfficialIssuanceAction({
+      documentType: "paymentReceipt",
+      recordOrId: payment._id,
+      subjectLabel: payment.receipt_no || "",
+      onStepChange: setIssuanceStepLabel,
+    });
+  } finally {
+    setIssuingReceipt(false);
+    setIssuanceStepLabel("");
+  }
+};
+
   /*
   |--------------------------------------------------------------------------
   | Loading
@@ -322,18 +351,35 @@ const handleDownloadReceipt = async () => {
         <div className="payment-view-header-actions">
           {payment.status ===
             "Verified" && (
-            <button
-              type="button"
-              className="payment-primary-button"
-              disabled={downloadingReceipt}
-              title="Download receipt using your institute's Active Default Payment Receipt design"
-              onClick={
-                handleDownloadReceipt
-              }
-            >
-              <FiDownload />
-              {downloadingReceipt ? "Preparing Receipt..." : "Download Receipt"}
-            </button>
+            <>
+              <button
+                type="button"
+                className="payment-secondary-button"
+                disabled={downloadingReceipt || issuingReceipt}
+                title="Download Preview Receipt PDF (not officially issued)"
+                onClick={
+                  handleDownloadReceipt
+                }
+              >
+                <FiDownload />
+                {downloadingReceipt ? "Preparing Preview..." : "Download Preview PDF"}
+              </button>
+
+              <button
+                type="button"
+                className="payment-primary-button"
+                disabled={downloadingReceipt || issuingReceipt}
+                title="Issue Official Payment Receipt with verification QR and private backend storage"
+                onClick={
+                  handleIssueOfficialReceipt
+                }
+              >
+                <FiShield />
+                {issuingReceipt
+                  ? issuanceStepLabel || "Issuing Receipt..."
+                  : "Issue Official Document"}
+              </button>
+            </>
           )}
 
             {canManagePayments && (

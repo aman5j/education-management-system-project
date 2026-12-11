@@ -6,6 +6,11 @@ import {
   createDocumentPdfBlob,
   downloadDocumentPdfBlob,
 } from "../core/documentPdfRenderer.js";
+import {
+  assertDesignSupportsOfficialQr,
+  buildOfficialDesignSnapshot,
+  renderAndBuildOfficialPdfBlob,
+} from "../core/officialDesignHelper.js";
 
 export const NO_ACTIVE_DEFAULT_ADMISSION_DESIGN_ERROR =
   "No Active Default Admission Form design found. Please open Document Studio, activate an Admission Form design, and set it as Default.";
@@ -59,6 +64,159 @@ const defaultCreateCanvasElement = () => {
   return document.createElement("canvas");
 };
 
+const loadAndValidateAdmissionDesignAndData = async ({
+  admission,
+  getDesignsFn,
+  getDesignFn,
+  loadAdmissionPreviewDataFn,
+  requireOfficialQrPlaceholder = false,
+}) => {
+  const admissionId = extractAdmissionRecordId(admission);
+  if (!admissionId) {
+    throw new Error("Admission ID is required to download the Admission Form.");
+  }
+
+  const listResponse = await getDesignsFn({
+    documentType: "admissionForm",
+    status: "Active",
+  });
+
+  const candidates = Array.isArray(listResponse?.data)
+    ? listResponse.data
+    : [];
+  const activeDefaultSummary = selectActiveDefaultAdmissionDesign(candidates);
+
+  if (!activeDefaultSummary?.id) {
+    throw new Error(NO_ACTIVE_DEFAULT_ADMISSION_DESIGN_ERROR);
+  }
+
+  const detailResponse = await getDesignFn(activeDefaultSummary.id);
+  const fullDesign = detailResponse?.data || null;
+
+  if (
+    !fullDesign ||
+    fullDesign.documentType !== "admissionForm" ||
+    fullDesign.status !== "Active" ||
+    fullDesign.isDefault !== true
+  ) {
+    throw new Error(NO_ACTIVE_DEFAULT_ADMISSION_DESIGN_ERROR);
+  }
+
+  if (
+    !fullDesign.layout ||
+    typeof fullDesign.layout !== "object" ||
+    !fullDesign.layout.fabric ||
+    typeof fullDesign.layout.fabric !== "object"
+  ) {
+    throw new Error(
+      "The Active Default Admission Form design has no saved layout. Open Document Studio, edit the template, and save it before downloading."
+    );
+  }
+
+  if (requireOfficialQrPlaceholder) {
+    assertDesignSupportsOfficialQr(fullDesign);
+  }
+
+  const previewData = await loadAdmissionPreviewDataFn(admissionId);
+
+  return {
+    sourceRecordId: admissionId,
+    fullDesign,
+    previewData,
+    designSnapshot: buildOfficialDesignSnapshot(fullDesign),
+    sourceSnapshot: {
+      recipientName:
+        previewData?.summary?.studentName !== "—"
+          ? previewData?.summary?.studentName || ""
+          : "",
+      recipientCode:
+        previewData?.summary?.rollNo !== "—"
+          ? previewData?.summary?.rollNo || ""
+          : "",
+      documentNumber:
+        previewData?.summary?.rollNo !== "—"
+          ? previewData?.summary?.rollNo || ""
+          : "",
+      courseTitle: previewData?.summary?.courseTitle || "",
+      instituteName: previewData?.values?.institute?.name || "",
+    },
+  };
+};
+
+export const createAdmissionFormOfficialPdfGenerator = ({
+  getDesignsFn,
+  getDesignFn,
+  loadAdmissionPreviewDataFn,
+  renderPreviewCanvasFn = renderDocumentPreviewCanvas,
+  createPdfBlobFn = createDocumentPdfBlob,
+  createCanvasElementFn = defaultCreateCanvasElement,
+} = {}) => {
+  if (
+    typeof getDesignsFn !== "function" ||
+    typeof getDesignFn !== "function" ||
+    typeof loadAdmissionPreviewDataFn !== "function"
+  ) {
+    throw new Error(
+      "Document design and admission preview services are required."
+    );
+  }
+
+  const prepareOfficialContext = (admissionOrId) =>
+    loadAndValidateAdmissionDesignAndData({
+      admission:
+        typeof admissionOrId === "string"
+          ? { _id: admissionOrId }
+          : admissionOrId,
+      getDesignsFn,
+      getDesignFn,
+      loadAdmissionPreviewDataFn,
+      requireOfficialQrPlaceholder: true,
+    });
+
+  const generateOfficialPdf = async ({
+    recordOrId,
+    preloadedContext = null,
+    officialVerification,
+  } = {}) => {
+    const context =
+      preloadedContext || (await prepareOfficialContext(recordOrId));
+    const { fullDesign, previewData } = context;
+
+    const fileBaseName = buildAdmissionPdfFileBaseName({
+      previewData,
+      admission: typeof recordOrId === "object" ? recordOrId : null,
+    });
+    const studentName = previewData?.summary?.studentName;
+    const documentTitle =
+      studentName && studentName !== "—"
+        ? `${fullDesign.name || "Admission Form"} - ${studentName}`
+        : fullDesign.name || "Admission Form";
+
+    const result = await renderAndBuildOfficialPdfBlob({
+      design: fullDesign,
+      tokenValues: previewData.tokenValues,
+      fileBaseName,
+      documentTitle,
+      officialVerification,
+      renderPreviewCanvasFn,
+      createPdfBlobFn,
+      createCanvasElementFn,
+      sourceWarnings: previewData.warnings || [],
+    });
+
+    return {
+      ...result,
+      designSnapshot: context.designSnapshot,
+      sourceSnapshot: context.sourceSnapshot,
+    };
+  };
+
+  return {
+    prepareOfficialContext,
+    generateOfficialPdf,
+  };
+};
+
 export const createAdmissionFormPdfDownloader = ({
   getDesignsFn,
   getDesignFn,
@@ -78,50 +236,16 @@ export const createAdmissionFormPdfDownloader = ({
     );
   }
 
-  return async (admission) => {
-    const admissionId = extractAdmissionRecordId(admission);
-    if (!admissionId) {
-      throw new Error("Admission ID is required to download the Admission Form.");
-    }
+  const downloadPreview = async (admission) => {
+    const { fullDesign, previewData } =
+      await loadAndValidateAdmissionDesignAndData({
+        admission,
+        getDesignsFn,
+        getDesignFn,
+        loadAdmissionPreviewDataFn,
+        requireOfficialQrPlaceholder: false,
+      });
 
-    const listResponse = await getDesignsFn({
-      documentType: "admissionForm",
-      status: "Active",
-    });
-
-    const candidates = Array.isArray(listResponse?.data)
-      ? listResponse.data
-      : [];
-    const activeDefaultSummary = selectActiveDefaultAdmissionDesign(candidates);
-
-    if (!activeDefaultSummary?.id) {
-      throw new Error(NO_ACTIVE_DEFAULT_ADMISSION_DESIGN_ERROR);
-    }
-
-    const detailResponse = await getDesignFn(activeDefaultSummary.id);
-    const fullDesign = detailResponse?.data || null;
-
-    if (
-      !fullDesign ||
-      fullDesign.documentType !== "admissionForm" ||
-      fullDesign.status !== "Active" ||
-      fullDesign.isDefault !== true
-    ) {
-      throw new Error(NO_ACTIVE_DEFAULT_ADMISSION_DESIGN_ERROR);
-    }
-
-    if (
-      !fullDesign.layout ||
-      typeof fullDesign.layout !== "object" ||
-      !fullDesign.layout.fabric ||
-      typeof fullDesign.layout.fabric !== "object"
-    ) {
-      throw new Error(
-        "The Active Default Admission Form design has no saved layout. Open Document Studio, edit the template, and save it before downloading."
-      );
-    }
-
-    const previewData = await loadAdmissionPreviewDataFn(admissionId);
     const designSnapshot = {
       ...fullDesign,
       canvas: fullDesign.canvas ? { ...fullDesign.canvas } : undefined,
@@ -138,6 +262,7 @@ export const createAdmissionFormPdfDownloader = ({
         canvasElement,
         design: designSnapshot,
         tokenValues: previewData.tokenValues,
+        verificationMode: "preview",
       });
 
       const fileBaseName = buildAdmissionPdfFileBaseName({
@@ -180,6 +305,20 @@ export const createAdmissionFormPdfDownloader = ({
       }
     }
   };
+
+  const official = createAdmissionFormOfficialPdfGenerator({
+    getDesignsFn,
+    getDesignFn,
+    loadAdmissionPreviewDataFn,
+    renderPreviewCanvasFn,
+    createPdfBlobFn,
+    createCanvasElementFn,
+  });
+
+  downloadPreview.prepareOfficialContext = official.prepareOfficialContext;
+  downloadPreview.generateOfficialPdf = official.generateOfficialPdf;
+
+  return downloadPreview;
 };
 
 export default {
@@ -187,5 +326,6 @@ export default {
   extractAdmissionRecordId,
   selectActiveDefaultAdmissionDesign,
   buildAdmissionPdfFileBaseName,
+  createAdmissionFormOfficialPdfGenerator,
   createAdmissionFormPdfDownloader,
 };

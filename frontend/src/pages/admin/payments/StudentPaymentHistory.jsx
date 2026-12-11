@@ -18,6 +18,7 @@ import {
   FiEye,
   FiMessageCircle,
   FiShare2,
+  FiShield,
 } from "react-icons/fi";
 
 import {
@@ -25,6 +26,7 @@ import {
 } from "../../../services/paymentService";
 
 import { downloadPaymentReceiptFromDocumentStudio } from "../../../utils/downloadPaymentReceiptFromDocumentStudio";
+import { runOfficialIssuanceAction } from "../../../utils/officialIssuanceUiAction";
 import notification, {
   getApiErrorMessage,
 } from "../../../utils/notification";
@@ -68,6 +70,8 @@ const StudentPaymentHistory = () => {
 
   const [downloadingPaymentId, setDownloadingPaymentId] =
     useState("");
+  const [issuingPaymentId, setIssuingPaymentId] = useState("");
+  const [issuanceStepLabel, setIssuanceStepLabel] = useState("");
 
   useEffect(() => {
     const loadHistory = async () => {
@@ -205,6 +209,33 @@ const handleDownloadReceipt = async (payment) => {
     notification.error(getApiErrorMessage(downloadError));
   } finally {
     setDownloadingPaymentId("");
+  }
+};
+
+const handleIssueOfficialReceipt = async (payment) => {
+  if (!payment?._id || issuingPaymentId || downloadingPaymentId) {
+    return;
+  }
+
+  if (payment.status !== "Verified") {
+    notification.warning(
+      "Official receipt can only be issued for verified payments."
+    );
+    return;
+  }
+
+  try {
+    setIssuingPaymentId(payment._id);
+    setIssuanceStepLabel("Preparing issuance");
+    await runOfficialIssuanceAction({
+      documentType: "paymentReceipt",
+      recordOrId: payment._id,
+      subjectLabel: payment.receipt_no || "",
+      onStepChange: setIssuanceStepLabel,
+    });
+  } finally {
+    setIssuingPaymentId("");
+    setIssuanceStepLabel("");
   }
 };
 
@@ -1259,17 +1290,39 @@ const handleShareWhatsApp = () => {
                               <button
                                 type="button"
                                 className="payment-action-button"
-                                disabled={Boolean(downloadingPaymentId)}
+                                disabled={
+                                  Boolean(downloadingPaymentId) ||
+                                  Boolean(issuingPaymentId)
+                                }
                                 title={
                                   downloadingPaymentId === payment._id
-                                    ? "Preparing Payment Receipt..."
-                                    : "Download Receipt (Document Studio Active Default)"
+                                    ? "Preparing Preview Payment Receipt..."
+                                    : "Download Preview Receipt PDF"
                                 }
                                 onClick={() =>
                                   handleDownloadReceipt(payment)
                                 }
                               >
                                 <FiDownload />
+                              </button>
+
+                              <button
+                                type="button"
+                                className="payment-action-button"
+                                disabled={
+                                  Boolean(downloadingPaymentId) ||
+                                  Boolean(issuingPaymentId)
+                                }
+                                title={
+                                  issuingPaymentId === payment._id
+                                    ? issuanceStepLabel || "Issuing..."
+                                    : "Issue Official Payment Receipt (Ledger + QR)"
+                                }
+                                onClick={() =>
+                                  handleIssueOfficialReceipt(payment)
+                                }
+                              >
+                                <FiShield />
                               </button>
 
                               {/* Share Receipt */}
