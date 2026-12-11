@@ -226,6 +226,8 @@ export const createPaymentReceiptPdfDownloader = ({
         fileName: fileBaseName,
         documentTitle,
         multiplier: 3,
+        imageFormat: "jpeg",
+        imageQuality: 0.89,
       });
 
       downloadPdfBlobFn(pdfBlob, fileBaseName);

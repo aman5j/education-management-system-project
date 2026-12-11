@@ -513,6 +513,8 @@ test("loads full payment via getPayment(id), renders Active Default Document Stu
   assert.ok(downloadedBlob instanceof Blob);
   assert.equal(downloadedBlob.type, "application/pdf");
   assert.equal(pdfArgs?.multiplier, 3);
+  assert.equal(pdfArgs?.imageFormat, "jpeg");
+  assert.equal(pdfArgs?.imageQuality, 0.89);
   assert.equal(disposedOnSuccess, true);
   assert.equal(JSON.stringify(savedDesign.layout), originalLayoutSnapshot);
 

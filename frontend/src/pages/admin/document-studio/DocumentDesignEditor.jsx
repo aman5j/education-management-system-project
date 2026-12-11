@@ -1438,6 +1438,8 @@ const handleObjectMoving = useCallback((event) => {
         fileName: design.name,
         documentTitle: design.name,
         multiplier: 3,
+        imageFormat: "jpeg",
+        imageQuality: 0.89,
       });
 
       downloadDocumentPdfBlob(blob, design.name);
