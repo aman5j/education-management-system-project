@@ -352,6 +352,9 @@ test("loads fresh admission data, renders Document Studio layout with preview-on
   assert.equal(result.verificationPreviewOnly, true);
   assert.equal(pdfCallArgs?.fileName, "Admission-Form-RN_2026_07");
   assert.equal(pdfCallArgs?.documentTitle, "Studio Admission 2026 - Ananya Verma");
+  assert.equal(pdfCallArgs?.multiplier, 3);
+  assert.equal(pdfCallArgs?.imageFormat, "jpeg");
+  assert.equal(pdfCallArgs?.imageQuality, 0.89);
   assert.equal(disposedOnSuccess, true);
   assert.equal(JSON.stringify(savedDesign.layout), originalSnapshot);
 });

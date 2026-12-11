@@ -45,6 +45,7 @@ import PrintLayoutGuides from "./components/PrintLayoutGuides";
 import WorkspaceGrid from "./components/WorkspaceGrid";
 import DynamicFieldLibrary from "./components/DynamicFieldLibrary";
 import AdmissionFormPreviewModal from "./components/AdmissionFormPreviewModal";
+import PaymentReceiptPreviewModal from "./components/PaymentReceiptPreviewModal";
 
 import {
   DEFAULT_GRID_SPACING,
@@ -219,6 +220,7 @@ const DocumentDesignEditor = () => {
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [admissionPreviewOpen, setAdmissionPreviewOpen] = useState(false);
+  const [paymentPreviewOpen, setPaymentPreviewOpen] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [canvasReady, setCanvasReady] = useState(false);
@@ -1436,10 +1438,14 @@ const handleObjectMoving = useCallback((event) => {
         fileName: design.name,
         documentTitle: design.name,
         multiplier: 3,
+        imageFormat: "jpeg",
+        imageQuality: 0.89,
       });
 
       downloadDocumentPdfBlob(blob, design.name);
-      setSuccess("PDF downloaded successfully.");
+      setSuccess(
+        "Template PDF downloaded (layout export only — verification placeholders are not officially issued)."
+      );
     } catch (exportError) {
       setError(getErrorMessage(exportError));
     } finally {
@@ -1505,7 +1511,7 @@ const handleObjectMoving = useCallback((event) => {
       zoomIn,
       zoomOut,
       zoomTo100,
-      isPreviewOpen: admissionPreviewOpen,
+      isPreviewOpen: admissionPreviewOpen || paymentPreviewOpen,
     };
   });
 
@@ -1667,14 +1673,36 @@ const handleObjectMoving = useCallback((event) => {
             </button>
           )}
 
+          {!isCertificateSource && design.documentType === "paymentReceipt" && (
+            <button
+              type="button"
+              className="de-secondary-button"
+              onClick={() => setPaymentPreviewOpen(true)}
+              disabled={!canvasReady}
+              title="Preview this Payment Receipt layout with real verified payment data"
+            >
+              <FiEye />
+              Preview with Data
+            </button>
+          )}
+
           <button
             type="button"
             className="de-secondary-button"
             onClick={downloadPdf}
             disabled={!canvasReady || exporting}
+            title={
+              isCertificateSource
+                ? "Download certificate layout PDF"
+                : "Export layout/template PDF only (for a filled record, use Preview with Data or download from Admissions/Payments)"
+            }
           >
             <FiDownload />
-            {exporting ? "Preparing PDF..." : "Download PDF"}
+            {exporting
+              ? "Preparing PDF..."
+              : isCertificateSource
+                ? "Download PDF"
+                : "Download Template PDF"}
           </button>
 
           <button
@@ -2488,6 +2516,15 @@ const handleObjectMoving = useCallback((event) => {
         <AdmissionFormPreviewModal
           open={admissionPreviewOpen}
           onClose={() => setAdmissionPreviewOpen(false)}
+          design={previewDesignSnapshot}
+          getLayoutSnapshot={getPreviewLayoutSnapshot}
+        />
+      )}
+
+      {!isCertificateSource && design.documentType === "paymentReceipt" && (
+        <PaymentReceiptPreviewModal
+          open={paymentPreviewOpen}
+          onClose={() => setPaymentPreviewOpen(false)}
           design={previewDesignSnapshot}
           getLayoutSnapshot={getPreviewLayoutSnapshot}
         />

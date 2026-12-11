@@ -24,7 +24,10 @@ import {
   getStudentPaymentHistory,
 } from "../../../services/paymentService";
 
-import generatePaymentReceipt from "../../../utils/generatePaymentReceipt";
+import { downloadPaymentReceiptFromDocumentStudio } from "../../../utils/downloadPaymentReceiptFromDocumentStudio";
+import notification, {
+  getApiErrorMessage,
+} from "../../../utils/notification";
 
 import {
   getAssetUrl,
@@ -61,6 +64,9 @@ const StudentPaymentHistory = () => {
     useState(true);
 
   const [error, setError] =
+    useState("");
+
+  const [downloadingPaymentId, setDownloadingPaymentId] =
     useState("");
 
   useEffect(() => {
@@ -172,12 +178,12 @@ const StudentPaymentHistory = () => {
   };
 
 const handleDownloadReceipt = async (payment) => {
-  if (!payment) {
+  if (!payment?._id || downloadingPaymentId) {
     return;
   }
 
   if (payment.status !== "Verified") {
-    alert(
+    notification.warning(
       "Receipt can only be downloaded for verified payments."
     );
 
@@ -185,41 +191,20 @@ const handleDownloadReceipt = async (payment) => {
   }
 
   try {
-    /*
-    |--------------------------------------------------------------------------
-    | The receipt generator expects:
-    | generatePaymentReceipt(payment)
-    |
-    | Make sure the payment object contains the
-    | populated student and admission information.
-    |--------------------------------------------------------------------------
-    */
+    setDownloadingPaymentId(payment._id);
 
-    const receiptPayment = {
-      ...payment,
+    const result = await downloadPaymentReceiptFromDocumentStudio(payment._id);
 
-      student_id:
-        payment?.student_id?.firstName
-          ? payment.student_id
-          : student,
-
-      admission_id:
-        payment?.admission_id || admission,
-    };
-
-    await generatePaymentReceipt(
-      receiptPayment,
+    notification.success(
+      `Receipt downloaded using "${result.designName}" template.`
     );
-  } catch (error) {
-    console.error(
-      "Download receipt error:",
-      error
+    notification.info(
+      "Official verification QR issuance is pending; any verification fields show preview-only placeholders."
     );
-
-    alert(
-      error?.message ||
-        "Unable to generate payment receipt."
-    );
+  } catch (downloadError) {
+    notification.error(getApiErrorMessage(downloadError));
+  } finally {
+    setDownloadingPaymentId("");
   }
 };
 
@@ -1274,7 +1259,12 @@ const handleShareWhatsApp = () => {
                               <button
                                 type="button"
                                 className="payment-action-button"
-                                title="Download Receipt"
+                                disabled={Boolean(downloadingPaymentId)}
+                                title={
+                                  downloadingPaymentId === payment._id
+                                    ? "Preparing Payment Receipt..."
+                                    : "Download Receipt (Document Studio Active Default)"
+                                }
                                 onClick={() =>
                                   handleDownloadReceipt(payment)
                                 }

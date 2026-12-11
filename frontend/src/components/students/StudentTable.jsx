@@ -1,5 +1,8 @@
+import { useState } from "react";
 import { FiKey } from "react-icons/fi";
-import notification from "../../utils/notification";
+import notification, {
+  getApiErrorMessage,
+} from "../../utils/notification";
 
 import {
   FiDownload,
@@ -30,8 +33,7 @@ import {
   getStudentPayments,
 } from "../../services/receiptService";
 
-// import generatePaymentReceipt from "../../../utils/generatePaymentReceipt";
-import generatePaymentReceipt from "../../utils/generatePaymentReceipt";
+import { downloadPaymentReceiptFromDocumentStudio } from "../../utils/downloadPaymentReceiptFromDocumentStudio";
 
 const StudentTable = ({
   canUpdateStudent = false,
@@ -53,6 +55,8 @@ const StudentTable = ({
   sortOrder,
   onSort,
 }) => {
+  const [downloadingReceiptStudentId, setDownloadingReceiptStudentId] =
+    useState("");
   const renderSortIcon = (
     field
   ) => {
@@ -67,11 +71,17 @@ const StudentTable = ({
 
 
 const handleDownloadReceipt = async (student) => {
+  if (downloadingReceiptStudentId) {
+    return;
+  }
+
   try {
     if (!student?._id) {
       notification.warning("Student information is missing.");
       return;
     }
+
+    setDownloadingReceiptStudentId(student._id);
 
     const response = await getStudentPayments(student._id);
 
@@ -102,18 +112,20 @@ const handleDownloadReceipt = async (student) => {
         new Date(a.payment_date || 0).getTime()
     )[0];
 
-    await generatePaymentReceipt(
-      latestPayment,
-      verifiedPayments
+    const result = await downloadPaymentReceiptFromDocumentStudio(
+      latestPayment._id
     );
 
-    notification.success("Receipt downloaded successfully.");
-  } catch (error) {
-    notification.error(
-      error?.response?.data?.message ||
-      error?.message ||
-      "Unable to download receipt."
+    notification.success(
+      `Receipt downloaded using "${result.designName}" template.`
     );
+    notification.info(
+      "Official verification QR issuance is pending; any verification fields show preview-only placeholders."
+    );
+  } catch (error) {
+    notification.error(getApiErrorMessage(error));
+  } finally {
+    setDownloadingReceiptStudentId("");
   }
 };
 
@@ -399,7 +411,12 @@ const handleDownloadReceipt = async (student) => {
                       {canViewPayments && (
                         <button
                           className="tooltip"
-                          data-tooltip="Download Fees Receipt"
+                          data-tooltip={
+                            downloadingReceiptStudentId === student._id
+                              ? "Preparing Receipt..."
+                              : "Download Latest Verified Receipt"
+                          }
+                          disabled={Boolean(downloadingReceiptStudentId)}
                           type="button"
                           onClick={() => handleDownloadReceipt(student)}
                         >

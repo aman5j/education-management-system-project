@@ -332,13 +332,20 @@ const DocumentStudio = () => {
       return;
     }
 
+    const message =
+      design.documentType === "paymentReceipt"
+        ? `"${design.name}" is now Default for Payment Receipts and will be used when downloading receipts.`
+        : design.documentType === "admissionForm"
+          ? `"${design.name}" is now Default for Admission Forms and will be used when downloading admission forms.`
+          : "Default design updated successfully.";
+
     runAction(
       `default-${design.id}`,
       () =>
         design.source === "certificate"
           ? certificateDesignService.setDefault(design.id)
           : documentDesignService.setDefault(design.id),
-      "Default design updated successfully."
+      message
     );
   };
 
@@ -573,7 +580,12 @@ const openEditor = (design) => {
 
                       {design.isDefault && (
                         <span className="ds-default-badge">
-                          <FiStar /> Default
+                          <FiStar />{" "}
+                          {design.documentType === "paymentReceipt"
+                            ? "Default for Payment Receipts"
+                            : design.documentType === "admissionForm"
+                              ? "Default for Admission Forms"
+                              : "Default"}
                         </span>
                       )}
                     </div>
@@ -590,6 +602,23 @@ const openEditor = (design) => {
                       {design.description || "No description provided."}
                     </p>
                   </div>
+
+                  {(design.documentType === "paymentReceipt" ||
+                    design.documentType === "admissionForm") && (
+                    <p
+                      className={`ds-default-usage-note ${
+                        design.status === "Active" && design.isDefault
+                          ? "active-default"
+                          : ""
+                      }`}
+                    >
+                      {design.status === "Active" && design.isDefault
+                        ? `Active + Default: used for ${design.documentTypeLabel} downloads.`
+                        : design.status === "Active"
+                          ? `Active template: select Set Default to use for ${design.documentTypeLabel} downloads.`
+                          : `Draft template: Activate and Set Default to use for ${design.documentTypeLabel} downloads.`}
+                    </p>
+                  )}
 
                   <div className="ds-design-meta">
                     <span>{design.orientation || "—"}</span>
@@ -638,7 +667,16 @@ const openEditor = (design) => {
                       <button
                         type="button"
                         className="ds-action-button"
-                        disabled={busy || Boolean(actionLoading)}
+                        disabled={
+                          busy ||
+                          Boolean(actionLoading) ||
+                          design.status !== "Active"
+                        }
+                        title={
+                          design.status !== "Active"
+                            ? "Activate this design first before setting it as Default"
+                            : `Set as Default for ${design.documentTypeLabel} downloads`
+                        }
                         onClick={() => handleSetDefault(design)}
                       >
                         <FiStar /> Set Default

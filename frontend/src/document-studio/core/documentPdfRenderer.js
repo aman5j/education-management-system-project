@@ -1,39 +1,26 @@
-
 import { jsPDF } from "jspdf";
 
-import {
-  canvasToPngBlob,
-  getSafeMultiplier,
-} from "../../pages/admin/certificate-designs/certificateCanvasUtils.js";
+import { getSafeMultiplier } from "../../pages/admin/certificate-designs/certificateCanvasUtils.js";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
-const DEFAULT_MULTIPLIER = 3;
 const POINTS_PER_PIXEL_AT_96_DPI = 72 / 96;
 
-const blobToDataUrl = (blob) =>
-  new Promise((resolve, reject) => {
-    if (!(blob instanceof Blob)) {
-      reject(new Error("A valid PNG Blob is required."));
-      return;
-    }
+export const DEFAULT_PDF_MULTIPLIER = 3;
+export const DEFAULT_PDF_IMAGE_FORMAT = "jpeg";
+export const DEFAULT_PDF_IMAGE_QUALITY = 0.89;
+export const MIN_PDF_IMAGE_QUALITY = 0.5;
+export const MAX_PDF_IMAGE_QUALITY = 1.0;
+export const SUPPORTED_PDF_IMAGE_FORMATS = Object.freeze(["jpeg", "png"]);
 
-    const reader = new FileReader();
+const MIME_BY_FORMAT = Object.freeze({
+  jpeg: "image/jpeg",
+  png: "image/png",
+});
 
-    reader.onload = () => {
-      if (typeof reader.result !== "string") {
-        reject(new Error("Unable to read the rendered document image."));
-        return;
-      }
-
-      resolve(reader.result);
-    };
-
-    reader.onerror = () => {
-      reject(new Error("Unable to prepare the document PDF image."));
-    };
-
-    reader.readAsDataURL(blob);
-  });
+const JSPDF_FORMAT_BY_IMAGE_FORMAT = Object.freeze({
+  jpeg: "JPEG",
+  png: "PNG",
+});
 
 const validateCanvas = (canvas) => {
   if (
@@ -71,27 +58,16 @@ const safeFileName = (value) =>
     .replace(/\.pdf$/i, "")
     .slice(0, 120) || "document";
 
-/**
- * Convert an already-rendered Fabric StaticCanvas into a PDF Blob.
- *
- * This function does not:
- * - Fetch student or payment data.
- * - Decide whether a document may be issued.
- * - Save files to the backend.
- * - Change an existing certificate or document record.
- *
- * Those responsibilities remain with the relevant EMS module.
- */
-export const createDocumentPdfBlob = async ({
-  canvas,
-  fileName = "document.pdf",
-  documentTitle = "EMS Document",
-  multiplier = DEFAULT_MULTIPLIER,
+export const resolvePdfImageOptions = ({
+  multiplier = DEFAULT_PDF_MULTIPLIER,
+  imageFormat = DEFAULT_PDF_IMAGE_FORMAT,
+  imageQuality = DEFAULT_PDF_IMAGE_QUALITY,
 } = {}) => {
-  const { width, height } = validateCanvas(canvas);
+  if (typeof multiplier === "boolean") {
+    throw new Error("PDF image quality multiplier must be between 1× and 4×.");
+  }
 
   const requestedMultiplier = Number(multiplier);
-
   if (
     !Number.isFinite(requestedMultiplier) ||
     requestedMultiplier < 1 ||
@@ -100,13 +76,292 @@ export const createDocumentPdfBlob = async ({
     throw new Error("PDF image quality must be between 1× and 4×.");
   }
 
+  const rawFormat = String(imageFormat ?? DEFAULT_PDF_IMAGE_FORMAT)
+    .trim()
+    .toLowerCase();
+  const normalizedFormat = rawFormat === "jpg" ? "jpeg" : rawFormat;
+
+  if (!SUPPORTED_PDF_IMAGE_FORMATS.includes(normalizedFormat)) {
+    throw new Error(
+      `Unsupported PDF image format "${imageFormat}". Supported formats are: jpeg, png.`
+    );
+  }
+
+  if (typeof imageQuality === "boolean") {
+    throw new Error(
+      `PDF image quality must be a number between ${MIN_PDF_IMAGE_QUALITY} and ${MAX_PDF_IMAGE_QUALITY}.`
+    );
+  }
+
+  const requestedQuality = Number(imageQuality);
+  if (
+    !Number.isFinite(requestedQuality) ||
+    requestedQuality < MIN_PDF_IMAGE_QUALITY ||
+    requestedQuality > MAX_PDF_IMAGE_QUALITY
+  ) {
+    throw new Error(
+      `PDF image quality must be between ${MIN_PDF_IMAGE_QUALITY} and ${MAX_PDF_IMAGE_QUALITY}.`
+    );
+  }
+
+  return {
+    multiplier: requestedMultiplier,
+    imageFormat: normalizedFormat,
+    imageQuality: requestedQuality,
+  };
+};
+
+const compositeOpaqueWhiteForJpeg = (sourceCanvas) => {
+  if (
+    !sourceCanvas ||
+    typeof document === "undefined" ||
+    typeof sourceCanvas.getContext !== "function"
+  ) {
+    return { exportCanvas: sourceCanvas, cleanupExtra: null };
+  }
+
+  const width = Number(sourceCanvas.width) || 0;
+  const height = Number(sourceCanvas.height) || 0;
+  if (width <= 0 || height <= 0) {
+    return { exportCanvas: sourceCanvas, cleanupExtra: null };
+  }
+
+  const whiteCanvas = document.createElement("canvas");
+  whiteCanvas.width = width;
+  whiteCanvas.height = height;
+
+  const ctx =
+    typeof whiteCanvas.getContext === "function"
+      ? whiteCanvas.getContext("2d")
+      : null;
+
+  if (!ctx || typeof whiteCanvas.toBlob !== "function") {
+    whiteCanvas.width = 0;
+    whiteCanvas.height = 0;
+    return { exportCanvas: sourceCanvas, cleanupExtra: null };
+  }
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(sourceCanvas, 0, 0);
+
+  return {
+    exportCanvas: whiteCanvas,
+    cleanupExtra: () => {
+      whiteCanvas.width = 0;
+      whiteCanvas.height = 0;
+    },
+  };
+};
+
+const releaseCanvasBitmap = (target) => {
+  if (!target) return;
+  if (typeof target.width === "number") target.width = 0;
+  if (typeof target.height === "number") target.height = 0;
+};
+
+const dataUrlToBlob = (dataUrl, expectedMime) => {
+  if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) {
+    throw new Error("The canvas fallback returned an invalid data URL.");
+  }
+
+  const commaIndex = dataUrl.indexOf(",");
+  if (commaIndex === -1) {
+    throw new Error("The canvas fallback returned a malformed data URL.");
+  }
+
+  const header = dataUrl.slice(5, commaIndex);
+  const body = dataUrl.slice(commaIndex + 1);
+  const mime = header.split(";")[0]?.toLowerCase() || "";
+
+  if (expectedMime === "image/jpeg" && mime && mime !== "image/jpeg") {
+    throw new Error(
+      `Expected JPEG encoding but browser fallback produced "${mime}".`
+    );
+  }
+
+  if (!header.includes(";base64")) {
+    const textBytes = new TextEncoder().encode(decodeURIComponent(body));
+    return new Blob([textBytes], { type: mime || expectedMime });
+  }
+
+  const binary = atob(body);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return new Blob([bytes], { type: mime || expectedMime });
+};
+
+export const canvasToPdfImageBlob = (
+  canvas,
+  {
+    multiplier = DEFAULT_PDF_MULTIPLIER,
+    imageFormat = DEFAULT_PDF_IMAGE_FORMAT,
+    imageQuality = DEFAULT_PDF_IMAGE_QUALITY,
+  } = {}
+) => {
+  const { width, height } = validateCanvas(canvas);
+  const resolved = resolvePdfImageOptions({
+    multiplier,
+    imageFormat,
+    imageQuality,
+  });
+
   const safeMultiplier = getSafeMultiplier(
     { width, height },
-    requestedMultiplier
+    resolved.multiplier
+  );
+  const targetMime = MIME_BY_FORMAT[resolved.imageFormat];
+  const qualityArg =
+    resolved.imageFormat === "jpeg" ? resolved.imageQuality : undefined;
+
+  return new Promise((resolve, reject) => {
+    try {
+      if (typeof canvas.toCanvasElement === "function") {
+        const sourceCanvas = canvas.toCanvasElement(safeMultiplier);
+        if (!sourceCanvas || typeof sourceCanvas.toBlob !== "function") {
+          releaseCanvasBitmap(sourceCanvas);
+          reject(new Error("Browser canvas could not export PDF image."));
+          return;
+        }
+
+        const { exportCanvas, cleanupExtra } =
+          resolved.imageFormat === "jpeg"
+            ? compositeOpaqueWhiteForJpeg(sourceCanvas)
+            : { exportCanvas: sourceCanvas, cleanupExtra: null };
+
+        exportCanvas.toBlob(
+          (blob) => {
+            try {
+              cleanupExtra?.();
+              releaseCanvasBitmap(sourceCanvas);
+
+              if (!(blob instanceof Blob) || blob.size === 0) {
+                reject(
+                  new Error(
+                    `The browser could not create the ${resolved.imageFormat.toUpperCase()} image.`
+                  )
+                );
+                return;
+              }
+
+              const actualType = String(blob.type || "").toLowerCase();
+              if (
+                resolved.imageFormat === "jpeg" &&
+                actualType &&
+                actualType !== "image/jpeg"
+              ) {
+                reject(
+                  new Error(
+                    `Expected image/jpeg encoding but browser produced "${actualType}".`
+                  )
+                );
+                return;
+              }
+
+              resolve(blob);
+            } catch (finishError) {
+              reject(finishError);
+            }
+          },
+          targetMime,
+          qualityArg
+        );
+
+        return;
+      }
+
+      if (typeof canvas.toDataURL === "function") {
+        const dataUrl = canvas.toDataURL({
+          format: resolved.imageFormat,
+          quality: resolved.imageFormat === "jpeg" ? resolved.imageQuality : 1,
+          multiplier: safeMultiplier,
+          enableRetinaScaling: false,
+        });
+
+        resolve(dataUrlToBlob(dataUrl, targetMime));
+        return;
+      }
+
+      reject(new Error("Canvas export method is unavailable."));
+    } catch (error) {
+      reject(error);
+    }
+  });
+};
+
+const blobToImageBytes = async (blob) => {
+  if (!(blob instanceof Blob)) {
+    throw new Error("A valid image Blob is required.");
+  }
+
+  if (typeof blob.arrayBuffer === "function") {
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(new Uint8Array(reader.result));
+        return;
+      }
+      reject(new Error("Unable to read encoded PDF image bytes."));
+    };
+    reader.onerror = () => {
+      reject(new Error("Unable to prepare encoded PDF image bytes."));
+    };
+    reader.readAsArrayBuffer(blob);
+  });
+};
+
+/**
+ * Convert an already-rendered Fabric StaticCanvas into a PDF Blob.
+ *
+ * Defaults to 3x resolution encoded with JPEG compression (quality 0.89)
+ * so single-page document PDFs stay compact while keeping text, photos,
+ * and line art readable. Does not fetch data or issue verification records.
+ */
+export const createDocumentPdfBlob = async ({
+  canvas,
+  fileName = "document.pdf",
+  documentTitle = "EMS Document",
+  multiplier = DEFAULT_PDF_MULTIPLIER,
+  imageFormat = DEFAULT_PDF_IMAGE_FORMAT,
+  imageQuality = DEFAULT_PDF_IMAGE_QUALITY,
+  encodeImageFn = null,
+} = {}) => {
+  const { width, height } = validateCanvas(canvas);
+  const resolved = resolvePdfImageOptions({
+    multiplier,
+    imageFormat,
+    imageQuality,
+  });
+
+  const safeMultiplier = getSafeMultiplier(
+    { width, height },
+    resolved.multiplier
   );
 
-  const pngBlob = await canvasToPngBlob(canvas, safeMultiplier);
-  const pngDataUrl = await blobToDataUrl(pngBlob);
+  const imageBlob =
+    typeof encodeImageFn === "function"
+      ? await encodeImageFn(canvas, {
+          multiplier: safeMultiplier,
+          imageFormat: resolved.imageFormat,
+          imageQuality: resolved.imageQuality,
+        })
+      : await canvasToPdfImageBlob(canvas, {
+          multiplier: safeMultiplier,
+          imageFormat: resolved.imageFormat,
+          imageQuality: resolved.imageQuality,
+        });
+
+  const imageBytes = await blobToImageBytes(imageBlob);
+  if (!imageBytes.byteLength) {
+    throw new Error("The encoded PDF image is empty.");
+  }
 
   const pageWidth = width * POINTS_PER_PIXEL_AT_96_DPI;
   const pageHeight = height * POINTS_PER_PIXEL_AT_96_DPI;
@@ -121,7 +376,7 @@ export const createDocumentPdfBlob = async ({
   });
 
   const title = safeFileName(documentTitle);
-  const outputName = safeFileName(fileName);
+  safeFileName(fileName);
 
   pdf.setProperties({
     title,
@@ -132,8 +387,8 @@ export const createDocumentPdfBlob = async ({
 
   // Preserve the exact canvas proportions without margins or distortion.
   pdf.addImage(
-    pngDataUrl,
-    "PNG",
+    imageBytes,
+    JSPDF_FORMAT_BY_IMAGE_FORMAT[resolved.imageFormat],
     0,
     0,
     pageWidth,

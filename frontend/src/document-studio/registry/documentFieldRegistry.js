@@ -80,15 +80,66 @@ const DOCUMENT_FIELDS = {
   ],
 
   paymentReceipt: [
-    createField("student.name", "Student Name", "text", "Student"),
-    createField("student.rollNo", "Roll Number", "text", "Student"),
-    createField("institute.name", "Institute Name", "text", "Institute"),
-    createField("institute.logo", "Institute Logo", "image", "Institute"),
-    createField("payment.amount", "Payment Amount", "currency", "Payment"),
-    createField("payment.receiptNo", "Receipt Number", "text", "Payment"),
-    createField("payment.date", "Payment Date", "date", "Payment"),
-    createField("payment.mode", "Payment Mode", "text", "Payment"),
-    createField("payment.status", "Payment Status", "text", "Payment"),
+    // Payment Details (from Payment model)
+    createField("payment.receiptNo", "Receipt Number", "text", "Payment Details", "Unique receipt reference number"),
+    createField("payment.amount", "Payment Amount", "currency", "Payment Details", "Amount paid in this specific receipt"),
+    createField("payment.date", "Payment Date", "date", "Payment Details", "Date when payment was recorded"),
+    createField("payment.mode", "Payment Mode", "text", "Payment Details", "Mode of payment (Cash, UPI, Card, Bank Transfer)"),
+    createField("payment.status", "Payment Status", "text", "Payment Details", "Verification status of payment"),
+    createField("payment.notes", "Payment Notes", "text", "Payment Details", "Optional payment remark or transaction notes"),
+    createField("payment.createdAt", "Payment Created Date", "date", "Payment Details", "Timestamp when receipt entry was created"),
+
+    // Student Details (from populated Student model)
+    createField("student.name", "Student Full Name", "text", "Student Details", "Full student name (first name and surname)"),
+    createField("student.firstName", "First Name", "text", "Student Details", "Student's first name"),
+    createField("student.surname", "Surname", "text", "Student Details", "Student's surname / last name"),
+    createField("student.rollNo", "Roll Number", "text", "Student Details", "Student institute roll number"),
+    createField("student.fatherName", "Father Name", "text", "Student Details", "Father's full name"),
+    createField("student.motherName", "Mother Name", "text", "Student Details", "Mother's full name"),
+    createField("student.phone", "Mobile Number", "text", "Student Details", "Primary student mobile number"),
+    createField("student.email", "Email Address", "text", "Student Details", "Student email address"),
+    createField("student.photo", "Student Photo", "image", "Student Details", "Student passport/profile photograph"),
+
+    // Admission Details (from populated StudentAdmission model)
+    createField("admission.date", "Admission Date", "date", "Admission Details", "Date on which admission was recorded"),
+    createField("admission.status", "Admission Status", "text", "Admission Details", "Current admission status"),
+    createField("admission.courseType", "Course Type", "text", "Admission Details", "Course delivery mode on admission"),
+    createField("admission.courseFee", "Course Fee", "currency", "Admission Details", "Base admission course fee"),
+    createField("admission.discountType", "Discount Type", "text", "Admission Details", "Discount calculation mode (Amount / Percentage)"),
+    createField("admission.discountValue", "Discount Value", "number", "Admission Details", "Configured discount value on admission"),
+    createField("admission.gstAmount", "GST Amount", "currency", "Admission Details", "GST tax amount on admission"),
+    createField("admission.admissionFee", "Admission Fee", "currency", "Admission Details", "Admission registration fee component"),
+    createField("admission.finalAmount", "Final Fee Amount", "currency", "Admission Details", "Total final payable admission fee"),
+    createField("admission.paidAmount", "Total Paid Amount", "currency", "Admission Details", "Cumulative verified amount paid across all receipts"),
+    createField("admission.remainingAmount", "Remaining Fee", "currency", "Admission Details", "Outstanding admission fee balance"),
+
+    // Course Details (from populated Course model)
+    createField("course.name", "Course Name", "text", "Course Details", "Enrolled course title"),
+    createField("course.type", "Course Type", "text", "Course Details", "Published course delivery mode"),
+    createField("course.duration", "Course Duration", "text", "Course Details", "Configured course duration and unit"),
+
+    // Batch Details (from populated Batch model)
+    createField("batch.name", "Batch Name", "text", "Batch Details", "Assigned batch title"),
+    createField("batch.status", "Batch Status", "text", "Batch Details", "Current batch status"),
+
+    // Institute Details (from InstituteSettings model)
+    createField("institute.name", "Institute Name", "text", "Institute Details", "Primary institute display name"),
+    createField("institute.legalName", "Legal Name", "text", "Institute Details", "Registered legal entity name"),
+    createField("institute.registrationNumber", "Registration Number", "text", "Institute Details", "Institute registration number"),
+    createField("institute.address", "Institute Address", "text", "Institute Details", "Institute street address"),
+    createField("institute.city", "City", "text", "Institute Details", "Institute city"),
+    createField("institute.state", "State", "text", "Institute Details", "Institute state"),
+    createField("institute.postalCode", "Postal Code", "text", "Institute Details", "Institute postal code"),
+    createField("institute.country", "Country", "text", "Institute Details", "Institute country"),
+    createField("institute.phone", "Institute Phone", "text", "Institute Details", "Primary institute contact phone"),
+    createField("institute.alternatePhone", "Alternate Phone", "text", "Institute Details", "Secondary institute contact phone"),
+    createField("institute.email", "Email", "text", "Institute Details", "Official institute contact email"),
+    createField("institute.website", "Website", "text", "Institute Details", "Official institute website URL"),
+    createField("institute.ownerName", "Owner Name", "text", "Institute Details", "Owner / authorized signatory name"),
+    createField("institute.logo", "Institute Logo", "image", "Institute Details", "Official institute logo image"),
+    createField("institute.stamp", "Institute Stamp", "image", "Institute Details", "Official institute stamp / seal image"),
+    createField("institute.ownerSignature", "Owner Signature", "image", "Institute Details", "Owner / authorized signature image"),
+
     ...SHARED_VERIFICATION_FIELDS.map((field) => ({ ...field })),
   ],
 
