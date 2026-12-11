@@ -1,8 +1,16 @@
 import { Link } from "react-router-dom";
 import {
+  FiCheckCircle,
+  FiClock,
+  FiCreditCard,
   FiEdit2,
   FiEye,
+  FiFileText,
+  FiHome,
+  FiInbox,
+  FiSmartphone,
   FiTrash2,
+  FiXCircle,
 } from "react-icons/fi";
 
 const money = (value) =>
@@ -10,6 +18,49 @@ const money = (value) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+
+const formatDate = (value) => {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "—";
+
+  return date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+// "Today" / "Yesterday" / din ka naam
+const dayLabel = (value) => {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "";
+
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) return "Today";
+
+  now.setDate(now.getDate() - 1);
+  if (date.toDateString() === now.toDateString()) return "Yesterday";
+
+  return date.toLocaleDateString("en-IN", { weekday: "long" });
+};
+
+const RupeeIcon = () => <b aria-hidden="true">₹</b>;
+
+const getModeIcon = (mode = "") => {
+  const text = mode.toLowerCase();
+  if (text.includes("upi") || text.includes("online")) return FiSmartphone;
+  if (text.includes("card")) return FiCreditCard;
+  if (text.includes("bank") || text.includes("transfer")) return FiHome;
+  if (text.includes("cheque")) return FiFileText;
+  return RupeeIcon;
+};
+
+const getStatusIcon = (status = "") => {
+  const text = status.toLowerCase();
+  if (text === "verified") return FiCheckCircle;
+  if (["rejected", "failed", "cancelled"].includes(text)) return FiXCircle;
+  return FiClock;
+};
 
 const PaymentTable = ({
   payments = [],
@@ -20,122 +71,173 @@ const PaymentTable = ({
 }) => {
   if (!payments.length) {
     return (
-      <div className="payment-empty">
-        No payments found.
+      <div className="plist-empty">
+        <FiInbox />
+        <strong>No payments found</strong>
+        <span>Try another search or add a new payment.</span>
       </div>
     );
   }
 
+  const pageTotal = payments.reduce(
+    (sum, payment) => sum + Number(payment.amount || 0),
+    0
+  );
+
   return (
-    <div className="payment-table-wrapper">
-      <table className="payment-table">
-        <thead>
-          <tr>
-            <th>Receipt</th>
-            <th>Student</th>
-            <th>Course</th>
-            <th>Amount</th>
-            <th>Payment Date</th>
-            <th>Mode</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
+    <div className="plist">
+      <div className="plist-head">
+        <div>
+          <h2>Payment Records</h2>
+          <span>
+            Showing {payments.length} payment
+            {payments.length > 1 ? "s" : ""}
+          </span>
+        </div>
+        <div className="plist-total">
+          <span>All statuses, this page</span>
+          <strong>{money(pageTotal)}</strong>
+        </div>
+      </div>
 
-        <tbody>
-          {payments.map((payment) => {
-            const student = payment.student_id;
-            const admission = payment.admission_id;
+      <div className="plist-scroll">
+        <table className="plist-table">
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Course</th>
+              <th>Receipt</th>
+              <th>Mode</th>
+              <th className="plist-right">Amount</th>
+              <th>Status</th>
+              <th className="plist-right">Actions</th>
+            </tr>
+          </thead>
 
-            return (
-              <tr key={payment._id}>
-                <td>
-                  <strong>{payment.receipt_no || "—"}</strong>
-                </td>
+          <tbody>
+            {payments.map((payment) => {
+              const student = payment.student_id;
+              const admission = payment.admission_id;
 
-                <td>
-                  <div className="payment-student-cell">
-                    <strong>
-                      {[
-                        student?.firstName,
-                        student?.surname,
-                      ]
-                        .filter(Boolean)
-                        .join(" ") || "—"}
+              const name =
+                [student?.firstName, student?.surname]
+                  .filter(Boolean)
+                  .join(" ") || "—";
+
+              const initials =
+                `${student?.firstName?.charAt(0) || ""}${
+                  student?.surname?.charAt(0) || ""
+                }`.toUpperCase() || "?";
+
+              // Har student ka avatar color fix rehta hai
+              const tone =
+                [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 5;
+
+              const status = payment.status || "Unknown";
+              const ModeIcon = getModeIcon(payment.payment_mode);
+              const StatusIcon = getStatusIcon(status);
+              const receipt = payment.receipt_no || "—";
+
+              return (
+                <tr
+                  key={payment._id}
+                  className={`is-${status.toLowerCase()}`}
+                >
+                  <td className="plist-main">
+                    <div className="plist-student">
+                      <span className={`plist-avatar tone-${tone}`}>
+                        {initials}
+                      </span>
+                      <div>
+                        <strong>{name}</strong>
+                        <small>Roll No: {student?.rollNo || "—"}</small>
+                      </div>
+                    </div>
+                  </td>
+
+                  <td data-label="Course">
+                    <span className="plist-course">
+                      {admission?.course_id?.courseTitle ||
+                        admission?.course_type ||
+                        "—"}
+                    </span>
+                  </td>
+
+                  <td data-label="Receipt">
+                    <div>
+                      <span className="plist-receipt">{receipt}</span>
+                      <small>
+                        {formatDate(payment.payment_date)}
+                        {dayLabel(payment.payment_date) &&
+                          ` · ${dayLabel(payment.payment_date)}`}
+                      </small>
+                    </div>
+                  </td>
+
+                  <td data-label="Mode">
+                    <span className="plist-mode">
+                      <ModeIcon />
+                      {payment.payment_mode || "—"}
+                    </span>
+                  </td>
+
+                  <td data-label="Amount" className="plist-right">
+                    <strong className="plist-amount">
+                      {money(payment.amount)}
                     </strong>
+                  </td>
 
-                    <small>{student?.rollNo || "—"}</small>
-                  </div>
-                </td>
-
-                <td>
-                  {admission?.course_id?.courseTitle ||
-                    admission?.course_type ||
-                    "—"}
-                </td>
-
-                <td>
-                  <strong>{money(payment.amount)}</strong>
-                </td>
-
-                <td>
-                  {payment.payment_date
-                    ? new Date(
-                        payment.payment_date
-                      ).toLocaleDateString("en-IN")
-                    : "—"}
-                </td>
-
-                <td>{payment.payment_mode || "—"}</td>
-
-                <td>
-                  <span
-                    className={`payment-status payment-status-${String(
-                      payment.status || ""
-                    ).toLowerCase()}`}
-                  >
-                    {payment.status || "Unknown"}
-                  </span>
-                </td>
-
-                <td>
-                  <div className="payment-actions">
-                    <Link
-                      to={`${basePath}/payments/${payment._id}`}
-                      title="View payment"
-                      aria-label={`View payment ${payment.receipt_no || ""}`}
+                  <td data-label="Status">
+                    <span
+                      className={`plist-status ${status.toLowerCase()}`}
                     >
-                      <FiEye />
-                    </Link>
+                      <StatusIcon />
+                      {status}
+                    </span>
+                  </td>
 
-                    {canManagePayments && (
-                      <>
-                        <Link
-                          to={`${basePath}/payments/${payment._id}/edit`}
-                          title="Edit payment"
-                          aria-label={`Edit payment ${payment.receipt_no || ""}`}
-                        >
-                          <FiEdit2 />
-                        </Link>
+                  <td data-label="Actions" className="plist-right">
+                    <div className="plist-btns">
+                      <Link
+                        to={`${basePath}/payments/${payment._id}`}
+                        className="view"
+                        title="View payment"
+                        aria-label={`View payment ${receipt}`}
+                      >
+                        <FiEye />
+                      </Link>
 
-                        <button
-                          type="button"
-                          title="Delete payment"
-                          aria-label={`Delete payment ${payment.receipt_no || ""}`}
-                          disabled={Boolean(deletingId)}
-                          onClick={() => onDelete?.(payment._id)}
-                        >
-                          <FiTrash2 />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                      {canManagePayments && (
+                        <>
+                          <Link
+                            to={`${basePath}/payments/${payment._id}/edit`}
+                            className="edit"
+                            title="Edit payment"
+                            aria-label={`Edit payment ${receipt}`}
+                          >
+                            <FiEdit2 />
+                          </Link>
+
+                          <button
+                            type="button"
+                            className="remove"
+                            title="Delete payment"
+                            aria-label={`Delete payment ${receipt}`}
+                            disabled={Boolean(deletingId)}
+                            onClick={() => onDelete?.(payment._id)}
+                          >
+                            <FiTrash2 />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };

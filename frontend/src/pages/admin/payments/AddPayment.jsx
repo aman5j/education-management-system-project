@@ -49,18 +49,20 @@ const AddPayment = () => {
 
   return (
     <div className="payment-page">
-      <div className="payment-page-header">
+      <div className="page-header">
         <div>
-          <Link
-            to={`${basePath}/payments`}
-            className="payment-back-link"
-          >
-            <FiArrowLeft />
-            Back to Payments
-          </Link>
           <h1>Add Payment</h1>
           <p>Create a new student payment.</p>
         </div>
+
+        <Link
+            to={`${basePath}/payments`}
+            className="themebtn"
+          >
+            <FiArrowLeft />
+            Back to Payment List
+          </Link>
+
       </div>
 
       <PaymentForm
