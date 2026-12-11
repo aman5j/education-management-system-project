@@ -1,13 +1,20 @@
 import mongoose from "mongoose";
 import {
   IssuanceServiceError,
+  createPendingIssuance,
   getIssuanceById,
   listIssuanceHistory,
+  markIssuanceFailed,
+  revokeIssuance,
 } from "../services/documentIssuance.service.js";
 import {
   getDocumentIssuancePdf,
   storeDocumentIssuancePdf,
 } from "../services/documentIssuanceArtifactStorage.service.js";
+import {
+  ISSUANCE_VERIFICATION_DOCUMENT_TYPES,
+  prepareIssuanceVerification,
+} from "../services/documentVerification.service.js";
 
 const actorId = (req) => req.user?._id || req.user?.id || null;
 
@@ -102,6 +109,94 @@ export const getDocumentIssuance = async (req, res, next) => {
 };
 
 /**
+ * POST /api/document-issuances/prepare
+ *
+ * Orchestrates Pending issuance creation and deterministic issuance-linked QR preparation
+ * for the four generic Document Studio document types.
+ */
+export const prepareDocumentIssuance = async (req, res, next) => {
+  try {
+    const instituteId = requireInstituteId(req, res);
+    if (!instituteId) return;
+
+    const {
+      documentType,
+      sourceRecordId,
+      idempotencyKey,
+      designSnapshot,
+      sourceSnapshot,
+      reissueOf,
+      supersedesIssuanceId,
+    } = req.body || {};
+
+    if (!ISSUANCE_VERIFICATION_DOCUMENT_TYPES.includes(documentType)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Unsupported documentType. Official Document Studio issuance supports paymentReceipt, admissionForm, studentIdCard, and hallTicket.",
+      });
+    }
+
+    const prepared = await createPendingIssuance({
+      instituteId,
+      documentType,
+      sourceRecordId,
+      issuedBy: actorId(req),
+      idempotencyKey,
+      reissueOf,
+      supersedesIssuanceId,
+      designSnapshot,
+      sourceSnapshot,
+      storageProvider: "mongodb_binary",
+    });
+
+    if (
+      prepared.issuance.status === "Revoked" ||
+      prepared.issuance.status === "Failed" ||
+      prepared.issuance.status === "Superseded"
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: `Cannot prepare verification for an issuance in status "${prepared.issuance.status}".`,
+      });
+    }
+
+    const verificationResult = await prepareIssuanceVerification({
+      instituteId,
+      issuance: prepared.issuance,
+      issuedBy: actorId(req),
+    });
+
+    return res.status(prepared.created ? 201 : 200).json({
+      success: true,
+      message:
+        "Document issuance prepared with official QR verification metadata.",
+      data: {
+        idempotentReplay: prepared.idempotentReplay,
+        issuance: prepared.issuance,
+        verification: {
+          verificationId: String(verificationResult.verification._id),
+          issuanceId: prepared.issuance.id,
+          issuanceNumber: prepared.issuance.issuanceNumber,
+          verificationCode: prepared.issuance.issuanceNumber,
+          verificationUrl: verificationResult.verificationUrl,
+          qrDataUrl: verificationResult.qrDataUrl,
+        },
+      },
+    });
+  } catch (error) {
+    if (error instanceof IssuanceServiceError || error?.statusCode) {
+      return res.status(error.statusCode || 400).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    return next(error);
+  }
+};
+
+/**
  * POST /api/document-issuances/:id/artifact
  *
  * Stores a private PDF binary for a Pending issuance and marks it Issued.
@@ -138,6 +233,74 @@ export const uploadDocumentIssuanceArtifact = async (req, res, next) => {
       success: true,
       message: "Document PDF artifact stored and issuance marked Issued.",
       data: updatedIssuance,
+    });
+  } catch (error) {
+    if (error instanceof IssuanceServiceError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    return next(error);
+  }
+};
+
+/**
+ * POST /api/document-issuances/:id/fail
+ *
+ * Marks a Pending issuance as Failed and revokes its linked verification record.
+ */
+export const failDocumentIssuance = async (req, res, next) => {
+  try {
+    const instituteId = requireInstituteId(req, res);
+    if (!instituteId) return;
+
+    const failed = await markIssuanceFailed({
+      instituteId,
+      issuanceId: req.params.id,
+      failureReason: req.body?.failureReason || "Document issuance aborted.",
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Document issuance marked Failed and verification revoked.",
+      data: failed,
+    });
+  } catch (error) {
+    if (error instanceof IssuanceServiceError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    return next(error);
+  }
+};
+
+/**
+ * POST /api/document-issuances/:id/revoke
+ *
+ * Revokes an Issued document issuance and its linked verification record while
+ * preserving the private PDF artifact and immutable ledger snapshot.
+ */
+export const revokeDocumentIssuance = async (req, res, next) => {
+  try {
+    const instituteId = requireInstituteId(req, res);
+    if (!instituteId) return;
+
+    const revoked = await revokeIssuance({
+      instituteId,
+      issuanceId: req.params.id,
+      revokedBy: actorId(req),
+      reason: req.body?.reason,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Document issuance and linked verification revoked.",
+      data: revoked,
     });
   } catch (error) {
     if (error instanceof IssuanceServiceError) {

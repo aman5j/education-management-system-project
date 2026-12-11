@@ -166,10 +166,17 @@
   color: #137545;
 }
 
-.verify-doc-banner--revoked {
+.verify-doc-banner--revoked,
+.verify-doc-banner--superseded {
   border-color: #fde68a;
   background: #fffbeb;
   color: #92400e;
+}
+
+.verify-doc-banner--pending {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1e40af;
 }
 
 .verify-doc-banner--error {

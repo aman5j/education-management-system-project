@@ -33,7 +33,14 @@ export const resolveVerificationAssetUrl = (filePath) => {
   return `${serverBase}/${cleanPath}`;
 };
 
-const VALID_STATES = new Set(["VERIFIED", "REVOKED", "INVALID", "NOT_FOUND"]);
+const VALID_STATES = new Set([
+  "VERIFIED",
+  "REVOKED",
+  "SUPERSEDED",
+  "PENDING",
+  "INVALID",
+  "NOT_FOUND",
+]);
 
 export const verifyPublicDocument = async (
   token,
@@ -118,10 +125,49 @@ export const verifyPublicDocument = async (
       document: {
         documentType: data.documentType || "",
         documentNumber: data.documentNumber || "",
+        issuanceNumber: data.issuanceNumber || "",
         documentStatus: data.documentStatus || "",
         issueDate: data.issueDate || null,
         institute: data.institute || {},
         summary: data.summary || {},
+      },
+    };
+  }
+
+  if (rawState === "PENDING" && data?.valid === false) {
+    return {
+      state: "PENDING",
+      valid: false,
+      message:
+        data.message ||
+        payload?.message ||
+        "This document issuance is still pending finalization.",
+      document: {
+        documentType: data.documentType || "",
+        documentNumber: data.documentNumber || "",
+        issuanceNumber: data.issuanceNumber || "",
+        documentStatus: data.documentStatus || "Pending",
+        institute: data.institute || {},
+      },
+    };
+  }
+
+  if (rawState === "SUPERSEDED" && data?.valid === false) {
+    return {
+      state: "SUPERSEDED",
+      valid: false,
+      message:
+        data.message ||
+        payload?.message ||
+        "A newer version of this document has been issued. This copy is superseded.",
+      document: {
+        documentType: data.documentType || "",
+        documentNumber: data.documentNumber || "",
+        issuanceNumber: data.issuanceNumber || "",
+        documentStatus: data.documentStatus || "Superseded",
+        issueDate: data.issueDate || null,
+        supersededAt: data.supersededAt || null,
+        institute: data.institute || {},
       },
     };
   }
@@ -137,6 +183,7 @@ export const verifyPublicDocument = async (
       document: {
         documentType: data.documentType || "",
         documentNumber: data.documentNumber || "",
+        issuanceNumber: data.issuanceNumber || "",
         documentStatus: data.documentStatus || "Revoked",
         issueDate: data.issueDate || null,
         revokedAt: data.revokedAt || null,

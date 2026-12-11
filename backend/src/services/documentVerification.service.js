@@ -11,6 +11,12 @@ import Payment from "../models/Payment.js";
 import StudentAdmission from "../models/StudentAdmission.js";
 import HallTicket from "../models/HallTicket.js";
 import { getDocumentVerificationModel } from "../models/DocumentVerification.js";
+import {
+  ISSUANCE_DOCUMENT_TYPE_TO_SOURCE_MODEL,
+  getDocumentIssuanceModel,
+} from "../models/DocumentIssuance.js";
+import { getDocumentIssuanceArtifactModel } from "../models/DocumentIssuanceArtifact.js";
+import { verifyDocumentIssuancePdfIntegrity } from "./documentIssuanceArtifactStorage.service.js";
 
 export const DOCUMENT_TYPE_TO_MODEL = Object.freeze({
   certificate: "Certificate",
@@ -19,6 +25,13 @@ export const DOCUMENT_TYPE_TO_MODEL = Object.freeze({
   admissionForm: "StudentAdmission",
   hallTicket: "HallTicket",
 });
+
+export const ISSUANCE_VERIFICATION_DOCUMENT_TYPES = Object.freeze([
+  "paymentReceipt",
+  "admissionForm",
+  "studentIdCard",
+  "hallTicket",
+]);
 
 const SIGNED_TOKEN_PATTERN =
   /^v1\.([a-f0-9]{24})\.([a-f0-9]{48})\.([A-Za-z0-9_-]{43})$/;
@@ -35,6 +48,29 @@ const getSigningSecret = () => {
   }
 
   return secret;
+};
+
+export const getOfficialIssuanceSigningSecret = () => {
+  const dedicated = process.env.DOCUMENT_VERIFICATION_SECRET;
+
+  if (dedicated && typeof dedicated === "string" && dedicated.trim()) {
+    return dedicated;
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "DOCUMENT_VERIFICATION_SECRET must be configured for official document verification issuance in production."
+    );
+  }
+
+  const fallback = process.env.JWT_ACCESS_SECRET;
+  if (!fallback || typeof fallback !== "string") {
+    throw new Error(
+      "DOCUMENT_VERIFICATION_SECRET must be configured for official document verification issuance."
+    );
+  }
+
+  return fallback;
 };
 
 export const getFrontendVerificationBaseUrl = () => {
@@ -73,16 +109,20 @@ export const getFrontendVerificationBaseUrl = () => {
   return parsed.origin;
 };
 
-const computeHmacSignature = (payload) =>
+const computeHmacSignature = (payload, secret = getSigningSecret()) =>
   crypto
-    .createHmac("sha256", getSigningSecret())
+    .createHmac("sha256", secret)
     .update(payload)
     .digest("base64url");
 
 export const hashVerificationSecret = (opaqueSecret) =>
   crypto.createHash("sha256").update(String(opaqueSecret)).digest("hex");
 
-export const signVerificationToken = (instituteId, opaqueSecret) => {
+export const signVerificationToken = (
+  instituteId,
+  opaqueSecret,
+  signingSecret = getSigningSecret()
+) => {
   const normalizedInstituteId = String(instituteId || "").trim().toLowerCase();
   const normalizedSecret = String(opaqueSecret || "").trim().toLowerCase();
 
@@ -94,9 +134,39 @@ export const signVerificationToken = (instituteId, opaqueSecret) => {
   }
 
   const payload = `v1.${normalizedInstituteId}.${normalizedSecret}`;
-  const signature = computeHmacSignature(payload);
+  const signature = computeHmacSignature(payload, signingSecret);
 
   return `${payload}.${signature}`;
+};
+
+export const deriveIssuanceOpaqueSecret = ({
+  instituteId,
+  issuanceId,
+  documentType,
+  sourceRecordId,
+  signingSecret = getOfficialIssuanceSigningSecret(),
+} = {}) => {
+  if (
+    !mongoose.isValidObjectId(instituteId) ||
+    !mongoose.isValidObjectId(issuanceId) ||
+    !mongoose.isValidObjectId(sourceRecordId)
+  ) {
+    throw new Error(
+      "Valid instituteId, issuanceId, and sourceRecordId are required to derive verification token."
+    );
+  }
+
+  return crypto
+    .createHmac("sha256", signingSecret)
+    .update(
+      `ems-issuance-qr-v1:${String(instituteId).toLowerCase()}:${String(
+        issuanceId
+      ).toLowerCase()}:${String(documentType || "").trim()}:${String(
+        sourceRecordId
+      ).toLowerCase()}`
+    )
+    .digest("hex")
+    .slice(0, 48);
 };
 
 export const verifySignedVerificationToken = (token) => {
@@ -109,15 +179,35 @@ export const verifySignedVerificationToken = (token) => {
 
   const [, instituteId, opaqueSecret, providedSignature] = match;
   const payload = `v1.${instituteId}.${opaqueSecret}`;
-  const expectedSignature = computeHmacSignature(payload);
+
+  const secretsToCheck = [];
+  if (process.env.DOCUMENT_VERIFICATION_SECRET) {
+    secretsToCheck.push(process.env.DOCUMENT_VERIFICATION_SECRET);
+  }
+  if (
+    process.env.JWT_ACCESS_SECRET &&
+    process.env.JWT_ACCESS_SECRET !== process.env.DOCUMENT_VERIFICATION_SECRET
+  ) {
+    secretsToCheck.push(process.env.JWT_ACCESS_SECRET);
+  }
+
+  if (secretsToCheck.length === 0) {
+    throw new Error(
+      "DOCUMENT_VERIFICATION_SECRET or JWT_ACCESS_SECRET must be configured."
+    );
+  }
 
   const providedBuf = Buffer.from(providedSignature, "utf8");
-  const expectedBuf = Buffer.from(expectedSignature, "utf8");
+  const isValidSignature = secretsToCheck.some((secret) => {
+    const expectedSignature = computeHmacSignature(payload, secret);
+    const expectedBuf = Buffer.from(expectedSignature, "utf8");
+    return (
+      providedBuf.length === expectedBuf.length &&
+      crypto.timingSafeEqual(providedBuf, expectedBuf)
+    );
+  });
 
-  if (
-    providedBuf.length !== expectedBuf.length ||
-    !crypto.timingSafeEqual(providedBuf, expectedBuf)
-  ) {
+  if (!isValidSignature) {
     return { valid: false, reason: "INVALID_SIGNATURE" };
   }
 
@@ -183,11 +273,13 @@ export const issueDocumentVerification = async ({
       instituteId,
       documentType,
       documentId,
+      issuanceId: null,
     },
     {
       $set: {
         documentModel,
         documentNumber: String(documentNumber || "").trim(),
+        issuanceId: null,
         tokenHash,
         status: "Active",
         issuedAt: now,
@@ -239,6 +331,184 @@ export const revokeDocumentVerification = async ({
       instituteId,
       documentType,
       documentId,
+      issuanceId: null,
+    },
+    {
+      $set: {
+        status: "Revoked",
+        revokedAt: new Date(),
+        revokedBy: revokedBy || null,
+        revocationReason: String(reason || "").trim().slice(0, 500),
+      },
+    },
+    {
+      new: true,
+      runValidators: true,
+    }
+  );
+};
+
+export const prepareIssuanceVerification = async ({
+  instituteId,
+  issuance,
+  issuedBy = null,
+} = {}) => {
+  const issuanceId = issuance?.id || issuance?._id;
+  const documentType = issuance?.documentType;
+  const sourceRecordId = issuance?.sourceRecordId;
+
+  if (
+    !mongoose.isValidObjectId(instituteId) ||
+    !mongoose.isValidObjectId(issuanceId) ||
+    !mongoose.isValidObjectId(sourceRecordId)
+  ) {
+    throw new Error(
+      "Valid instituteId, issuanceId, and sourceRecordId are required."
+    );
+  }
+
+  if (!ISSUANCE_VERIFICATION_DOCUMENT_TYPES.includes(documentType)) {
+    throw new Error(
+      `Unsupported issuance verification documentType: ${documentType}`
+    );
+  }
+
+  const expectedSourceModel =
+    ISSUANCE_DOCUMENT_TYPE_TO_SOURCE_MODEL[documentType];
+  if (issuance.sourceModel && issuance.sourceModel !== expectedSourceModel) {
+    throw new Error(
+      `Source model mismatch for issuance verification (${issuance.sourceModel} vs ${expectedSourceModel}).`
+    );
+  }
+
+  const signingSecret = getOfficialIssuanceSigningSecret();
+  const opaqueSecret = deriveIssuanceOpaqueSecret({
+    instituteId,
+    issuanceId,
+    documentType,
+    sourceRecordId,
+    signingSecret,
+  });
+  const token = signVerificationToken(instituteId, opaqueSecret, signingSecret);
+  const tokenHash = hashVerificationSecret(opaqueSecret);
+  const verificationUrl = buildDocumentVerificationUrl(token);
+  const qrDataUrl = await generateDocumentVerificationQrDataUrl(verificationUrl);
+
+  const DocumentVerification = getDocumentVerificationModel();
+  const existing = await DocumentVerification.findOne({
+    instituteId,
+    issuanceId,
+  }).select("+tokenHash");
+
+  if (existing) {
+    if (existing.status === "Revoked") {
+      const error = new Error(
+        "Verification for this issuance has been revoked and cannot be re-prepared."
+      );
+      error.statusCode = 409;
+      throw error;
+    }
+
+    if (
+      existing.documentType !== documentType ||
+      String(existing.documentId) !== String(sourceRecordId) ||
+      existing.tokenHash !== tokenHash
+    ) {
+      const error = new Error(
+        "Existing issuance verification record does not match this issuance."
+      );
+      error.statusCode = 409;
+      throw error;
+    }
+
+    const safeRecord = existing.toObject();
+    delete safeRecord.tokenHash;
+
+    return {
+      verification: safeRecord,
+      created: false,
+      verificationUrl,
+      qrDataUrl,
+    };
+  }
+
+  try {
+    const created = await DocumentVerification.create({
+      instituteId,
+      documentType,
+      documentModel: expectedSourceModel,
+      documentId: sourceRecordId,
+      issuanceId,
+      documentNumber: String(
+        issuance.sourceDocumentNumber || issuance.issuanceNumber || ""
+      ).trim(),
+      tokenHash,
+      status: "Active",
+      issuedAt: issuance.issuedAt || new Date(),
+      issuedBy: issuedBy || issuance.issuedBy || null,
+      metadata: {
+        issuanceNumber: issuance.issuanceNumber || "",
+        issuanceSequence: issuance.issuanceSequence || 1,
+      },
+    });
+
+    const safeRecord = created.toObject();
+    delete safeRecord.tokenHash;
+
+    return {
+      verification: safeRecord,
+      created: true,
+      verificationUrl,
+      qrDataUrl,
+    };
+  } catch (error) {
+    if (error?.code === 11000) {
+      const winner = await DocumentVerification.findOne({
+        instituteId,
+        issuanceId,
+      }).lean();
+
+      if (winner) {
+        if (winner.status === "Revoked") {
+          const err = new Error(
+            "Verification for this issuance has been revoked and cannot be re-prepared."
+          );
+          err.statusCode = 409;
+          throw err;
+        }
+
+        return {
+          verification: winner,
+          created: false,
+          verificationUrl,
+          qrDataUrl,
+        };
+      }
+    }
+
+    throw error;
+  }
+};
+
+export const revokeIssuanceVerification = async ({
+  instituteId,
+  issuanceId,
+  revokedBy = null,
+  reason = "",
+} = {}) => {
+  if (
+    !mongoose.isValidObjectId(instituteId) ||
+    !mongoose.isValidObjectId(issuanceId)
+  ) {
+    throw new Error("Valid instituteId and issuanceId are required.");
+  }
+
+  const DocumentVerification = getDocumentVerificationModel();
+
+  return DocumentVerification.findOneAndUpdate(
+    {
+      instituteId,
+      issuanceId,
     },
     {
       $set: {
@@ -557,7 +827,372 @@ export const verifyPublicDocumentToken = async (token) => {
     };
   }
 
+  const resolveIssuanceSourceDocument = async ({
+    documentType,
+    documentId,
+    instituteId,
+  }) => {
+    if (documentType === "studentIdCard") {
+      const admission = await StudentAdmission.findOne({
+        _id: documentId,
+        instituteId,
+      })
+        .select("admission_date status student_id course_id batch_id")
+        .populate({
+          path: "student_id",
+          select: "firstName surname rollNo status",
+          match: { instituteId },
+        })
+        .populate({
+          path: "course_id",
+          select: "courseTitle",
+          match: { instituteId },
+        })
+        .populate({
+          path: "batch_id",
+          select: "batch_name",
+          match: { instituteId },
+        })
+        .lean();
+
+      if (!admission || !admission.student_id) {
+        return { found: false };
+      }
+
+      if (admission.status === "Dropped") {
+        return {
+          found: true,
+          revoked: true,
+          documentNumber: admission.student_id.rollNo || "",
+          documentStatus: admission.status,
+          reason: "This student admission record is marked as Dropped.",
+        };
+      }
+
+      if (admission.student_id.status !== "active") {
+        return {
+          found: true,
+          revoked: true,
+          documentNumber: admission.student_id.rollNo || "",
+          documentStatus: admission.student_id.status,
+          reason: "This student record is no longer active.",
+        };
+      }
+
+      return {
+        found: true,
+        documentNumber: admission.student_id.rollNo || "",
+        documentStatus: admission.status,
+        issueDate: admission.admission_date,
+        summary: {
+          studentName: formatStudentName(admission.student_id),
+          rollNo: admission.student_id.rollNo || "",
+          courseName: admission.course_id?.courseTitle || "",
+          batchName: admission.batch_id?.batch_name || "",
+          admissionDate: admission.admission_date || null,
+        },
+      };
+    }
+
+    return resolveUnderlyingDocument({
+      documentType,
+      documentId,
+      instituteId,
+    });
+  };
+
+  const verifyIssuanceLinkedRecord = async ({
+    record,
+    instituteId,
+    instituteBranding,
+  }) => {
+    const DocumentIssuance = getDocumentIssuanceModel();
+    const issuance = await DocumentIssuance.findOne({
+      _id: record.issuanceId,
+      instituteId,
+    }).lean();
+
+    if (!issuance) {
+      return {
+        httpStatus: 404,
+        success: false,
+        data: {
+          valid: false,
+          state: "NOT_FOUND",
+          message: "The linked document issuance record could not be found.",
+        },
+      };
+    }
+
+    const expectedModel = ISSUANCE_DOCUMENT_TYPE_TO_SOURCE_MODEL[issuance.documentType];
+    if (
+      issuance.documentType !== record.documentType ||
+      String(issuance.sourceRecordId) !== String(record.documentId) ||
+      issuance.sourceModel !== record.documentModel ||
+      (expectedModel && issuance.sourceModel !== expectedModel)
+    ) {
+      return {
+        httpStatus: 200,
+        success: true,
+        data: {
+          valid: false,
+          state: "INVALID",
+          documentType: record.documentType,
+          documentNumber: issuance.sourceDocumentNumber || record.documentNumber || "",
+          issuanceNumber: issuance.issuanceNumber || "",
+          institute: instituteBranding,
+          message: "Verification metadata does not match the issued document record.",
+        },
+      };
+    }
+
+    if (issuance.status === "Superseded") {
+      return {
+        httpStatus: 200,
+        success: true,
+        data: {
+          valid: false,
+          state: "SUPERSEDED",
+          documentType: issuance.documentType,
+          documentNumber: issuance.sourceDocumentNumber || record.documentNumber || "",
+          issuanceNumber: issuance.issuanceNumber || "",
+          documentStatus: "Superseded",
+          issueDate: issuance.issuedAt || null,
+          supersededAt: issuance.supersededAt || null,
+          institute: instituteBranding,
+          message:
+            issuance.supersededReason ||
+            "A newer copy of this document has been issued. This version is superseded.",
+        },
+      };
+    }
+
+    if (issuance.status === "Revoked" || record.status === "Revoked") {
+      return {
+        httpStatus: 200,
+        success: true,
+        data: {
+          valid: false,
+          state: "REVOKED",
+          documentType: issuance.documentType,
+          documentNumber: issuance.sourceDocumentNumber || record.documentNumber || "",
+          issuanceNumber: issuance.issuanceNumber || "",
+          documentStatus: "Revoked",
+          issueDate: issuance.issuedAt || null,
+          revokedAt: issuance.revokedAt || record.revokedAt || null,
+          institute: instituteBranding,
+          message:
+            issuance.revocationReason ||
+            record.revocationReason ||
+            "This document issuance has been revoked.",
+        },
+      };
+    }
+
+    if (issuance.status === "Pending") {
+      return {
+        httpStatus: 200,
+        success: true,
+        data: {
+          valid: false,
+          state: "PENDING",
+          documentType: issuance.documentType,
+          documentNumber: issuance.sourceDocumentNumber || record.documentNumber || "",
+          issuanceNumber: issuance.issuanceNumber || "",
+          documentStatus: "Pending",
+          institute: instituteBranding,
+          message:
+            "This document issuance is still pending finalization and cannot be verified yet.",
+        },
+      };
+    }
+
+    if (issuance.status !== "Issued") {
+      return {
+        httpStatus: 200,
+        success: true,
+        data: {
+          valid: false,
+          state: "INVALID",
+          documentType: issuance.documentType,
+          documentNumber: issuance.sourceDocumentNumber || record.documentNumber || "",
+          issuanceNumber: issuance.issuanceNumber || "",
+          documentStatus: issuance.status || "Failed",
+          institute: instituteBranding,
+          message:
+            issuance.failureReason ||
+            "This document issuance did not complete and is not valid.",
+        },
+      };
+    }
+
+    if (issuance.artifact?.storageStatus !== "Stored") {
+      return {
+        httpStatus: 200,
+        success: true,
+        data: {
+          valid: false,
+          state: "INVALID",
+          documentType: issuance.documentType,
+          documentNumber: issuance.sourceDocumentNumber || record.documentNumber || "",
+          issuanceNumber: issuance.issuanceNumber || "",
+          documentStatus: "Unavailable",
+          issueDate: issuance.issuedAt || null,
+          institute: instituteBranding,
+          message: "The issued PDF artifact for this document is unavailable.",
+        },
+      };
+    }
+
+    const DocumentIssuanceArtifact = getDocumentIssuanceArtifactModel();
+    const artifact = await DocumentIssuanceArtifact.findOne({
+      instituteId,
+      issuanceId: issuance._id,
+    })
+      .select("+pdfData")
+      .lean();
+
+    if (
+      !artifact ||
+      !artifact.pdfData ||
+      !issuance.artifact?.sha256Checksum ||
+      artifact.sha256Checksum !== issuance.artifact.sha256Checksum
+    ) {
+      return {
+        httpStatus: 200,
+        success: true,
+        data: {
+          valid: false,
+          state: "INVALID",
+          documentType: issuance.documentType,
+          documentNumber: issuance.sourceDocumentNumber || record.documentNumber || "",
+          issuanceNumber: issuance.issuanceNumber || "",
+          documentStatus: "Unavailable",
+          issueDate: issuance.issuedAt || null,
+          institute: instituteBranding,
+          message: "The stored document artifact failed verification checks.",
+        },
+      };
+    }
+
+    try {
+      verifyDocumentIssuancePdfIntegrity({
+        buffer: artifact.pdfData,
+        expectedChecksum: issuance.artifact.sha256Checksum,
+        expectedSizeBytes: issuance.artifact.fileSizeBytes,
+      });
+    } catch {
+      return {
+        httpStatus: 200,
+        success: true,
+        data: {
+          valid: false,
+          state: "INVALID",
+          documentType: issuance.documentType,
+          documentNumber: issuance.sourceDocumentNumber || record.documentNumber || "",
+          issuanceNumber: issuance.issuanceNumber || "",
+          documentStatus: "Invalid",
+          issueDate: issuance.issuedAt || null,
+          institute: instituteBranding,
+          message: "The stored document artifact failed integrity verification.",
+        },
+      };
+    }
+
+    const underlying = await resolveIssuanceSourceDocument({
+      documentType: issuance.documentType,
+      documentId: issuance.sourceRecordId,
+      instituteId,
+    });
+
+    if (!underlying.found) {
+      return {
+        httpStatus: 404,
+        success: false,
+        data: {
+          valid: false,
+          state: "NOT_FOUND",
+          message: "The underlying issued document record could not be found.",
+        },
+      };
+    }
+
+    if (underlying.revoked) {
+      return {
+        httpStatus: 200,
+        success: true,
+        data: {
+          valid: false,
+          state: "REVOKED",
+          documentType: issuance.documentType,
+          documentNumber:
+            underlying.documentNumber ||
+            issuance.sourceDocumentNumber ||
+            record.documentNumber ||
+            "",
+          issuanceNumber: issuance.issuanceNumber || "",
+          documentStatus: underlying.documentStatus || "Revoked",
+          issueDate: issuance.issuedAt || null,
+          institute: instituteBranding,
+          message: underlying.reason || "This document is no longer active.",
+        },
+      };
+    }
+
+    if (underlying.invalid) {
+      return {
+        httpStatus: 200,
+        success: true,
+        data: {
+          valid: false,
+          state: "INVALID",
+          documentType: issuance.documentType,
+          documentNumber:
+            underlying.documentNumber ||
+            issuance.sourceDocumentNumber ||
+            record.documentNumber ||
+            "",
+          issuanceNumber: issuance.issuanceNumber || "",
+          documentStatus: underlying.documentStatus || "Invalid",
+          issueDate: issuance.issuedAt || null,
+          institute: instituteBranding,
+          message: underlying.reason || "This document is not valid.",
+        },
+      };
+    }
+
+    return {
+      httpStatus: 200,
+      success: true,
+      data: {
+        valid: true,
+        state: "VERIFIED",
+        documentType: issuance.documentType,
+        documentNumber:
+          underlying.documentNumber ||
+          issuance.sourceDocumentNumber ||
+          record.documentNumber ||
+          "",
+        issuanceNumber: issuance.issuanceNumber || "",
+        documentStatus: underlying.documentStatus || issuance.status,
+        issueDate: issuance.issuedAt || underlying.issueDate || null,
+        institute: instituteBranding,
+        summary: underlying.summary || {},
+        message:
+          "This document and its stored institute artifact are verified against official records.",
+      },
+    };
+  };
+
   const instituteBranding = formatInstituteBranding(institute, settings);
+
+  if (record.issuanceId) {
+    return verifyIssuanceLinkedRecord({
+      record,
+      instituteId,
+      instituteBranding,
+    });
+  }
 
   if (record.status === "Revoked") {
     return {

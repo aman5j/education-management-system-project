@@ -46,6 +46,12 @@ const documentVerificationSchema = new Schema(
       required: true,
     },
 
+    issuanceId: {
+      type: Schema.Types.ObjectId,
+      ref: "DocumentIssuance",
+      default: null,
+    },
+
     documentNumber: {
       type: String,
       trim: true,
@@ -124,10 +130,25 @@ documentVerificationSchema.index(
     instituteId: 1,
     documentType: 1,
     documentId: 1,
+    issuanceId: 1,
   },
   {
     unique: true,
-    name: "uniq_document_verification_per_record",
+    name: "uniq_document_verification_per_record_issuance",
+  }
+);
+
+documentVerificationSchema.index(
+  {
+    instituteId: 1,
+    issuanceId: 1,
+  },
+  {
+    unique: true,
+    name: "uniq_document_verification_per_issuance",
+    partialFilterExpression: {
+      issuanceId: { $type: "objectId" },
+    },
   }
 );
 

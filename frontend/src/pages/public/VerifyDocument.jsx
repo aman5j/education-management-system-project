@@ -80,11 +80,19 @@ const buildSafeSummaryItems = (documentType, summary = {}) => {
     }
   }
 
-  if (documentType === "admissionForm" && summary.admissionDate) {
+  if (
+    (documentType === "admissionForm" || documentType === "studentIdCard") &&
+    summary.admissionDate
+  ) {
+    if (documentType === "studentIdCard" && summary.batchName) {
+      items.push({ label: "Batch", value: summary.batchName });
+    }
     items.push({
       label: "Admission Date",
       value: formatDate(summary.admissionDate),
     });
+  } else if (documentType === "studentIdCard" && summary.batchName) {
+    items.push({ label: "Batch", value: summary.batchName });
   }
 
   if (documentType === "hallTicket") {
@@ -178,6 +186,8 @@ export default function VerifyDocument() {
 
   const isVerified = state === "VERIFIED" && result?.valid === true;
   const isRevoked = state === "REVOKED";
+  const isSuperseded = state === "SUPERSEDED";
+  const isPending = state === "PENDING";
   const isNetworkError = state === "NETWORK_ERROR";
 
   const summaryItems = isVerified
@@ -216,9 +226,10 @@ export default function VerifyDocument() {
           </div>
         </header>
 
-        {institute.address && (isVerified || isRevoked) && (
-          <div className="verify-doc-address">{institute.address}</div>
-        )}
+        {institute.address &&
+          (isVerified || isRevoked || isSuperseded || isPending) && (
+            <div className="verify-doc-address">{institute.address}</div>
+          )}
 
         {state === "LOADING" && (
           <div className="verify-doc-loading" role="status">
@@ -253,6 +264,13 @@ export default function VerifyDocument() {
                 <div className="verify-doc-field">
                   <dt>Document Number</dt>
                   <dd>{doc.documentNumber}</dd>
+                </div>
+              )}
+
+              {doc.issuanceNumber && (
+                <div className="verify-doc-field">
+                  <dt>Issuance Number</dt>
+                  <dd>{doc.issuanceNumber}</dd>
                 </div>
               )}
 
@@ -310,6 +328,13 @@ export default function VerifyDocument() {
                   </div>
                 )}
 
+                {doc.issuanceNumber && (
+                  <div className="verify-doc-field">
+                    <dt>Issuance Number</dt>
+                    <dd>{doc.issuanceNumber}</dd>
+                  </div>
+                )}
+
                 {institute.name && (
                   <div className="verify-doc-field">
                     <dt>Issuing Institute</dt>
@@ -321,6 +346,70 @@ export default function VerifyDocument() {
                   <div className="verify-doc-field">
                     <dt>Revoked On</dt>
                     <dd>{formatDate(doc.revokedAt)}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
+          </div>
+        )}
+
+        {(isSuperseded || isPending) && (
+          <div className="verify-doc-body">
+            <div
+              className={`verify-doc-banner ${
+                isSuperseded
+                  ? "verify-doc-banner--superseded"
+                  : "verify-doc-banner--pending"
+              }`}
+            >
+              <FiAlertTriangle aria-hidden="true" />
+              <div>
+                <strong>
+                  {isSuperseded
+                    ? "Document Superseded"
+                    : "Issuance Pending Finalization"}
+                </strong>
+                <span>
+                  {result?.message ||
+                    (isSuperseded
+                      ? "A newer copy of this document has been issued. Please verify the latest copy."
+                      : "This document has not completed official issuance yet.")}
+                </span>
+              </div>
+            </div>
+
+            {doc && (
+              <dl className="verify-doc-grid">
+                <div className="verify-doc-field">
+                  <dt>Document Type</dt>
+                  <dd>{getDocumentTypeLabel(doc.documentType)}</dd>
+                </div>
+
+                {doc.documentNumber && (
+                  <div className="verify-doc-field">
+                    <dt>Document Number</dt>
+                    <dd>{doc.documentNumber}</dd>
+                  </div>
+                )}
+
+                {doc.issuanceNumber && (
+                  <div className="verify-doc-field">
+                    <dt>Issuance Number</dt>
+                    <dd>{doc.issuanceNumber}</dd>
+                  </div>
+                )}
+
+                {institute.name && (
+                  <div className="verify-doc-field">
+                    <dt>Issuing Institute</dt>
+                    <dd>{institute.name}</dd>
+                  </div>
+                )}
+
+                {isSuperseded && doc.supersededAt && (
+                  <div className="verify-doc-field">
+                    <dt>Superseded On</dt>
+                    <dd>{formatDate(doc.supersededAt)}</dd>
                   </div>
                 )}
               </dl>

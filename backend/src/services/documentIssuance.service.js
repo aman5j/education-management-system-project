@@ -13,6 +13,7 @@ import {
   getDocumentIssuanceCounterModel,
   getDocumentIssuanceModel,
 } from "../models/DocumentIssuance.js";
+import { getDocumentVerificationModel } from "../models/DocumentVerification.js";
 
 /**
  * Future Phase Note (Official Verification Association):
@@ -382,7 +383,7 @@ const defaultSourceLoader = async ({
       .select("_id status admission_date student_id course_id")
       .populate({
         path: "student_id",
-        select: "firstName surname rollNo",
+        select: "firstName surname rollNo status",
         match: { instituteId },
       })
       .populate({
@@ -399,11 +400,26 @@ const defaultSourceLoader = async ({
       );
     }
 
-    if (documentType === "studentIdCard" && !admission.student_id) {
+    if (admission.status === "Dropped") {
       throw createHttpError(
         409,
-        "Student ID Card issuance requires a linked student record."
+        "Cannot create an issuance for a Dropped admission record."
       );
+    }
+
+    if (documentType === "studentIdCard") {
+      if (!admission.student_id) {
+        throw createHttpError(
+          409,
+          "Student ID Card issuance requires a linked student record."
+        );
+      }
+      if (admission.student_id.status !== "active") {
+        throw createHttpError(
+          409,
+          "Cannot create a Student ID Card issuance for an inactive student."
+        );
+      }
     }
 
     const studentName = [
@@ -925,6 +941,20 @@ export const createDocumentIssuanceService = ({
       validateIssuanceTransition(existing.status, "Failed");
     }
 
+    await getDocumentVerificationModel().findOneAndUpdate(
+      {
+        instituteId,
+        issuanceId,
+      },
+      {
+        $set: {
+          status: "Revoked",
+          revokedAt: new Date(),
+          revocationReason: reason,
+        },
+      }
+    );
+
     return serializeIssuanceDto(updated);
   };
 
@@ -983,6 +1013,21 @@ export const createDocumentIssuanceService = ({
 
       validateIssuanceTransition(existing.status, "Revoked");
     }
+
+    await getDocumentVerificationModel().findOneAndUpdate(
+      {
+        instituteId,
+        issuanceId,
+      },
+      {
+        $set: {
+          status: "Revoked",
+          revokedAt: new Date(),
+          revokedBy: validId(revokedBy) ? revokedBy : null,
+          revocationReason: normalizedReason,
+        },
+      }
+    );
 
     return serializeIssuanceDto(updated);
   };
