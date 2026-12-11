@@ -404,6 +404,11 @@ export const normalizePaymentReceiptPreviewData = ({
 
   return {
     raw,
+    relations: {
+      hasPayment: Boolean(payment),
+      hasStudent: Boolean(student),
+      hasAdmission: Boolean(admission),
+    },
     values,
     tokenValues,
     summary: {

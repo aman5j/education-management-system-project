@@ -1689,9 +1689,18 @@ const handleObjectMoving = useCallback((event) => {
             className="de-secondary-button"
             onClick={downloadPdf}
             disabled={!canvasReady || exporting}
+            title={
+              isCertificateSource
+                ? "Download certificate layout PDF"
+                : "Export layout/template PDF only (for a filled record, use Preview with Data or download from Admissions/Payments)"
+            }
           >
             <FiDownload />
-            {exporting ? "Preparing PDF..." : "Download PDF"}
+            {exporting
+              ? "Preparing PDF..."
+              : isCertificateSource
+                ? "Download PDF"
+                : "Download Template PDF"}
           </button>
 
           <button

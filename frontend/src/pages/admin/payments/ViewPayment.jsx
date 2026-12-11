@@ -27,7 +27,7 @@ import {
   getPayment,
 } from "../../../services/paymentService";
 
-import generatePaymentReceipt from "../../../utils/generatePaymentReceipt";
+import { downloadPaymentReceiptFromDocumentStudio } from "../../../utils/downloadPaymentReceiptFromDocumentStudio";
 
 import {
   getAssetUrl,
@@ -61,6 +61,9 @@ const ViewPayment = () => {
 
   const [error, setError] =
     useState("");
+
+  const [downloadingReceipt, setDownloadingReceipt] =
+    useState(false);
 
   /*
   |--------------------------------------------------------------------------
@@ -218,7 +221,7 @@ const ViewPayment = () => {
   */
 
 const handleDownloadReceipt = async () => {
-  if (!payment) return;
+  if (!payment?._id || downloadingReceipt) return;
 
   if (payment.status !== "Verified") {
     notification.warning(
@@ -228,16 +231,19 @@ const handleDownloadReceipt = async () => {
   }
 
   try {
-    await generatePaymentReceipt(payment);
+    setDownloadingReceipt(true);
+    const result = await downloadPaymentReceiptFromDocumentStudio(payment._id);
 
     notification.success(
-      "Payment receipt generated successfully."
+      `Receipt downloaded using "${result.designName}" template.`
+    );
+    notification.info(
+      "Official verification QR issuance is pending; any verification fields show preview-only placeholders."
     );
   } catch (receiptError) {
-    notification.error(
-      receiptError?.message ||
-        "Unable to generate payment receipt."
-    );
+    notification.error(getApiErrorMessage(receiptError));
+  } finally {
+    setDownloadingReceipt(false);
   }
 };
 
@@ -319,12 +325,14 @@ const handleDownloadReceipt = async () => {
             <button
               type="button"
               className="payment-primary-button"
+              disabled={downloadingReceipt}
+              title="Download receipt using your institute's Active Default Payment Receipt design"
               onClick={
                 handleDownloadReceipt
               }
             >
               <FiDownload />
-              Download Receipt
+              {downloadingReceipt ? "Preparing Receipt..." : "Download Receipt"}
             </button>
           )}
 
@@ -759,12 +767,14 @@ const handleDownloadReceipt = async () => {
           <button
             type="button"
             className="payment-primary-button"
+            disabled={downloadingReceipt}
+            title="Download receipt using your institute's Active Default Payment Receipt design"
             onClick={
               handleDownloadReceipt
             }
           >
             <FiDownload />
-            Download Receipt
+            {downloadingReceipt ? "Preparing Receipt..." : "Download Receipt"}
           </button>
         )}
       </div>

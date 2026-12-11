@@ -565,3 +565,21 @@
   font-size: 12px;
   line-height: 1.5;
 }
+
+.ds-default-usage-note {
+  margin: 10px 0 0;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.ds-default-usage-note.active-default {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+  font-weight: 600;
+}
