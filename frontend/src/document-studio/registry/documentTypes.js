@@ -21,10 +21,11 @@ const DOCUMENT_TYPES = [
   {
     id: "paymentReceipt",
     label: "Payment Receipt",
-    description: "Payment receipt layout.",
+    description:
+      "Payment receipt layout (real-data preview available; official issuance pending).",
     category: "finance",
     status: "planned",
-    integration: "payment-module-provider-pending",
+    integration: "payment-preview-ready-issuance-pending",
     page: {
       width: 794,
       height: 1123,
