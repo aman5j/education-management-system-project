@@ -46,6 +46,7 @@ import WorkspaceGrid from "./components/WorkspaceGrid";
 import DynamicFieldLibrary from "./components/DynamicFieldLibrary";
 import AdmissionFormPreviewModal from "./components/AdmissionFormPreviewModal";
 import PaymentReceiptPreviewModal from "./components/PaymentReceiptPreviewModal";
+import StudentIdCardPreviewModal from "./components/StudentIdCardPreviewModal";
 
 import {
   DEFAULT_GRID_SPACING,
@@ -221,6 +222,8 @@ const DocumentDesignEditor = () => {
   const [exporting, setExporting] = useState(false);
   const [admissionPreviewOpen, setAdmissionPreviewOpen] = useState(false);
   const [paymentPreviewOpen, setPaymentPreviewOpen] = useState(false);
+  const [studentIdCardPreviewOpen, setStudentIdCardPreviewOpen] =
+    useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [canvasReady, setCanvasReady] = useState(false);
@@ -1511,7 +1514,10 @@ const handleObjectMoving = useCallback((event) => {
       zoomIn,
       zoomOut,
       zoomTo100,
-      isPreviewOpen: admissionPreviewOpen || paymentPreviewOpen,
+      isPreviewOpen:
+        admissionPreviewOpen ||
+        paymentPreviewOpen ||
+        studentIdCardPreviewOpen,
     };
   });
 
@@ -1680,6 +1686,19 @@ const handleObjectMoving = useCallback((event) => {
               onClick={() => setPaymentPreviewOpen(true)}
               disabled={!canvasReady}
               title="Preview this Payment Receipt layout with real verified payment data"
+            >
+              <FiEye />
+              Preview with Data
+            </button>
+          )}
+
+          {!isCertificateSource && design.documentType === "studentIdCard" && (
+            <button
+              type="button"
+              className="de-secondary-button"
+              onClick={() => setStudentIdCardPreviewOpen(true)}
+              disabled={!canvasReady}
+              title="Preview this Student ID Card layout with real institute student data"
             >
               <FiEye />
               Preview with Data
@@ -2525,6 +2544,15 @@ const handleObjectMoving = useCallback((event) => {
         <PaymentReceiptPreviewModal
           open={paymentPreviewOpen}
           onClose={() => setPaymentPreviewOpen(false)}
+          design={previewDesignSnapshot}
+          getLayoutSnapshot={getPreviewLayoutSnapshot}
+        />
+      )}
+
+      {!isCertificateSource && design.documentType === "studentIdCard" && (
+        <StudentIdCardPreviewModal
+          open={studentIdCardPreviewOpen}
+          onClose={() => setStudentIdCardPreviewOpen(false)}
           design={previewDesignSnapshot}
           getLayoutSnapshot={getPreviewLayoutSnapshot}
         />

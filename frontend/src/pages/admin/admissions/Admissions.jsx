@@ -5,7 +5,7 @@ import { Navigate, Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import { hasPermission } from "../../../utils/permissions";
 import { getAssetUrl } from "../../../utils/assetUrl";
-import { downloadAdmissionIdCard } from "../../../utils/downloadAdmissionIdCard";
+import { downloadStudentIdCardFromDocumentStudio } from "../../../utils/downloadStudentIdCardFromDocumentStudio";
 import { downloadAdmissionFormFromDocumentStudio } from "../../../utils/downloadAdmissionFormFromDocumentStudio";
 
 import Pagination from "../../../components/common/Pagination";
@@ -157,10 +157,17 @@ const Admissions = () => {
   ]);
 
   const handleDownloadIdCard = async (admission) => {
+    if (!admission?._id || downloadingIdCard) return;
+
     try {
       setDownloadingIdCard(admission._id);
-      await downloadAdmissionIdCard(admission);
-      notification.success("Student ID card downloaded.");
+      const result = await downloadStudentIdCardFromDocumentStudio(admission._id);
+      notification.success(
+        `Student ID card downloaded using "${result.designName}" template.`
+      );
+      notification.info(
+        "Official verification QR issuance is pending; any verification fields show preview-only placeholders."
+      );
     } catch (error) {
       notification.error(
         getApiErrorMessage(error)
@@ -439,9 +446,13 @@ const Admissions = () => {
                           <button
                             type="button"
                             className="tooltip"
-                            data-tooltip="Download Student ID Card"
+                            data-tooltip={
+                              downloadingIdCard === admission._id
+                                ? "Preparing ID Card..."
+                                : "Download Student ID Card (Document Studio)"
+                            }
                             title="Download Student ID Card"
-                            disabled={downloadingIdCard === admission._id}
+                            disabled={Boolean(downloadingIdCard)}
                             onClick={() => handleDownloadIdCard(admission)}
                           >
                             <FaIdCard />

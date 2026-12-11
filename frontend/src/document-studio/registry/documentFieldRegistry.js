@@ -217,13 +217,35 @@ const DOCUMENT_FIELDS = {
   ],
 
   studentIdCard: [
-    createField("student.name", "Student Name", "text", "Student"),
-    createField("student.rollNo", "Roll Number", "text", "Student"),
-    createField("student.photo", "Student Photo", "image", "Student"),
-    createField("student.phone", "Phone Number", "text", "Student"),
-    createField("course.name", "Course Name", "text", "Course"),
-    createField("institute.name", "Institute Name", "text", "Institute"),
-    createField("institute.logo", "Institute Logo", "image", "Institute"),
+    // Student (from populated Student model — identity/contact appropriate for ID card)
+    createField("student.name", "Student Full Name", "text", "Student", "Full student name (first name and surname)"),
+    createField("student.rollNo", "Roll Number", "text", "Student", "Student institute roll number"),
+    createField("student.fatherName", "Father Name", "text", "Student", "Father's full name"),
+    createField("student.phone", "Contact Number", "text", "Student", "Student contact mobile number"),
+    createField("student.status", "Student Status", "text", "Student", "Current student status (active / inactive)"),
+    createField("student.photo", "Student Photo", "image", "Student", "Student passport/ID photograph"),
+
+    // Admission (from StudentAdmission model)
+    createField("admission.date", "Admission Date", "date", "Admission", "Date on which admission was recorded"),
+    createField("admission.status", "Admission Status", "text", "Admission", "Current admission status (Active, Completed, Dropped)"),
+
+    // Course & Batch
+    createField("course.name", "Course Name", "text", "Course", "Enrolled course title"),
+    createField("batch.name", "Batch Name", "text", "Batch", "Assigned batch title"),
+
+    // Institute (from InstituteSettings model)
+    createField("institute.name", "Institute Name", "text", "Institute", "Primary institute display name"),
+    createField("institute.address", "Institute Address", "text", "Institute", "Institute street address"),
+    createField("institute.city", "City", "text", "Institute", "Institute city"),
+    createField("institute.state", "State", "text", "Institute", "Institute state"),
+    createField("institute.postalCode", "Postal Code", "text", "Institute", "Institute postal code"),
+    createField("institute.phone", "Institute Phone", "text", "Institute", "Official institute contact phone"),
+    createField("institute.website", "Institute Website", "text", "Institute", "Official institute website URL"),
+    createField("institute.ownerName", "Authorized Signatory Name", "text", "Institute", "Owner / authorized signatory name"),
+    createField("institute.logo", "Institute Logo", "image", "Institute", "Official institute logo image"),
+    createField("institute.stamp", "Institute Stamp", "image", "Institute", "Official institute rubber stamp / seal"),
+    createField("institute.ownerSignature", "Authorized Signature", "image", "Institute", "Owner / authorized signature image"),
+
     ...SHARED_VERIFICATION_FIELDS.map((field) => ({ ...field })),
   ],
 

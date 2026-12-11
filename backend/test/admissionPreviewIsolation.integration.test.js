@@ -239,6 +239,7 @@ test("Institute A previews its own admission and institute settings without crea
   assert.equal(detailRes.status, 200);
   assert.equal(detailRes.data.data.student_id.rollNo, bundleA.student.rollNo);
   assert.equal(detailRes.data.data.student_id.firstName, bundleA.student.firstName);
+  assert.equal(detailRes.data.data.student_id.status, "active");
   assert.equal(detailRes.data.data.course_id.duration, 6);
   assert.equal(detailRes.data.data.course_id.durationUnit, "Months");
   assert.equal(detailRes.data.data.batch_id.max_seats, 30);

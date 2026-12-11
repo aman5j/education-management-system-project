@@ -337,7 +337,9 @@ const DocumentStudio = () => {
         ? `"${design.name}" is now Default for Payment Receipts and will be used when downloading receipts.`
         : design.documentType === "admissionForm"
           ? `"${design.name}" is now Default for Admission Forms and will be used when downloading admission forms.`
-          : "Default design updated successfully.";
+          : design.documentType === "studentIdCard"
+            ? `"${design.name}" is now Default for Student ID Cards and will be used when downloading ID cards.`
+            : "Default design updated successfully.";
 
     runAction(
       `default-${design.id}`,
@@ -585,7 +587,9 @@ const openEditor = (design) => {
                             ? "Default for Payment Receipts"
                             : design.documentType === "admissionForm"
                               ? "Default for Admission Forms"
-                              : "Default"}
+                              : design.documentType === "studentIdCard"
+                                ? "Default for Student ID Cards"
+                                : "Default"}
                         </span>
                       )}
                     </div>
@@ -604,7 +608,8 @@ const openEditor = (design) => {
                   </div>
 
                   {(design.documentType === "paymentReceipt" ||
-                    design.documentType === "admissionForm") && (
+                    design.documentType === "admissionForm" ||
+                    design.documentType === "studentIdCard") && (
                     <p
                       className={`ds-default-usage-note ${
                         design.status === "Active" && design.isDefault

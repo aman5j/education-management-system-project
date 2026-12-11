@@ -116,7 +116,7 @@ const calculateAdmissionAmounts = ({
 
 const getPopulatedAdmission = async (id, instituteId) => {
   return StudentAdmission.findOne({ _id: id, instituteId })
-    .populate({ path: "student_id", select: "rollNo firstName surname fatherName motherName relationship dob gender mobile alternateMobile email address pincode profileImage signature", match: { instituteId } })
+    .populate({ path: "student_id", select: "rollNo firstName surname fatherName motherName relationship dob gender mobile alternateMobile email address pincode profileImage signature status", match: { instituteId } })
     .populate({ path: "course_id", select: "courseTitle courseType courseCategory duration durationUnit certificateDiploma price mrp", match: { instituteId } })
     .populate({ path: "batch_id", select: "batch_name max_seats available_seats status course_id", match: { instituteId } });
 };
@@ -496,7 +496,7 @@ export const getAdmissions = async (req, res, next) => {
       StudentAdmission.countDocuments(filter),
 
       StudentAdmission.find(filter)
-        .populate({ path: "student_id", select: "rollNo firstName surname fatherName motherName relationship dob gender mobile alternateMobile email address pincode profileImage signature", match: { instituteId } })
+        .populate({ path: "student_id", select: "rollNo firstName surname fatherName motherName relationship dob gender mobile alternateMobile email address pincode profileImage signature status", match: { instituteId } })
         .populate({ path: "course_id", select: "courseTitle courseType courseCategory duration durationUnit certificateDiploma price mrp", match: { instituteId } })
         .populate({ path: "batch_id", select: "batch_name max_seats available_seats status course_id", match: { instituteId } })
         .sort({

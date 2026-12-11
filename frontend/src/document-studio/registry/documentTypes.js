@@ -51,10 +51,11 @@ const DOCUMENT_TYPES = [
   {
     id: "studentIdCard",
     label: "Student ID Card",
-    description: "Student identity card layout.",
+    description:
+      "Student identity card layout (real-data preview and PDF download available; official QR issuance and public verification pending).",
     category: "student",
     status: "planned",
-    integration: "student-module-provider-pending",
+    integration: "student-id-card-preview-download-ready-issuance-pending",
     page: {
       width: 321,
       height: 510,
