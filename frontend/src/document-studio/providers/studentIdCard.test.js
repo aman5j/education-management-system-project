@@ -253,7 +253,7 @@ const buildMockAdmissionRecord = ({
   batch_id: batch,
 });
 
-test("studentIdCard registry includes verified fields only, preserves categories & certificate compatibility, and keeps Hall Ticket pending", () => {
+test("studentIdCard registry includes verified fields only, preserves categories & certificate compatibility, and keeps Hall Ticket planned for official QR issuance", () => {
   const fields = getDocumentFields("studentIdCard");
   assert.equal(fields.length, 24);
 
@@ -290,7 +290,7 @@ test("studentIdCard registry includes verified fields only, preserves categories
   assert.equal(hallTicketType?.status, "planned");
   assert.equal(
     hallTicketType?.integration,
-    "hall-ticket-module-provider-pending"
+    "hall-ticket-preview-download-ready-issuance-pending"
   );
 });
 

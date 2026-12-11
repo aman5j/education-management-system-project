@@ -47,6 +47,7 @@ import DynamicFieldLibrary from "./components/DynamicFieldLibrary";
 import AdmissionFormPreviewModal from "./components/AdmissionFormPreviewModal";
 import PaymentReceiptPreviewModal from "./components/PaymentReceiptPreviewModal";
 import StudentIdCardPreviewModal from "./components/StudentIdCardPreviewModal";
+import HallTicketPreviewModal from "./components/HallTicketPreviewModal";
 
 import {
   DEFAULT_GRID_SPACING,
@@ -224,6 +225,7 @@ const DocumentDesignEditor = () => {
   const [paymentPreviewOpen, setPaymentPreviewOpen] = useState(false);
   const [studentIdCardPreviewOpen, setStudentIdCardPreviewOpen] =
     useState(false);
+  const [hallTicketPreviewOpen, setHallTicketPreviewOpen] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [canvasReady, setCanvasReady] = useState(false);
@@ -1517,7 +1519,8 @@ const handleObjectMoving = useCallback((event) => {
       isPreviewOpen:
         admissionPreviewOpen ||
         paymentPreviewOpen ||
-        studentIdCardPreviewOpen,
+        studentIdCardPreviewOpen ||
+        hallTicketPreviewOpen,
     };
   });
 
@@ -1699,6 +1702,19 @@ const handleObjectMoving = useCallback((event) => {
               onClick={() => setStudentIdCardPreviewOpen(true)}
               disabled={!canvasReady}
               title="Preview this Student ID Card layout with real institute student data"
+            >
+              <FiEye />
+              Preview with Data
+            </button>
+          )}
+
+          {!isCertificateSource && design.documentType === "hallTicket" && (
+            <button
+              type="button"
+              className="de-secondary-button"
+              onClick={() => setHallTicketPreviewOpen(true)}
+              disabled={!canvasReady}
+              title="Preview this Hall Ticket layout with real Active hall ticket data"
             >
               <FiEye />
               Preview with Data
@@ -2553,6 +2569,15 @@ const handleObjectMoving = useCallback((event) => {
         <StudentIdCardPreviewModal
           open={studentIdCardPreviewOpen}
           onClose={() => setStudentIdCardPreviewOpen(false)}
+          design={previewDesignSnapshot}
+          getLayoutSnapshot={getPreviewLayoutSnapshot}
+        />
+      )}
+
+      {!isCertificateSource && design.documentType === "hallTicket" && (
+        <HallTicketPreviewModal
+          open={hallTicketPreviewOpen}
+          onClose={() => setHallTicketPreviewOpen(false)}
           design={previewDesignSnapshot}
           getLayoutSnapshot={getPreviewLayoutSnapshot}
         />

@@ -66,10 +66,11 @@ const DOCUMENT_TYPES = [
   {
     id: "hallTicket",
     label: "Hall Ticket",
-    description: "Examination hall ticket layout.",
+    description:
+      "Examination hall ticket layout (real-data preview and PDF download available; official QR issuance and public verification pending).",
     category: "examination",
     status: "planned",
-    integration: "hall-ticket-module-provider-pending",
+    integration: "hall-ticket-preview-download-ready-issuance-pending",
     page: {
       width: 794,
       height: 1123,

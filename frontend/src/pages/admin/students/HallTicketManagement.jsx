@@ -17,8 +17,8 @@ import {
 } from "react-icons/fi";
 
 import { getCourses } from "../../../services/courseService";
-import { getExams, getExam } from "../../../services/examService";
-import { generateHallTicketPDF } from "../../../utils/generateHallTicketPDF";
+import { getExams } from "../../../services/examService";
+import { downloadHallTicketFromDocumentStudio } from "../../../utils/downloadHallTicketFromDocumentStudio";
 
 import {
   getHallTickets,
@@ -282,6 +282,7 @@ export default function HallTicketManagement() {
   const [loadingExams, setLoadingExams] = useState(false);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [loadingTickets, setLoadingTickets] = useState(false);
+  const [downloadingTicketId, setDownloadingTicketId] = useState("");
   const [saving, setSaving] = useState(false);
 
   const [reissueTicket, setReissueTicket] = useState(null);
@@ -643,6 +644,8 @@ export default function HallTicketManagement() {
   };
 
   const handleDownloadPDF = async (ticket) => {
+    if (!ticket?._id || downloadingTicketId) return;
+
     if (ticket.status === "Cancelled") {
       notification.warning(
         "A cancelled hall ticket cannot be downloaded as a valid ticket."
@@ -650,34 +653,27 @@ export default function HallTicketManagement() {
       return;
     }
 
+    if (ticket.status !== "Active") {
+      notification.warning(
+        "Only Active hall tickets can be downloaded through Document Studio."
+      );
+      return;
+    }
+
     try {
-      const linkedExamId =
-        typeof ticket.exam_id === "object" ? ticket.exam_id?._id : ticket.exam_id;
+      setDownloadingTicketId(ticket._id);
+      const result = await downloadHallTicketFromDocumentStudio(ticket._id);
 
-      if (!linkedExamId) {
-        throw new Error("The exam linked to this hall ticket was not found.");
-      }
-
-      const response = await getExam(linkedExamId);
-      const examResponse = response?.data?.data ?? response?.data;
-
-      if (!examResponse) {
-        throw new Error("Unable to load exam details for this hall ticket.");
-      }
-
-      const ticketForPDF = {
-        ...ticket,
-        exam_id: {
-          ...(typeof ticket.exam_id === "object" ? ticket.exam_id : {}),
-          ...examResponse,
-        },
-      };
-
-      await generateHallTicketPDF({ ticket: ticketForPDF });
-
-      notification.success(`Hall ticket ${ticket.hallTicketNo} downloaded.`);
+      notification.success(
+        `Hall ticket ${ticket.hallTicketNo} downloaded using "${result.designName}" template.`
+      );
+      notification.info(
+        "Official verification QR issuance is pending; any verification fields show preview-only placeholders."
+      );
     } catch (error) {
       notification.error(getErrorMessage(error));
+    } finally {
+      setDownloadingTicketId("");
     }
   };
 
@@ -1258,15 +1254,24 @@ export default function HallTicketManagement() {
                         <button
                           type="button"
                           className="tablebtn accept"
-                          disabled={cancelled}
+                          disabled={
+                            cancelled ||
+                            ticket.status !== "Active" ||
+                            Boolean(downloadingTicketId)
+                          }
                           onClick={() => handleDownloadPDF(ticket)}
                           title={
                             cancelled
                               ? "Cancelled tickets cannot be downloaded"
-                              : "Download PDF"
+                              : ticket.status !== "Active"
+                                ? "Only Active tickets can be downloaded"
+                                : "Download PDF"
                           }
                         >
-                          <FiDownload /> PDF
+                          <FiDownload />{" "}
+                          {downloadingTicketId === ticket._id
+                            ? "Preparing..."
+                            : "PDF"}
                         </button>
 
                         {ticket.status === "Active" && (

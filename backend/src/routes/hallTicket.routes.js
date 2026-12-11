@@ -1,6 +1,7 @@
 import express from "express";
 import {
   getHallTickets,
+  getHallTicketById,
   getEligibleHallTicketStudents,
   generateHallTickets,
   cancelHallTicket,
@@ -19,6 +20,7 @@ router.use(authorizeRoles("admin"));
 
 router.get("/", getHallTickets);
 router.get("/eligible-students", getEligibleHallTicketStudents);
+router.get("/:id", getHallTicketById);
 router.post("/generate", generateHallTickets);
 router.patch("/:id/cancel", cancelHallTicket);
 router.patch(

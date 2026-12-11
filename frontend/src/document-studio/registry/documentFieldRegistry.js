@@ -250,14 +250,191 @@ const DOCUMENT_FIELDS = {
   ],
 
   hallTicket: [
-    createField("student.name", "Student Name", "text", "Student"),
-    createField("student.rollNo", "Roll Number", "text", "Student"),
-    createField("student.photo", "Student Photo", "image", "Student"),
-    createField("course.name", "Course Name", "text", "Course"),
-    createField("exam.date", "Exam Date", "date", "Examination"),
-    createField("exam.time", "Exam Time", "text", "Examination"),
-    createField("institute.name", "Institute Name", "text", "Institute"),
-    createField("institute.logo", "Institute Logo", "image", "Institute"),
+    // Hall Ticket (from HallTicket model)
+    createField(
+      "hallTicket.number",
+      "Hall Ticket Number",
+      "text",
+      "Hall Ticket",
+      "Unique generated hall ticket number"
+    ),
+    createField(
+      "hallTicket.status",
+      "Hall Ticket Status",
+      "text",
+      "Hall Ticket",
+      "Current hall ticket status (Active, Completed, Cancelled)"
+    ),
+    createField(
+      "hallTicket.issuedDate",
+      "Issued Date",
+      "date",
+      "Hall Ticket",
+      "Date on which hall ticket record was created"
+    ),
+
+    // Student (from populated Student model)
+    createField(
+      "student.name",
+      "Student Name",
+      "text",
+      "Student",
+      "Full student name (first name and surname)"
+    ),
+    createField(
+      "student.rollNo",
+      "Roll Number",
+      "text",
+      "Student",
+      "Student institute roll number"
+    ),
+    createField(
+      "student.fatherName",
+      "Father Name",
+      "text",
+      "Student",
+      "Father's full name"
+    ),
+    createField(
+      "student.photo",
+      "Student Photo",
+      "image",
+      "Student",
+      "Student passport/profile photograph"
+    ),
+    createField(
+      "student.signature",
+      "Student Signature",
+      "image",
+      "Student",
+      "Student uploaded signature image"
+    ),
+
+    // Course (from populated Course model)
+    createField(
+      "course.name",
+      "Course Name",
+      "text",
+      "Course",
+      "Enrolled course title"
+    ),
+
+    // Examination (from HallTicket & populated Exam models)
+    createField(
+      "exam.date",
+      "Exam Date",
+      "date",
+      "Examination",
+      "Scheduled examination date"
+    ),
+    createField(
+      "exam.reportingTime",
+      "Reporting Time",
+      "text",
+      "Examination",
+      "Scheduled reporting time before exam start"
+    ),
+    createField(
+      "exam.startTime",
+      "Start Time",
+      "text",
+      "Examination",
+      "Examination start time"
+    ),
+    createField(
+      "exam.endTime",
+      "End Time",
+      "text",
+      "Examination",
+      "Examination end time"
+    ),
+    createField(
+      "exam.totalQuestions",
+      "Total Questions",
+      "number",
+      "Examination",
+      "Configured question count in the examination"
+    ),
+    createField(
+      "exam.totalMarks",
+      "Total Marks",
+      "number",
+      "Examination",
+      "Maximum examination marks"
+    ),
+    createField(
+      "exam.marksPerQuestion",
+      "Marks Per Question",
+      "number",
+      "Examination",
+      "Marks allotted per question"
+    ),
+
+    // Institute (from InstituteSettings model)
+    createField(
+      "institute.name",
+      "Institute Name",
+      "text",
+      "Institute",
+      "Primary institute display name"
+    ),
+    createField(
+      "institute.logo",
+      "Institute Logo",
+      "image",
+      "Institute",
+      "Official institute logo image"
+    ),
+    createField(
+      "institute.address",
+      "Institute Address",
+      "text",
+      "Institute",
+      "Institute street address"
+    ),
+    createField(
+      "institute.phone",
+      "Institute Phone",
+      "text",
+      "Institute",
+      "Primary institute contact phone"
+    ),
+    createField(
+      "institute.email",
+      "Institute Email",
+      "text",
+      "Institute",
+      "Official institute contact email"
+    ),
+    createField(
+      "institute.website",
+      "Institute Website",
+      "text",
+      "Institute",
+      "Official institute website URL"
+    ),
+    createField(
+      "institute.stamp",
+      "Institute Stamp",
+      "image",
+      "Institute",
+      "Official institute rubber stamp / seal"
+    ),
+    createField(
+      "institute.ownerName",
+      "Owner Name",
+      "text",
+      "Institute",
+      "Authorized owner / signatory name"
+    ),
+    createField(
+      "institute.ownerSignature",
+      "Owner Signature",
+      "image",
+      "Institute",
+      "Owner / authorized signature image"
+    ),
+
     ...SHARED_VERIFICATION_FIELDS.map((field) => ({ ...field })),
   ],
 };

@@ -339,7 +339,9 @@ const DocumentStudio = () => {
           ? `"${design.name}" is now Default for Admission Forms and will be used when downloading admission forms.`
           : design.documentType === "studentIdCard"
             ? `"${design.name}" is now Default for Student ID Cards and will be used when downloading ID cards.`
-            : "Default design updated successfully.";
+            : design.documentType === "hallTicket"
+              ? `"${design.name}" is now Default for Hall Tickets and will be used when downloading hall tickets.`
+              : "Default design updated successfully.";
 
     runAction(
       `default-${design.id}`,
@@ -589,7 +591,9 @@ const openEditor = (design) => {
                               ? "Default for Admission Forms"
                               : design.documentType === "studentIdCard"
                                 ? "Default for Student ID Cards"
-                                : "Default"}
+                                : design.documentType === "hallTicket"
+                                  ? "Default for Hall Tickets"
+                                  : "Default"}
                         </span>
                       )}
                     </div>
@@ -609,7 +613,8 @@ const openEditor = (design) => {
 
                   {(design.documentType === "paymentReceipt" ||
                     design.documentType === "admissionForm" ||
-                    design.documentType === "studentIdCard") && (
+                    design.documentType === "studentIdCard" ||
+                    design.documentType === "hallTicket") && (
                     <p
                       className={`ds-default-usage-note ${
                         design.status === "Active" && design.isDefault
@@ -617,11 +622,17 @@ const openEditor = (design) => {
                           : ""
                       }`}
                     >
-                      {design.status === "Active" && design.isDefault
-                        ? `Active + Default: used for ${design.documentTypeLabel} downloads.`
-                        : design.status === "Active"
-                          ? `Active template: select Set Default to use for ${design.documentTypeLabel} downloads.`
-                          : `Draft template: Activate and Set Default to use for ${design.documentTypeLabel} downloads.`}
+                      {design.documentType === "hallTicket"
+                        ? design.status === "Active" && design.isDefault
+                          ? "Active + Default for Hall Tickets: real-data preview & PDF download available; official QR issuance pending."
+                          : design.status === "Active"
+                            ? "Active template: real-data preview available; select Set Default for Hall Ticket PDF downloads (official QR issuance pending)."
+                            : "Draft template: real-data preview available; Activate and Set Default for Hall Ticket PDF downloads (official QR issuance pending)."
+                        : design.status === "Active" && design.isDefault
+                          ? `Active + Default: used for ${design.documentTypeLabel} downloads.`
+                          : design.status === "Active"
+                            ? `Active template: select Set Default to use for ${design.documentTypeLabel} downloads.`
+                            : `Draft template: Activate and Set Default to use for ${design.documentTypeLabel} downloads.`}
                     </p>
                   )}
 

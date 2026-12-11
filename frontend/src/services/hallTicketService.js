@@ -7,6 +7,16 @@ export const getHallTickets = (params = {}) =>
     silent: true,
   });
 
+export const getHallTicket = (id) => {
+  if (!id) {
+    throw new Error("Hall ticket ID is required.");
+  }
+
+  return api.get(`/hall-tickets/${id}`, {
+    silent: true,
+  });
+};
+
 export const getEligibleHallTicketStudents = (courseId) =>
   api.get("/hall-tickets/eligible-students", {
     params: { course_id: courseId },

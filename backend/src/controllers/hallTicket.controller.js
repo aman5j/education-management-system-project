@@ -192,6 +192,59 @@ export const getHallTickets = async (req, res, next) => {
 };
 
 /**
+ * GET /api/hall-tickets/:id
+ *
+ * Tenant-scoped single Hall Ticket detail endpoint for Document Studio preview and PDF download.
+ */
+export const getHallTicketById = async (req, res, next) => {
+  try {
+    const instituteId = requireInstitute(req, res);
+    if (!instituteId) return;
+
+    const { id } = req.params;
+    if (!validId(id)) {
+      return fail(res, 400, "Invalid hall ticket ID.");
+    }
+
+    const ticket = await HallTicket.findOne({
+      _id: id,
+      instituteId,
+    })
+      .select(
+        "_id hallTicketNo exam_id course_id student_id examDate startTime endTime reportingTime status reissueHistory createdAt updatedAt"
+      )
+      .populate({
+        path: "course_id",
+        select: "courseTitle",
+        match: { instituteId },
+      })
+      .populate({
+        path: "exam_id",
+        select: "course_id totalQuestions totalMarks marksPerQuestion",
+        match: { instituteId },
+      })
+      .populate({
+        path: "student_id",
+        select:
+          "firstName surname fatherName rollNo mobile email status profileImage signature",
+        match: { instituteId },
+      })
+      .lean();
+
+    if (!ticket) {
+      return fail(res, 404, "Hall ticket not found.");
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: ticket,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * GET /api/hall-tickets/eligible-students?course_id=COURSE_ID
  *
  * Only active students with an active admission for the course.
