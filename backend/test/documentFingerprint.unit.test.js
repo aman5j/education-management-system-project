@@ -461,3 +461,41 @@ test("Rejects unsupported documentType (certificate), mismatched design document
     /Circular reference/i
   );
 });
+
+test("Hardens Set ordering, NFC duplicate keys, strict isDefault, invalid canvas dimensions, and missing design layout", () => {
+  const setA = { tags: new Set(["zeta", "alpha", { b: 2, a: 1 }]) };
+  const setB = { tags: new Set([{ a: 1, b: 2 }, "alpha", "zeta"]) };
+  assert.equal(stableStringify(setA), stableStringify(setB));
+  assert.equal(computeSourceDataHash(setA), computeSourceDataHash(setB));
+
+  const nfcCollision = {
+    ["Cafe\u0301"]: "first",
+    ["Caf\u00e9"]: "second",
+  };
+  assert.throws(
+    () => canonicalizeFingerprintValue(nfcCollision),
+    /Duplicate key .* after NFC normalization/i
+  );
+
+  const nonBoolDefault = buildSampleDesignData();
+  nonBoolDefault.isDefault = "true";
+  assert.throws(
+    () => computeDesignContentHash(nonBoolDefault),
+    /isDefault must be a strict boolean/i
+  );
+
+  const invalidCanvas = buildSampleDesignData();
+  invalidCanvas.canvas = { width: 50, height: 1123 };
+  assert.throws(
+    () => computeDesignContentHash(invalidCanvas),
+    /canvas must define finite dimensions/i
+  );
+
+  const missingLayout = buildSampleDesignData();
+  missingLayout.layout = null;
+  assert.throws(
+    () => computeDesignContentHash(missingLayout),
+    /layout must be a valid layout object/i
+  );
+});
+

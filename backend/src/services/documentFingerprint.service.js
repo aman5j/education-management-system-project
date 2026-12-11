@@ -165,6 +165,9 @@ const canonicalizeInternal = (value, seen) => {
         const canonicalItem = canonicalizeInternal(item, seen);
         items.push(canonicalItem === undefined ? null : canonicalItem);
       }
+      items.sort((a, b) =>
+        compareCodePoint(JSON.stringify(a), JSON.stringify(b))
+      );
       return { __setValues: items };
     }
 
@@ -188,6 +191,11 @@ const canonicalizeInternal = (value, seen) => {
       }
 
       const normalizedKey = rawKey.normalize("NFC");
+      if (Object.prototype.hasOwnProperty.call(normalized, normalizedKey)) {
+        throw new Error(
+          `Duplicate key "${normalizedKey}" detected after NFC normalization.`
+        );
+      }
       normalized[normalizedKey] = canonicalValue;
     }
 
@@ -247,8 +255,32 @@ export const computeDesignContentHash = (designData) => {
     throw new Error("designVersion must be a positive integer when provided.");
   }
 
+  if (typeof rawDesign.isDefault !== "boolean") {
+    throw new Error("designData.isDefault must be a strict boolean.");
+  }
+
   const canvasWidth = Number(rawDesign.canvas?.width);
   const canvasHeight = Number(rawDesign.canvas?.height);
+
+  if (
+    !rawDesign.canvas ||
+    typeof rawDesign.canvas !== "object" ||
+    Array.isArray(rawDesign.canvas) ||
+    !Number.isFinite(canvasWidth) ||
+    !Number.isFinite(canvasHeight) ||
+    canvasWidth < 100 ||
+    canvasWidth > 5000 ||
+    canvasHeight < 100 ||
+    canvasHeight > 5000
+  ) {
+    throw new Error(
+      "designData.canvas must define finite dimensions between 100 and 5000."
+    );
+  }
+
+  if (!isPlainOrUnwrappedObject(rawDesign.layout) || Array.isArray(rawDesign.layout)) {
+    throw new Error("designData.layout must be a valid layout object.");
+  }
 
   const canonicalDesignPayload = {
     documentDesignId: normalizedDesignId,
@@ -261,21 +293,16 @@ export const computeDesignContentHash = (designData) => {
       typeof rawDesign.status === "string"
         ? rawDesign.status.normalize("NFC")
         : "",
-    isDefault: Boolean(rawDesign.isDefault),
+    isDefault: rawDesign.isDefault,
     orientation:
       typeof rawDesign.orientation === "string"
         ? rawDesign.orientation.normalize("NFC")
         : "",
-    canvas:
-      Number.isFinite(canvasWidth) && Number.isFinite(canvasHeight)
-        ? {
-            width: Object.is(canvasWidth, -0) ? 0 : canvasWidth,
-            height: Object.is(canvasHeight, -0) ? 0 : canvasHeight,
-          }
-        : null,
-    layout: canonicalizeFingerprintValue(
-      isPlainOrUnwrappedObject(rawDesign.layout) ? rawDesign.layout : {}
-    ),
+    canvas: {
+      width: Object.is(canvasWidth, -0) ? 0 : canvasWidth,
+      height: Object.is(canvasHeight, -0) ? 0 : canvasHeight,
+    },
+    layout: canonicalizeFingerprintValue(rawDesign.layout),
   };
 
   return createSha256Hash(canonicalDesignPayload);
