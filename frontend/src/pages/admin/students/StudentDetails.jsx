@@ -720,7 +720,7 @@ export default function StudentDetails() {
           </Panel>
         )}
 
-                {tab === "qr" && (
+        {tab === "qr" && (
           <>
             <div className="panel-header">
               <div>

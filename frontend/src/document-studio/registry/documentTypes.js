@@ -1,4 +1,4 @@
-import { getDocumentFields } from "./documentFieldRegistry";
+import { getDocumentFields } from "./documentFieldRegistry.js";
 
 const getFieldPaths = (documentTypeId) =>
   getDocumentFields(documentTypeId).map((field) => field.path);
@@ -35,10 +35,11 @@ const DOCUMENT_TYPES = [
   {
     id: "admissionForm",
     label: "Admission Form",
-    description: "Student admission form layout.",
+    description:
+      "Student admission form layout (real-data preview available; official issuance pending).",
     category: "admission",
     status: "planned",
-    integration: "admission-module-provider-pending",
+    integration: "admission-preview-ready-issuance-pending",
     page: {
       width: 794,
       height: 1123,

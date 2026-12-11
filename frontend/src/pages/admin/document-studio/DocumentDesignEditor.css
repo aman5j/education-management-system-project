@@ -1,17 +1,22 @@
 
 .document-editor-page {
+  display: flex;
+  flex-direction: column;
   width: 100%;
   min-width: 0;
-  min-height: 100%;
+  height: calc(100dvh - 104px);
+  min-height: 500px;
+  overflow: hidden;
   color: #172033;
 }
 
 .document-editor-header {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .document-editor-title,
@@ -117,6 +122,7 @@
 
 .document-editor-toolbar {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
@@ -184,9 +190,10 @@
 
 .document-editor-workspace {
   display: grid;
-  grid-template-columns: 205px minmax(0, 1fr) 260px;
-  min-height: 690px;
-  max-height: calc(100vh - 205px);
+  flex: 1 1 auto;
+  grid-template-columns: 276px minmax(0, 1fr) 280px;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
   background: #fff;
   border: 1px solid #e3e8ef;
@@ -199,6 +206,8 @@
   min-height: 0;
   padding: 13px;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   background: #fff;
 }
 
@@ -473,10 +482,12 @@
 
 .de-canvas-area {
   display: flex;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  padding: 16px;
+  overflow: hidden;
+  padding: 14px;
   background: #edf1f6;
 }
 
@@ -645,9 +656,9 @@
   cursor: pointer;
 }
 
-@media (max-width: 1250px) {
+@media (max-width: 1320px) {
   .document-editor-workspace {
-    grid-template-columns: 180px minmax(0, 1fr) 225px;
+    grid-template-columns: 244px minmax(0, 1fr) 252px;
   }
 
   .de-canvas-area {
@@ -656,13 +667,30 @@
 }
 
 @media (max-width: 1000px) {
+  .document-editor-page {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
   .document-editor-workspace {
-    grid-template-columns: 165px minmax(0, 1fr);
-    max-height: none;
+    grid-template-columns: 230px minmax(0, 1fr);
+    overflow: visible;
+  }
+
+  .de-tool-panel {
+    max-height: 70dvh;
+  }
+
+  .de-canvas-area {
+    height: clamp(440px, 66dvh, 760px);
+    min-height: 440px;
   }
 
   .de-properties-panel {
     grid-column: 1 / -1;
+    max-height: none;
+    overflow: visible;
     border-top: 1px solid #e7ebf1;
     border-left: 0;
   }
@@ -672,7 +700,7 @@
   }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 720px) {
   .document-editor-header {
     align-items: flex-start;
     flex-direction: column;
@@ -698,21 +726,19 @@
 
   .document-editor-workspace {
     grid-template-columns: 1fr;
-    max-height: none;
   }
 
   .de-tool-panel {
+    max-height: none;
+    overflow: visible;
     border-right: 0;
     border-bottom: 1px solid #e7ebf1;
   }
 
   .de-canvas-area {
-    min-height: 480px;
+    height: clamp(380px, 60dvh, 620px);
+    min-height: 380px;
     padding: 8px;
-  }
-
-  .de-canvas-scroll {
-    justify-content: flex-start;
   }
 
   .de-properties-panel {

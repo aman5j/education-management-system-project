@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Canvas,
@@ -44,6 +44,7 @@ import SmartAlignmentGuides from "./components/SmartAlignmentGuides";
 import PrintLayoutGuides from "./components/PrintLayoutGuides";
 import WorkspaceGrid from "./components/WorkspaceGrid";
 import DynamicFieldLibrary from "./components/DynamicFieldLibrary";
+import AdmissionFormPreviewModal from "./components/AdmissionFormPreviewModal";
 
 import {
   DEFAULT_GRID_SPACING,
@@ -187,10 +188,16 @@ const DocumentDesignEditor = () => {
   const isCertificateSource = source === "certificate";
 
   const canvasElementRef = useRef(null);
+  const canvasFrameRef = useRef(null);
   const workspaceScrollRef = useRef(null);
+  const autoFittedDesignIdRef = useRef("");
   const [workspaceSize, setWorkspaceSize] = useState({
     width: 0,
     height: 0,
+  });
+  const [frameOffset, setFrameOffset] = useState({
+    left: 0,
+    top: 0,
   });
   const [workspaceScroll, setWorkspaceScroll] = useState({
     left: 0,
@@ -211,6 +218,7 @@ const DocumentDesignEditor = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [admissionPreviewOpen, setAdmissionPreviewOpen] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [canvasReady, setCanvasReady] = useState(false);
@@ -248,6 +256,24 @@ const DocumentDesignEditor = () => {
     y: [],
   });
   const [properties, setProperties] = useState(DEFAULT_PROPERTIES);
+
+  const getPreviewLayoutSnapshot = useCallback(() => {
+    const canvas = canvasRef.current;
+    return canvas ? serializeDocumentCanvas(canvas) : null;
+  }, []);
+
+  const previewDesignSnapshot = useMemo(() => {
+    if (!design) return null;
+
+    return {
+      ...design,
+      canvas: {
+        ...(design.canvas || {}),
+        width: Number(pageWidth) || design.canvas?.width || 794,
+        height: Number(pageHeight) || design.canvas?.height || 1123,
+      },
+    };
+  }, [design, pageWidth, pageHeight]);
 
   const updateHistoryState = useCallback(() => {
     setHistoryState({
@@ -645,28 +671,84 @@ const handleObjectMoving = useCallback((event) => {
     const canvas = canvasRef.current;
     if (!canvas || !canvasReady) return;
 
-    canvas.setZoom(zoom);
+    const logicalWidth = Number(pageWidth) || canvas.getWidth() || 794;
+    const logicalHeight = Number(pageHeight) || canvas.getHeight() || 1123;
+    const displayWidth = Math.max(1, Math.round(logicalWidth * zoom));
+    const displayHeight = Math.max(1, Math.round(logicalHeight * zoom));
+
+    canvas.setZoom(1);
+    canvas.setDimensions(
+      {
+        width: `${displayWidth}px`,
+        height: `${displayHeight}px`,
+      },
+      { cssOnly: true }
+    );
     canvas.requestRenderAll();
-  }, [zoom, canvasReady]);
+  }, [zoom, canvasReady, pageWidth, pageHeight]);
 
   useEffect(() => {
     const element = workspaceScrollRef.current;
     if (!element) return undefined;
 
     const updateSize = () => {
+      const frame = canvasFrameRef.current;
       setWorkspaceSize({
         width: element.clientWidth,
         height: element.clientHeight,
       });
+      if (frame) {
+        setFrameOffset({
+          left: frame.offsetLeft,
+          top: frame.offsetTop,
+        });
+      }
     };
 
     updateSize();
 
     const observer = new ResizeObserver(updateSize);
     observer.observe(element);
+    if (canvasFrameRef.current) {
+      observer.observe(canvasFrameRef.current);
+    }
 
     return () => observer.disconnect();
-  }, [canvasReady]);
+  }, [canvasReady, zoom, pageWidth, pageHeight, showRulers]);
+
+  useEffect(() => {
+    if (
+      !canvasReady ||
+      !design?.id ||
+      workspaceSize.width <= 0 ||
+      workspaceSize.height <= 0
+    ) {
+      return;
+    }
+
+    if (autoFittedDesignIdRef.current === String(design.id)) {
+      return;
+    }
+
+    autoFittedDesignIdRef.current = String(design.id);
+
+    const initialZoom = getFitZoom({
+      workspaceWidth: workspaceSize.width,
+      workspaceHeight: workspaceSize.height,
+      pageWidth: Number(pageWidth) || 794,
+      pageHeight: Number(pageHeight) || 1123,
+      padding: 48,
+    });
+
+    setZoom(initialZoom);
+  }, [
+    canvasReady,
+    design?.id,
+    workspaceSize.width,
+    workspaceSize.height,
+    pageWidth,
+    pageHeight,
+  ]);
 
   const handleWorkspaceScroll = (event) => {
     setWorkspaceScroll({
@@ -704,11 +786,16 @@ const handleObjectMoving = useCallback((event) => {
     if (!canvas || !field?.token) return;
 
     if (field.kind === "image" || isImageToken(field.token)) {
+      const EXTRA_IMAGE_TOKEN_SIZES = {
+        "{{student.signature}}": { width: 160, height: 65 },
+        "{{institute.stamp}}": { width: 120, height: 120 },
+        "{{institute.ownerSignature}}": { width: 160, height: 65 },
+        "{{verification.qr}}": { width: 140, height: 140 },
+      };
       const box =
         IMAGE_TOKEN_SIZES[field.token] ||
-        (field.token === "{{verification.qr}}"
-          ? { width: 140, height: 140 }
-          : { width: 160, height: 110 });
+        EXTRA_IMAGE_TOKEN_SIZES[field.token] ||
+        { width: 160, height: 110 };
 
       const placeholder = new ImagePlaceholder({
         left: Math.max(0, canvas.getWidth() / 2 - box.width / 2),
@@ -1142,6 +1229,13 @@ const handleObjectMoving = useCallback((event) => {
     }
 
     canvas.setDimensions({ width, height });
+    canvas.setDimensions(
+      {
+        width: `${Math.max(1, Math.round(width * zoom))}px`,
+        height: `${Math.max(1, Math.round(height * zoom))}px`,
+      },
+      { cssOnly: true }
+    );
     canvas.requestRenderAll();
 
     setPageWidth(String(width));
@@ -1206,18 +1300,22 @@ const handleObjectMoving = useCallback((event) => {
   };
 
   const fitPageToWorkspace = () => {
+    const scrollElement = workspaceScrollRef.current;
+    const liveWidth = scrollElement?.clientWidth || workspaceSize.width;
+    const liveHeight = scrollElement?.clientHeight || workspaceSize.height;
+
     const nextZoom = getFitZoom({
-      workspaceWidth: workspaceSize.width,
-      workspaceHeight: workspaceSize.height,
+      workspaceWidth: liveWidth,
+      workspaceHeight: liveHeight,
       pageWidth: Number(pageWidth),
       pageHeight: Number(pageHeight),
-      padding: 64,
+      padding: 48,
     });
 
     setZoom(nextZoom);
 
-    if (workspaceScrollRef.current) {
-      workspaceScrollRef.current.scrollTo({
+    if (scrollElement) {
+      scrollElement.scrollTo({
         left: 0,
         top: 0,
         behavior: "smooth",
@@ -1407,11 +1505,14 @@ const handleObjectMoving = useCallback((event) => {
       zoomIn,
       zoomOut,
       zoomTo100,
+      isPreviewOpen: admissionPreviewOpen,
     };
   });
 
   useEffect(() => {
     const onKeyDown = (event) => {
+      if (actionsRef.current?.isPreviewOpen) return;
+
       const target = event.target;
       const tag = target?.tagName;
 
@@ -1553,6 +1654,19 @@ const handleObjectMoving = useCallback((event) => {
         </div>
 
         <div className="document-editor-header-actions">
+          {!isCertificateSource && design.documentType === "admissionForm" && (
+            <button
+              type="button"
+              className="de-secondary-button"
+              onClick={() => setAdmissionPreviewOpen(true)}
+              disabled={!canvasReady}
+              title="Preview this Admission Form layout with real institute admission data"
+            >
+              <FiEye />
+              Preview with Data
+            </button>
+          )}
+
           <button
             type="button"
             className="de-secondary-button"
@@ -2060,14 +2174,14 @@ const handleObjectMoving = useCallback((event) => {
                 orientation="horizontal"
                 length={Number(pageWidth)}
                 zoom={zoom}
-                scrollOffset={workspaceScroll.left}
+                scrollOffset={workspaceScroll.left - frameOffset.left}
                 />
 
                 <DocumentRulers
                 orientation="vertical"
                 length={Number(pageHeight)}
                 zoom={zoom}
-                scrollOffset={workspaceScroll.top}
+                scrollOffset={workspaceScroll.top - frameOffset.top}
                 />
             </>
             )}
@@ -2077,7 +2191,7 @@ const handleObjectMoving = useCallback((event) => {
             className="de-canvas-scroll"
             onScroll={handleWorkspaceScroll}
             >
-            <div className="de-canvas-frame">
+            <div ref={canvasFrameRef} className="de-canvas-frame">
                 <canvas ref={canvasElementRef} />
 
                 <WorkspaceGrid
@@ -2369,6 +2483,15 @@ const handleObjectMoving = useCallback((event) => {
           )}
         </aside>
       </div>
+
+      {!isCertificateSource && design.documentType === "admissionForm" && (
+        <AdmissionFormPreviewModal
+          open={admissionPreviewOpen}
+          onClose={() => setAdmissionPreviewOpen(false)}
+          design={previewDesignSnapshot}
+          getLayoutSnapshot={getPreviewLayoutSnapshot}
+        />
+      )}
     </div>
   );
 };

@@ -12,7 +12,7 @@ const DocumentRulers = ({
 }) => {
   const safeLength = Math.max(0, Number(length) || 0);
   const safeZoom = Math.min(4, Math.max(0.1, Number(zoom) || 1));
-  const offset = Math.max(0, Number(scrollOffset) || 0);
+  const offset = Number(scrollOffset) || 0;
   const isHorizontal = orientation === "horizontal";
   const totalTicks = Math.floor(safeLength / MINOR_STEP);
 
