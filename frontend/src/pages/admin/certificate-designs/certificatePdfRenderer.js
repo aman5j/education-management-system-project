@@ -1,29 +1,33 @@
 
 import { jsPDF } from "jspdf";
 import { canvasToPngBlob, getSafeMultiplier } from "./certificateCanvasUtils.js";
+import { addLosslessQrOverlays } from "../../../document-studio/core/documentPdfRenderer.js";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const PRINT_MULTIPLIER = 3;
 const POINTS_PER_PIXEL_AT_96_DPI = 72 / 96;
 
-const blobToDataUrl = (blob) =>
-  new Promise((resolve, reject) => {
+const blobToUint8Array = async (blob) => {
+  if (!(blob instanceof Blob)) {
+    throw new Error("A valid PNG Blob is required.");
+  }
+  if (typeof blob.arrayBuffer === "function") {
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
-
     reader.onload = () => {
-      if (typeof reader.result !== "string") {
-        reject(new Error("Unable to read the rendered certificate image."));
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(new Uint8Array(reader.result));
         return;
       }
-
-      resolve(reader.result);
+      reject(new Error("Unable to read the rendered certificate image."));
     };
-
     reader.onerror = () =>
       reject(new Error("Unable to prepare the certificate image for PDF."));
-
-    reader.readAsDataURL(blob);
+    reader.readAsArrayBuffer(blob);
   });
+};
 
 const validateCanvas = (canvas) => {
   if (
@@ -68,6 +72,7 @@ export const createCertificatePdfBlob = async ({
   canvas,
   fileName = "certificate.pdf",
   multiplier = PRINT_MULTIPLIER,
+  qrOverlays = null,
 } = {}) => {
   const { width, height } = validateCanvas(canvas);
 
@@ -88,7 +93,7 @@ export const createCertificatePdfBlob = async ({
 
   // PNG preserves the rendered design without JPEG compression artifacts.
   const pngBlob = await canvasToPngBlob(canvas, safeMultiplier);
-  const pngDataUrl = await blobToDataUrl(pngBlob);
+  const pngBytes = await blobToUint8Array(pngBlob);
 
   // Convert the Fabric design's 96-DPI pixel dimensions into PDF points.
   const pageWidth = width * POINTS_PER_PIXEL_AT_96_DPI;
@@ -112,7 +117,7 @@ export const createCertificatePdfBlob = async ({
 
   // Fill the complete PDF page. No margins or aspect-ratio distortion.
   pdf.addImage(
-    pngDataUrl,
+    pngBytes,
     "PNG",
     0,
     0,
@@ -121,6 +126,8 @@ export const createCertificatePdfBlob = async ({
     undefined,
     "FAST"
   );
+
+  addLosslessQrOverlays(pdf, qrOverlays);
 
   const blob = pdf.output("blob");
 

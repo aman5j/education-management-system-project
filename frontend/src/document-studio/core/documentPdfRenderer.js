@@ -144,6 +144,7 @@ const compositeOpaqueWhiteForJpeg = (sourceCanvas) => {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(sourceCanvas, 0, 0);
+  releaseCanvasBitmap(sourceCanvas);
 
   return {
     exportCanvas: whiteCanvas,
@@ -317,12 +318,79 @@ const blobToImageBytes = async (blob) => {
   });
 };
 
+const decodePngDataUrlBytes = (dataUrl) => {
+  if (typeof dataUrl !== "string") return null;
+  const trimmed = dataUrl.trim();
+  const match = /^data:image\/png(?:;[^,]*)?;base64,(.+)$/i.exec(trimmed);
+  if (!match?.[1]) return null;
+
+  try {
+    const binary = atob(match[1]);
+    if (binary.length < 8) return null;
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    if (
+      bytes[0] !== 0x89 ||
+      bytes[1] !== 0x50 ||
+      bytes[2] !== 0x4e ||
+      bytes[3] !== 0x47
+    ) {
+      return null;
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+};
+
+export const addLosslessQrOverlays = (pdf, qrOverlays) => {
+  if (!Array.isArray(qrOverlays) || qrOverlays.length === 0) return;
+
+  for (const overlay of qrOverlays) {
+    if (!overlay || typeof overlay !== "object") continue;
+
+    const angle = Number(overlay.angle) || 0;
+    if (Math.abs(angle % 360) >= 0.01) continue;
+
+    const x = Number(overlay.x);
+    const y = Number(overlay.y);
+    const width = Number(overlay.width);
+    const height = Number(overlay.height);
+    if (
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      width <= 0 ||
+      height <= 0
+    ) {
+      continue;
+    }
+
+    const pngBytes = decodePngDataUrlBytes(overlay.qrDataUrl);
+    if (!pngBytes) continue;
+
+    const xPt = x * POINTS_PER_PIXEL_AT_96_DPI;
+    const yPt = y * POINTS_PER_PIXEL_AT_96_DPI;
+    const wPt = width * POINTS_PER_PIXEL_AT_96_DPI;
+    const hPt = height * POINTS_PER_PIXEL_AT_96_DPI;
+
+    // Crisp opaque white backing ensures JPEG page bleed cannot reach the quiet zone.
+    pdf.setFillColor(255, 255, 255);
+    pdf.rect(xPt, yPt, wPt, hPt, "F");
+    pdf.addImage(pngBytes, "PNG", xPt, yPt, wPt, hPt, undefined, "FAST");
+  }
+};
+
 /**
  * Convert an already-rendered Fabric StaticCanvas into a PDF Blob.
  *
  * Defaults to 3x resolution encoded with JPEG compression (quality 0.89)
  * so single-page document PDFs stay compact while keeping text, photos,
- * and line art readable. Does not fetch data or issue verification records.
+ * and line art readable. Optional `qrOverlays` embed lossless PNG QR
+ * graphics directly onto the PDF page to prevent JPEG artifacts on QR edges.
  */
 export const createDocumentPdfBlob = async ({
   canvas,
@@ -332,6 +400,7 @@ export const createDocumentPdfBlob = async ({
   imageFormat = DEFAULT_PDF_IMAGE_FORMAT,
   imageQuality = DEFAULT_PDF_IMAGE_QUALITY,
   encodeImageFn = null,
+  qrOverlays = null,
 } = {}) => {
   const { width, height } = validateCanvas(canvas);
   const resolved = resolvePdfImageOptions({
@@ -396,6 +465,8 @@ export const createDocumentPdfBlob = async ({
     undefined,
     "FAST"
   );
+
+  addLosslessQrOverlays(pdf, qrOverlays);
 
   const blob = pdf.output("blob");
 

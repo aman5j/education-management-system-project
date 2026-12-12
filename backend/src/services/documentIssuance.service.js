@@ -24,10 +24,10 @@ const defaultPrepareFingerprintFn = async (args) => {
 };
 
 const defaultVerifyArtifactFn = async (args) => {
-  const { getDocumentIssuancePdf } = await import(
+  const { verifyDocumentIssuanceArtifactMetadata } = await import(
     "./documentIssuanceArtifactStorage.service.js"
   );
-  return getDocumentIssuancePdf(args);
+  return verifyDocumentIssuanceArtifactMetadata(args);
 };
 
 /**
@@ -1437,12 +1437,24 @@ export const createDocumentIssuanceService = ({
         continue;
       }
 
-      try {
-        await verifyStoredArtifact({
+      const [artifactOutcome, activeVerification] = await Promise.all([
+        verifyStoredArtifact({
           instituteId,
           issuanceId: candidate._id,
-        });
-      } catch {
+          issuance: candidate,
+        })
+          .then(() => ({ ok: true }))
+          .catch(() => ({ ok: false })),
+        DocumentVerificationModel.findOne({
+          instituteId,
+          issuanceId: candidate._id,
+          status: "Active",
+        })
+          .select("_id status")
+          .lean(),
+      ]);
+
+      if (!artifactOutcome.ok) {
         // Release stale content lock on broken/deleted artifacts without mutating ledger history.
         await DocumentIssuanceModel.updateOne(
           { _id: candidate._id, instituteId },
@@ -1451,14 +1463,6 @@ export const createDocumentIssuanceService = ({
         continue;
       }
 
-      const activeVerification = await DocumentVerificationModel.findOne({
-        instituteId,
-        issuanceId: candidate._id,
-        status: "Active",
-      })
-        .select("_id status")
-        .lean();
-
       if (!activeVerification) {
         continue;
       }
@@ -1466,6 +1470,7 @@ export const createDocumentIssuanceService = ({
       return {
         reusable: true,
         issuance: serializeIssuanceDto(candidate),
+        verificationId: String(activeVerification._id),
       };
     }
 

@@ -1,5 +1,6 @@
 import axios from "axios";
 
+import { bumpAuthSessionEpoch } from "./authSessionEpoch";
 import notification, {
   getApiErrorMessage,
 } from "../utils/notification";
@@ -51,7 +52,11 @@ export const broadcastInstituteLogout = () => {
 };
 
 export const setAccessToken = (token) => {
-  accessToken = token || null;
+  const nextToken = token || null;
+  if (accessToken !== nextToken) {
+    bumpAuthSessionEpoch();
+  }
+  accessToken = nextToken;
 
   if (token) {
     authExpiryHandled = false;
@@ -61,6 +66,9 @@ export const setAccessToken = (token) => {
 export const getAccessToken = () => accessToken;
 
 export const clearAccessToken = () => {
+  if (accessToken !== null) {
+    bumpAuthSessionEpoch();
+  }
   accessToken = null;
 };
 

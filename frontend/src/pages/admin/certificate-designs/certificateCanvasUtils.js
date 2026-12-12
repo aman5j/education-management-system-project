@@ -56,7 +56,7 @@ export const buildQrDataUrl = (text) =>
   QRCode.toDataURL(text, {
     errorCorrectionLevel: "M",
     margin: 2,
-    width: 600,
+    scale: 12,
     color: { dark: "#000000", light: "#ffffff" },
   });
 
@@ -155,20 +155,26 @@ export const collectFontFamilies = (json) => {
  * Text measured before its font is ready gets the wrong width.
  * Wait (briefly) for fonts so the editor, preview and PNG match.
  */
+const loadedFontFamilies = new Set();
+
 export const ensureFontsLoaded = async (families) => {
   if (typeof document === "undefined" || !document.fonts?.load) return;
 
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  const jobs = [...families]
-    .filter((family) => family && !family.includes(","))
-    .flatMap((family) => [
-      document.fonts.load(`16px "${family}"`),
-      document.fonts.load(`bold 16px "${family}"`),
-    ])
-    .map((job) => job.catch(() => null));
+  const pendingFamilies = [...families].filter(
+    (family) =>
+      family && !family.includes(",") && !loadedFontFamilies.has(family)
+  );
+  if (pendingFamilies.length === 0) return;
+
+  const jobs = pendingFamilies.flatMap((family) => [
+    document.fonts.load(`16px "${family}"`).catch(() => null),
+    document.fonts.load(`bold 16px "${family}"`).catch(() => null),
+  ]);
 
   await Promise.race([Promise.all(jobs), wait(3000)]);
+  pendingFamilies.forEach((family) => loadedFontFamilies.add(family));
 };
 
 /* ------------------------------------------------------------------ */
@@ -343,6 +349,7 @@ const resolveTokens = async ({
   warnings,
 }) => {
   const missing = new Set();
+  const qrPlacements = [];
 
   for (const object of [...canvas.getObjects()]) {
     const imageToken = getImageTokenForObject(object);
@@ -410,7 +417,22 @@ const resolveTokens = async ({
         scaleY: scale,
         angle: object.angle || 0,
         opacity: object.opacity ?? 1,
+        ...(imageToken === QR_TOKEN ? { imageSmoothing: false } : {}),
       });
+
+      if (imageToken === QR_TOKEN) {
+        const renderedWidth = image.width * scale;
+        const renderedHeight = image.height * scale;
+        qrPlacements.push({
+          qrDataUrl: path,
+          x: center.x - renderedWidth / 2,
+          y: center.y - renderedHeight / 2,
+          width: renderedWidth,
+          height: renderedHeight,
+          angle: object.angle || 0,
+          opacity: object.opacity ?? 1,
+        });
+      }
 
       image.setCoords();
 
@@ -443,6 +465,8 @@ const resolveTokens = async ({
       `No value for: ${[...missing].join(", ")}. These areas are left empty.`
     );
   }
+
+  return { qrPlacements };
 };
 
 /* ------------------------------------------------------------------ */
@@ -496,13 +520,20 @@ export const renderCertificate = async ({
       );
     }
 
+    let qrPlacements = [];
     if (tokenValues) {
-      await resolveTokens({ canvas, tokenValues, apiOrigin, warnings });
+      const resolved = await resolveTokens({
+        canvas,
+        tokenValues,
+        apiOrigin,
+        warnings,
+      });
+      qrPlacements = resolved?.qrPlacements || [];
     }
 
     canvas.renderAll();
 
-    return { canvas, warnings, ...size };
+    return { canvas, warnings, qrPlacements, ...size };
   } catch (error) {
     canvas.dispose();
     throw error;
@@ -542,7 +573,10 @@ export const canvasToPngBlob = (canvas, multiplier = 1) =>
       );
 
       if (typeof canvas.toCanvasElement === "function") {
-        canvas.toCanvasElement(safe).toBlob((blob) => {
+        const exportCanvas = canvas.toCanvasElement(safe);
+        exportCanvas.toBlob((blob) => {
+          exportCanvas.width = 0;
+          exportCanvas.height = 0;
           if (blob) resolve(blob);
           else reject(new Error("The browser could not create the PNG."));
         }, "image/png");

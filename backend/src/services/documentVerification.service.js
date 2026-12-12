@@ -235,7 +235,7 @@ export const generateDocumentVerificationQrDataUrl = (verificationUrl) =>
   QRCode.toDataURL(verificationUrl, {
     errorCorrectionLevel: "M",
     margin: 2,
-    width: 600,
+    scale: 12,
     color: { dark: "#000000", light: "#ffffff" },
   });
 
@@ -352,6 +352,7 @@ export const prepareIssuanceVerification = async ({
   instituteId,
   issuance,
   issuedBy = null,
+  skipQrImage = false,
 } = {}) => {
   const issuanceId = issuance?.id || issuance?._id;
   const documentType = issuance?.documentType;
@@ -392,7 +393,9 @@ export const prepareIssuanceVerification = async ({
   const token = signVerificationToken(instituteId, opaqueSecret, signingSecret);
   const tokenHash = hashVerificationSecret(opaqueSecret);
   const verificationUrl = buildDocumentVerificationUrl(token);
-  const qrDataUrl = await generateDocumentVerificationQrDataUrl(verificationUrl);
+  const qrDataUrl = skipQrImage
+    ? null
+    : await generateDocumentVerificationQrDataUrl(verificationUrl);
 
   const DocumentVerification = getDocumentVerificationModel();
   const existing = await DocumentVerification.findOne({

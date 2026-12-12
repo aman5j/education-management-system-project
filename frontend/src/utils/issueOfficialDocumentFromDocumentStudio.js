@@ -28,6 +28,7 @@ const defaultOrchestrator = createDocumentIssuanceOrchestrator({
     documentIssuanceService.getDocumentIssuancePdf(issuanceId),
   failDocumentIssuanceFn: (issuanceId, reason) =>
     documentIssuanceService.failDocumentIssuance(issuanceId, reason),
+  invalidateDesignCacheFn: () => documentDesignService.invalidateCache(),
   officialGenerators: {
     admissionForm: createAdmissionFormOfficialPdfGenerator({
       getDesignsFn,

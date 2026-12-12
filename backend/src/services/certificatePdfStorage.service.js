@@ -124,8 +124,6 @@ export const storeCertificatePdf = async ({
   push = {},
   select = "_id certificateNo generationState status certificateUrl issueDate pdfSize",
 }) => {
-  validateCertificatePdfBuffer(buffer);
-
   const metadata = getCertificatePdfMetadata(buffer);
 
   const updated = await Certificate.findOneAndUpdate(

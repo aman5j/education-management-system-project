@@ -348,6 +348,127 @@ export const createDocumentIssuanceArtifactStorageService = ({
     }
   };
 
+  /**
+   * Lightweight reusable-issuance artifact check: verifies the immutable
+   * DocumentIssuanceArtifact record and metadata without loading or rehashing
+   * the multi-megabyte pdfData binary. Full SHA-256 verification still runs on
+   * upload (storeDocumentIssuancePdf) and streaming (getDocumentIssuancePdf).
+   */
+  const verifyDocumentIssuanceArtifactMetadata = async ({
+    instituteId,
+    issuanceId,
+    issuance = null,
+  } = {}) => {
+    if (!validId(instituteId)) {
+      throw createStorageError(403, "Institute context is missing or invalid.");
+    }
+
+    const resolvedIssuanceId = issuance?._id || issuance?.id || issuanceId;
+    if (!validId(resolvedIssuanceId)) {
+      throw createStorageError(400, "Invalid document issuance ID.");
+    }
+
+    const targetIssuance =
+      issuance ||
+      (await DocumentIssuanceModel.findOne({
+        _id: resolvedIssuanceId,
+        instituteId,
+      })
+        .select("_id instituteId status artifact")
+        .lean());
+
+    if (!targetIssuance) {
+      throw createStorageError(
+        404,
+        "Document issuance not found for this institute."
+      );
+    }
+
+    if (
+      targetIssuance.status === "Pending" ||
+      targetIssuance.status === "Failed"
+    ) {
+      throw createStorageError(
+        409,
+        `Document PDF is not available while issuance status is "${targetIssuance.status}".`
+      );
+    }
+
+    if (targetIssuance.artifact?.storageStatus !== "Stored") {
+      throw createStorageError(
+        404,
+        "Document PDF artifact is not available in storage."
+      );
+    }
+
+    const artifact = await DocumentIssuanceArtifactModel.findOne({
+      instituteId,
+      issuanceId: resolvedIssuanceId,
+    })
+      .select(
+        "_id instituteId issuanceId storageProvider mimeType fileSizeBytes sha256Checksum"
+      )
+      .lean();
+
+    if (!artifact) {
+      throw createStorageError(
+        404,
+        "Document PDF binary was not found in storage."
+      );
+    }
+
+    if (
+      artifact.storageProvider !== "mongodb_binary" ||
+      artifact.mimeType !== "application/pdf"
+    ) {
+      throw createStorageError(
+        500,
+        "Stored document PDF metadata has invalid provider or MIME type."
+      );
+    }
+
+    const ledgerChecksum = String(
+      targetIssuance.artifact?.sha256Checksum || ""
+    )
+      .trim()
+      .toLowerCase();
+    const artifactChecksum = String(artifact.sha256Checksum || "")
+      .trim()
+      .toLowerCase();
+
+    if (
+      !/^[a-f0-9]{64}$/.test(ledgerChecksum) ||
+      !/^[a-f0-9]{64}$/.test(artifactChecksum) ||
+      ledgerChecksum !== artifactChecksum
+    ) {
+      throw createStorageError(
+        500,
+        "Stored document PDF metadata checksum does not match ledger record."
+      );
+    }
+
+    const ledgerSize = Number(targetIssuance.artifact?.fileSizeBytes);
+    const artifactSize = Number(artifact.fileSizeBytes);
+    if (
+      !Number.isInteger(artifactSize) ||
+      artifactSize < 100 ||
+      artifactSize > MAX_DOCUMENT_ISSUANCE_PDF_SIZE ||
+      ledgerSize !== artifactSize
+    ) {
+      throw createStorageError(
+        500,
+        "Stored document PDF metadata failed file size integrity verification."
+      );
+    }
+
+    return {
+      issuanceId: String(resolvedIssuanceId),
+      sha256Checksum: artifactChecksum,
+      fileSizeBytes: artifactSize,
+      mimeType: artifact.mimeType,
+    };
+  };
+
   const getDocumentIssuancePdf = async ({ instituteId, issuanceId } = {}) => {
     if (!validId(instituteId)) {
       throw createStorageError(403, "Institute context is missing or invalid.");
@@ -496,6 +617,7 @@ export const createDocumentIssuanceArtifactStorageService = ({
 
   return {
     storeDocumentIssuancePdf,
+    verifyDocumentIssuanceArtifactMetadata,
     getDocumentIssuancePdf,
     deleteDocumentIssuancePdf,
   };
@@ -506,6 +628,8 @@ const defaultArtifactStorageService =
 
 export const storeDocumentIssuancePdf = (args) =>
   defaultArtifactStorageService.storeDocumentIssuancePdf(args);
+export const verifyDocumentIssuanceArtifactMetadata = (args) =>
+  defaultArtifactStorageService.verifyDocumentIssuanceArtifactMetadata(args);
 export const getDocumentIssuancePdf = (args) =>
   defaultArtifactStorageService.getDocumentIssuancePdf(args);
 export const deleteDocumentIssuancePdf = (args) =>

@@ -105,6 +105,7 @@ export default function CertificateQrRefreshAction({
         canvas: renderedCanvas,
         fileName: `${safeCertificateNo}-refreshed.pdf`,
         multiplier: 3,
+        qrOverlays: rendered.qrPlacements,
       });
 
       // Step 4: Upload the replacement. The backend atomically swaps the saved PDF.

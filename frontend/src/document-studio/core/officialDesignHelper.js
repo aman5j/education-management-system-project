@@ -1,5 +1,4 @@
 import {
-  cloneDocumentLayout,
   hasVisibleOfficialQrPlaceholder,
   renderDocumentPreviewCanvas,
 } from "./documentPreviewRenderer.js";
@@ -58,7 +57,7 @@ export const renderAndBuildOfficialPdfBlob = async ({
     ...design,
     id: designId,
     canvas: design.canvas ? { ...design.canvas } : undefined,
-    layout: cloneDocumentLayout(design.layout),
+    layout: design.layout,
   };
 
   let canvasElement = null;
@@ -82,6 +81,10 @@ export const renderAndBuildOfficialPdfBlob = async ({
       multiplier: 3,
       imageFormat: "jpeg",
       imageQuality: 0.89,
+      ...(Array.isArray(rendered?.qrPlacements) &&
+      rendered.qrPlacements.length > 0
+        ? { qrOverlays: rendered.qrPlacements }
+        : {}),
     });
 
     return {

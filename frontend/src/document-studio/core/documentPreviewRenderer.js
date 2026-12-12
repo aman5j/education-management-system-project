@@ -314,10 +314,10 @@ export const renderDocumentPreviewCanvas = async ({
         };
 
   const size = getDocumentCanvasSize(design?.canvas);
-  const clonedLayout = cloneDocumentLayout(design?.layout);
-  const backgroundColor = clonedLayout.backgroundColor || "#ffffff";
+  const layout = design?.layout;
+  const backgroundColor = layout?.backgroundColor || "#ffffff";
   const normalizedJson = normalizeFabricJSON(
-    clonedLayout.fabric,
+    layout?.fabric,
     backgroundColor
   );
 
@@ -352,6 +352,38 @@ export const renderDocumentPreviewCanvas = async ({
 
     const currentObjects = [...canvas.getObjects()];
     let renderedOfficialQrCount = 0;
+    const qrPlacements = [];
+
+    // Preload all needed image assets concurrently before placing them on canvas.
+    const preloadedAssets = new Map();
+    const assetLoadTargets = [];
+    for (const obj of currentObjects) {
+      if (obj.studioHidden || !isImagePlaceholderObject(obj)) continue;
+      const token = getObjectToken(obj);
+      if (isPreviewVerificationQrToken(token)) continue;
+      const imageUrl = token ? effectiveTokenValues[token] : "";
+      if (imageUrl && !preloadedAssets.has(imageUrl)) {
+        preloadedAssets.set(imageUrl, null);
+        assetLoadTargets.push(imageUrl);
+      }
+    }
+
+    if (assetLoadTargets.length > 0) {
+      await Promise.all(
+        assetLoadTargets.map(async (url) => {
+          try {
+            const loaded = await loadImageFn(url);
+            preloadedAssets.set(url, { status: "fulfilled", value: loaded });
+          } catch (err) {
+            preloadedAssets.set(url, { status: "rejected", reason: err });
+          }
+        })
+      );
+      if (signal?.aborted) {
+        canvas.dispose();
+        throw new DOMException("Preview rendering aborted", "AbortError");
+      }
+    }
 
     for (const obj of currentObjects) {
       if (obj.studioHidden) {
@@ -402,6 +434,8 @@ export const renderDocumentPreviewCanvas = async ({
               angle: bounds.angle,
             });
             const qrCenter = qrBoundsRect.getCenterPoint();
+            const renderedWidth = qrImg.width * qrScale;
+            const renderedHeight = qrImg.height * qrScale;
 
             qrImg.set({
               left: qrCenter.x,
@@ -412,11 +446,21 @@ export const renderDocumentPreviewCanvas = async ({
               scaleY: qrScale,
               angle: bounds.angle,
               opacity: bounds.opacity,
+              imageSmoothing: false,
               selectable: false,
               evented: false,
             });
 
             canvas.insertAt(Math.max(0, index), qrImg);
+            qrPlacements.push({
+              qrDataUrl: officialVerification.qrDataUrl,
+              x: qrCenter.x - renderedWidth / 2,
+              y: qrCenter.y - renderedHeight / 2,
+              width: renderedWidth,
+              height: renderedHeight,
+              angle: bounds.angle,
+              opacity: bounds.opacity,
+            });
             renderedOfficialQrCount += 1;
             continue;
           }
@@ -445,7 +489,19 @@ export const renderDocumentPreviewCanvas = async ({
         }
 
         try {
-          const img = await loadImageFn(imageUrl);
+          const preloaded = preloadedAssets.get(imageUrl);
+          // Reuse preloaded image for single occurrence; load fresh instance only if duplicated in layout.
+          let img;
+          if (preloaded && !preloaded.used) {
+            preloaded.used = true;
+            if (preloaded.status === "rejected") {
+              throw preloaded.reason;
+            }
+            img = preloaded.value;
+          } else {
+            img = await loadImageFn(imageUrl);
+          }
+
           if (signal?.aborted) {
             canvas.dispose();
             throw new DOMException("Preview rendering aborted", "AbortError");
@@ -541,6 +597,7 @@ export const renderDocumentPreviewCanvas = async ({
       customProps: CUSTOM_PROPS,
       verificationMode: mode,
       officialQrRenderedCount: renderedOfficialQrCount,
+      qrPlacements,
     };
   } catch (error) {
     canvas.dispose();

@@ -962,22 +962,32 @@ test("documentIssuanceOrchestrator enforces call order, downloads stored PDF, de
   assert.equal(failCalledOnPending, false);
 });
 
-test("admin operational screens expose one official Download PDF action per document without obsolete preview buttons while preserving explicit confirmations, history, certificates, and design previews", () => {
+test("admin operational screens expose one official Download PDF action per document without obsolete preview buttons while preserving explicit confirmations, Saved Designs without Issuance History, certificates, and design previews", () => {
   const readRel = (relPath) =>
     fs.readFileSync(path.join(FRONTEND_SRC_ROOT, relPath), "utf8");
 
   const docStudio = readRel("pages/admin/document-studio/DocumentStudio.jsx");
-  assert.equal(docStudio.includes("DocumentIssuanceHistoryTab"), true);
-  assert.equal(docStudio.includes("Issuance History"), true);
-
-  const historyTab = readRel(
-    "pages/admin/document-studio/components/DocumentIssuanceHistoryTab.jsx"
+  assert.equal(docStudio.includes("DocumentIssuanceHistoryTab"), false);
+  assert.equal(docStudio.includes("Issuance History"), false);
+  assert.equal(docStudio.includes("All Saved Designs"), true);
+  assert.equal(
+    fs.existsSync(
+      path.join(
+        FRONTEND_SRC_ROOT,
+        "pages/admin/document-studio/components/DocumentIssuanceHistoryTab.jsx"
+      )
+    ),
+    false
   );
-  assert.equal(historyTab.includes("getDocumentIssuanceHistory"), true);
-  assert.equal(historyTab.includes("getDocumentIssuanceById"), true);
-  assert.equal(historyTab.includes("getDocumentIssuancePdf"), true);
-  assert.equal(historyTab.includes("revokeDocumentIssuance"), true);
-  assert.equal(historyTab.includes("downloadDocumentPdfBlob"), true);
+  assert.equal(
+    fs.existsSync(
+      path.join(
+        FRONTEND_SRC_ROOT,
+        "pages/admin/document-studio/components/DocumentIssuanceHistoryTab.css"
+      )
+    ),
+    false
+  );
 
   // Admissions: 1 official Admission Form (LuFileDown) + 1 official ID Card (FaIdCard), zero preview download imports
   const admissions = readRel("pages/admin/admissions/Admissions.jsx");

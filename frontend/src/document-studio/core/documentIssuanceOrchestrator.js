@@ -115,6 +115,7 @@ export const createDocumentIssuanceOrchestrator = ({
   getDocumentIssuancePdfFn,
   failDocumentIssuanceFn,
   officialGenerators = {},
+  invalidateDesignCacheFn = null,
   downloadPdfBlobFn = downloadDocumentPdfBlob,
   generateIdempotencyKeyFn = defaultGenerateIdempotencyKey,
   sleepFn = defaultSleep,
@@ -255,7 +256,7 @@ export const createDocumentIssuanceOrchestrator = ({
 
       onProgress?.({ ...ISSUANCE_PROGRESS_STEPS.PREPARING });
 
-      const preloadedContext = await generator.prepareOfficialContext(recordOrId);
+      let preloadedContext = await generator.prepareOfficialContext(recordOrId);
 
       const prepareResponse = await prepareDocumentIssuanceFn({
         documentType,
@@ -345,6 +346,31 @@ export const createDocumentIssuanceOrchestrator = ({
         }
 
         onProgress?.({ ...ISSUANCE_PROGRESS_STEPS.RENDERING_QR });
+
+        // If another admin modified or switched the active default design while our
+        // local design cache was warm, refresh the context once before rendering.
+        const serverDesignId = String(
+          issuance?.designSnapshot?.documentDesignId || ""
+        ).trim();
+        const serverDesignVersion = Number(
+          issuance?.designSnapshot?.designVersion
+        );
+        const localDesignId = String(
+          preloadedContext?.designSnapshot?.documentDesignId || ""
+        ).trim();
+        const localDesignVersion = Number(
+          preloadedContext?.designSnapshot?.designVersion
+        );
+        const designDriftDetected =
+          (serverDesignId && localDesignId && serverDesignId !== localDesignId) ||
+          (Number.isInteger(serverDesignVersion) &&
+            Number.isInteger(localDesignVersion) &&
+            serverDesignVersion !== localDesignVersion);
+
+        if (designDriftDetected && typeof invalidateDesignCacheFn === "function") {
+          invalidateDesignCacheFn();
+          preloadedContext = await generator.prepareOfficialContext(recordOrId);
+        }
 
         let pdfResult;
         try {

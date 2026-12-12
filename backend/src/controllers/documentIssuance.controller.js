@@ -211,6 +211,7 @@ export const prepareDocumentIssuance = async (req, res, next) => {
       instituteId,
       issuance: prepared.issuance,
       issuedBy: actorId(req),
+      skipQrImage: Boolean(prepared.reusedExisting),
     });
 
     return res.status(prepared.created ? 201 : 200).json({

@@ -661,8 +661,9 @@ const createPdfBuffer = async ({
     {
       type: "png",
       errorCorrectionLevel: "H",
-      margin: 1,
-      width: 320,
+      margin: 2,
+      scale: 10,
+      color: { dark: "#000000", light: "#ffffff" },
     }
   );
 

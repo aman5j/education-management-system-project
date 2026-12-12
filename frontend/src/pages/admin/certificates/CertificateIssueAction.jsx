@@ -194,6 +194,7 @@ const CertificateIssueAction = ({
         canvas: renderedCanvas,
         fileName: `${safeCertificateNo}.pdf`,
         multiplier: 3,
+        qrOverlays: rendered.qrPlacements,
       });
 
       // Step 4: Upload PDF and finalize the reservation.
