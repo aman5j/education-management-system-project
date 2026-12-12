@@ -295,6 +295,63 @@ const documentIssuanceSchema = new Schema(
       immutable: true,
     },
 
+    fingerprintVersion: {
+      type: Number,
+      min: [1, "fingerprintVersion must be at least 1."],
+      default: null,
+      immutable: true,
+      validate: {
+        validator: (value) =>
+          value === null || value === undefined || Number.isInteger(value),
+        message: "fingerprintVersion must be a positive integer.",
+      },
+    },
+
+    contentFingerprint: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: undefined,
+      immutable: true,
+      match: [
+        /^[a-f0-9]{64}$/,
+        "contentFingerprint must be a 64-character lowercase hexadecimal SHA-256 string.",
+      ],
+    },
+
+    sourceDataHash: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: "",
+      immutable: true,
+      match: [
+        /^$|^[a-f0-9]{64}$/,
+        "sourceDataHash must be a 64-character lowercase hexadecimal SHA-256 string.",
+      ],
+    },
+
+    designContentHash: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: "",
+      immutable: true,
+      match: [
+        /^$|^[a-f0-9]{64}$/,
+        "designContentHash must be a 64-character lowercase hexadecimal SHA-256 string.",
+      ],
+    },
+
+    // Active reservation lock cleared when Failed, Revoked, or Superseded. Never exposed in DTOs.
+    contentReservationKey: {
+      type: String,
+      trim: true,
+      maxlength: 220,
+      default: undefined,
+      select: false,
+    },
+
     status: {
       type: String,
       enum: ISSUANCE_STATUSES,
@@ -408,6 +465,14 @@ documentIssuanceSchema.pre("validate", function normalizeOptionalFields(next) {
     const trimmed = this.idempotencyKey.trim();
     this.idempotencyKey = trimmed || undefined;
   }
+  if (typeof this.contentFingerprint === "string") {
+    const trimmedFp = this.contentFingerprint.trim().toLowerCase();
+    this.contentFingerprint = trimmedFp || undefined;
+  }
+  if (typeof this.contentReservationKey === "string") {
+    const trimmedRes = this.contentReservationKey.trim();
+    this.contentReservationKey = trimmedRes || undefined;
+  }
   next();
 });
 
@@ -475,6 +540,39 @@ documentIssuanceSchema.index(
   },
   {
     name: "idx_issuance_private_artifact_lookup",
+  }
+);
+
+// 6. Active content reservation lock (prevents duplicate Pending/Issued for identical fingerprint)
+documentIssuanceSchema.index(
+  {
+    instituteId: 1,
+    contentReservationKey: 1,
+  },
+  {
+    unique: true,
+    name: "uniq_issuance_active_content_reservation",
+    partialFilterExpression: {
+      contentReservationKey: { $type: "string" },
+    },
+  }
+);
+
+// 7. Reusable issuance lookup by tenant, source, and verified content fingerprint
+documentIssuanceSchema.index(
+  {
+    instituteId: 1,
+    documentType: 1,
+    sourceRecordId: 1,
+    fingerprintVersion: 1,
+    contentFingerprint: 1,
+    status: 1,
+    "artifact.storageStatus": 1,
+    issuedAt: -1,
+    issuanceSequence: -1,
+  },
+  {
+    name: "idx_issuance_reusable_fingerprint",
   }
 );
 

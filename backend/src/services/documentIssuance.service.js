@@ -14,6 +14,21 @@ import {
   getDocumentIssuanceModel,
 } from "../models/DocumentIssuance.js";
 import { getDocumentVerificationModel } from "../models/DocumentVerification.js";
+import { FINGERPRINT_DOCUMENT_TYPES } from "./documentFingerprint.service.js";
+
+const defaultPrepareFingerprintFn = async (args) => {
+  const { prepareDocumentIssuanceFingerprint } = await import(
+    "./documentIssuanceContext.service.js"
+  );
+  return prepareDocumentIssuanceFingerprint(args);
+};
+
+const defaultVerifyArtifactFn = async (args) => {
+  const { getDocumentIssuancePdf } = await import(
+    "./documentIssuanceArtifactStorage.service.js"
+  );
+  return getDocumentIssuancePdf(args);
+};
 
 /**
  * Future Phase Note (Official Verification Association):
@@ -32,6 +47,32 @@ export const ISSUANCE_TYPE_CODE_MAP = Object.freeze({
   studentIdCard: "IDC",
   hallTicket: "HT",
 });
+
+export const DEFAULT_PENDING_RESERVATION_TTL_MS = 2 * 60 * 1000;
+
+export const buildActiveContentReservationKey = ({
+  documentType,
+  sourceRecordId,
+  fingerprintVersion,
+  contentFingerprint,
+} = {}) => {
+  const versionNum = Number(fingerprintVersion);
+  const cleanHash = String(contentFingerprint || "").trim().toLowerCase();
+
+  if (
+    !FINGERPRINT_DOCUMENT_TYPES.includes(documentType) ||
+    !mongoose.isValidObjectId(sourceRecordId) ||
+    !Number.isInteger(versionNum) ||
+    versionNum < 1 ||
+    !/^[a-f0-9]{64}$/.test(cleanHash)
+  ) {
+    return undefined;
+  }
+
+  return `${documentType}:${String(sourceRecordId)
+    .trim()
+    .toLowerCase()}:v${versionNum}:${cleanHash}`;
+};
 
 const SENSITIVE_KEY_PATTERN =
   /password|secret|token|authorization|jwt|cookie|storagekey|privateurl/i;
@@ -216,6 +257,12 @@ export const serializeIssuanceDto = (item) => {
     issuanceNumber: item.issuanceNumber,
     issuanceSequence: item.issuanceSequence,
     idempotencyKey: item.idempotencyKey || null,
+    fingerprintVersion: Number.isInteger(item.fingerprintVersion)
+      ? item.fingerprintVersion
+      : null,
+    contentFingerprint: item.contentFingerprint || "",
+    sourceDataHash: item.sourceDataHash || "",
+    designContentHash: item.designContentHash || "",
     status: item.status,
     issuedAt: item.issuedAt || null,
     issuedBy: item.issuedBy ? String(item.issuedBy) : null,
@@ -521,13 +568,20 @@ const defaultNextCounter = async (DocumentIssuanceCounter, instituteId, scopeKey
 export const createDocumentIssuanceService = ({
   DocumentIssuanceModel = getDocumentIssuanceModel(),
   DocumentIssuanceCounterModel = getDocumentIssuanceCounterModel(),
+  DocumentVerificationModel = getDocumentVerificationModel(),
   loadSourceRecordFn = defaultSourceLoader,
   nextCounterFn,
+  prepareFingerprintFn,
+  verifyArtifactFn,
 } = {}) => {
   const getNextCounter =
     nextCounterFn ||
     ((instituteId, scopeKey) =>
       defaultNextCounter(DocumentIssuanceCounterModel, instituteId, scopeKey));
+  const resolveFingerprintContext =
+    prepareFingerprintFn || ((args) => defaultPrepareFingerprintFn(args));
+  const verifyStoredArtifact =
+    verifyArtifactFn || ((args) => defaultVerifyArtifactFn(args));
 
   const requireValidContext = (instituteId, documentType, sourceRecordId) => {
     if (!validId(instituteId)) {
@@ -608,6 +662,12 @@ export const createDocumentIssuanceService = ({
     sourceSnapshot = {},
     originalFileName = "",
     storageProvider = "none",
+    fingerprintVersion = null,
+    contentFingerprint = undefined,
+    sourceDataHash = "",
+    designContentHash = "",
+    contentReservationKey = undefined,
+    preloadedSource = null,
   } = {}) => {
     const sourceModel = requireValidContext(
       instituteId,
@@ -641,15 +701,21 @@ export const createDocumentIssuanceService = ({
           issuance: serializeIssuanceDto(existing),
           created: false,
           idempotentReplay: true,
+          reusedExisting:
+            existing.status === "Issued" &&
+            existing.artifact?.storageStatus === "Stored",
+          inProgress: existing.status === "Pending",
         };
       }
     }
 
-    const loadedSource = await loadSourceRecordFn({
-      instituteId,
-      documentType,
-      sourceRecordId,
-    });
+    const loadedSource =
+      preloadedSource ||
+      (await loadSourceRecordFn({
+        instituteId,
+        documentType,
+        sourceRecordId,
+      }));
 
     const validatedReissueOf = await validateParentReference({
       instituteId,
@@ -686,6 +752,19 @@ export const createDocumentIssuanceService = ({
       now
     );
 
+    const normalizedContentFingerprint =
+      typeof contentFingerprint === "string" &&
+      /^[a-f0-9]{64}$/i.test(contentFingerprint.trim())
+        ? contentFingerprint.trim().toLowerCase()
+        : undefined;
+
+    const normalizedFingerprintVersion =
+      normalizedContentFingerprint &&
+      Number.isInteger(Number(fingerprintVersion)) &&
+      Number(fingerprintVersion) >= 1
+        ? Number(fingerprintVersion)
+        : null;
+
     const payload = {
       instituteId,
       documentType,
@@ -698,6 +777,24 @@ export const createDocumentIssuanceService = ({
       issuanceNumber,
       issuanceSequence,
       idempotencyKey: normalizedKey,
+      ...(normalizedFingerprintVersion !== null
+        ? { fingerprintVersion: normalizedFingerprintVersion }
+        : {}),
+      ...(normalizedContentFingerprint
+        ? { contentFingerprint: normalizedContentFingerprint }
+        : {}),
+      ...(typeof sourceDataHash === "string" &&
+      /^[a-f0-9]{64}$/i.test(sourceDataHash.trim())
+        ? { sourceDataHash: sourceDataHash.trim().toLowerCase() }
+        : {}),
+      ...(typeof designContentHash === "string" &&
+      /^[a-f0-9]{64}$/i.test(designContentHash.trim())
+        ? { designContentHash: designContentHash.trim().toLowerCase() }
+        : {}),
+      ...(typeof contentReservationKey === "string" &&
+      contentReservationKey.trim()
+        ? { contentReservationKey: contentReservationKey.trim().slice(0, 220) }
+        : {}),
       status: "Pending",
       issuedBy: validId(issuedBy) ? issuedBy : null,
       reissueOf: validatedReissueOf,
@@ -722,6 +819,8 @@ export const createDocumentIssuanceService = ({
         issuance: serializeIssuanceDto(created.toObject()),
         created: true,
         idempotentReplay: false,
+        reusedExisting: false,
+        inProgress: false,
       };
     } catch (error) {
       if (error?.code === 11000 && normalizedKey) {
@@ -745,6 +844,10 @@ export const createDocumentIssuanceService = ({
             issuance: serializeIssuanceDto(winner),
             created: false,
             idempotentReplay: true,
+            reusedExisting:
+              winner.status === "Issued" &&
+              winner.artifact?.storageStatus === "Stored",
+            inProgress: winner.status === "Pending",
           };
         }
       }
@@ -881,8 +984,37 @@ export const createDocumentIssuanceService = ({
             supersededByIssuanceId: updated._id,
             supersededReason: `Superseded by ${updated.issuanceNumber}.`,
           },
+          $unset: {
+            contentReservationKey: 1,
+          },
         }
       );
+
+      const canonicalLockKey = buildActiveContentReservationKey({
+        documentType: updated.documentType,
+        sourceRecordId: updated.sourceRecordId,
+        fingerprintVersion: updated.fingerprintVersion,
+        contentFingerprint: updated.contentFingerprint,
+      });
+
+      if (canonicalLockKey) {
+        try {
+          await DocumentIssuanceModel.updateOne(
+            {
+              _id: updated._id,
+              instituteId,
+              status: "Issued",
+            },
+            {
+              $set: { contentReservationKey: canonicalLockKey },
+            }
+          );
+        } catch (lockErr) {
+          if (lockErr?.code !== 11000) {
+            throw lockErr;
+          }
+        }
+      }
     }
 
     return serializeIssuanceDto(updated);
@@ -915,6 +1047,9 @@ export const createDocumentIssuanceService = ({
           failedAt: new Date(),
           failureReason: reason,
           "artifact.storageStatus": storageStatus || "Failed",
+        },
+        $unset: {
+          contentReservationKey: 1,
         },
       },
       {
@@ -988,6 +1123,9 @@ export const createDocumentIssuanceService = ({
           revokedAt: new Date(),
           revokedBy: validId(revokedBy) ? revokedBy : null,
           revocationReason: normalizedReason,
+        },
+        $unset: {
+          contentReservationKey: 1,
         },
       },
       {
@@ -1119,6 +1257,9 @@ export const createDocumentIssuanceService = ({
             500
           ),
         },
+        $unset: {
+          contentReservationKey: 1,
+        },
       },
       {
         new: true,
@@ -1229,10 +1370,438 @@ export const createDocumentIssuanceService = ({
     };
   };
 
+  const findReusableIssuedDocument = async ({
+    instituteId,
+    documentType,
+    sourceRecordId,
+    fingerprintVersion,
+    contentFingerprint,
+  } = {}) => {
+    if (!validId(instituteId)) {
+      throw createHttpError(400, "Valid instituteId is required.");
+    }
+    if (!FINGERPRINT_DOCUMENT_TYPES.includes(documentType)) {
+      throw createHttpError(
+        400,
+        `Reusable issuance lookup is only supported for ${FINGERPRINT_DOCUMENT_TYPES.join(", ")}.`
+      );
+    }
+    if (!validId(sourceRecordId)) {
+      throw createHttpError(400, "Valid sourceRecordId is required.");
+    }
+
+    const parsedVersion = Number(fingerprintVersion);
+    const normalizedHash = String(contentFingerprint || "").trim().toLowerCase();
+    if (!Number.isInteger(parsedVersion) || parsedVersion < 1) {
+      throw createHttpError(400, "Valid positive integer fingerprintVersion is required.");
+    }
+    if (!/^[a-f0-9]{64}$/.test(normalizedHash)) {
+      throw createHttpError(400, "Valid 64-character SHA-256 contentFingerprint is required.");
+    }
+
+    const candidates = await DocumentIssuanceModel.find({
+      instituteId,
+      documentType,
+      sourceRecordId,
+      fingerprintVersion: parsedVersion,
+      contentFingerprint: normalizedHash,
+      status: "Issued",
+      "artifact.storageStatus": "Stored",
+    })
+      .select("+artifact.storageKey")
+      .sort({ issuedAt: -1, issuanceSequence: -1, _id: -1 })
+      .limit(5)
+      .lean();
+
+    for (const candidate of candidates) {
+      if (
+        candidate.status !== "Issued" ||
+        candidate.artifact?.storageStatus !== "Stored"
+      ) {
+        continue;
+      }
+
+      const hasStorageKey =
+        typeof candidate.artifact?.storageKey === "string" &&
+        candidate.artifact.storageKey.trim().length > 0;
+      const hasValidChecksum = /^[a-f0-9]{64}$/.test(
+        String(candidate.artifact?.sha256Checksum || "").trim()
+      );
+      const hasValidSize = Number(candidate.artifact?.fileSizeBytes) >= 100;
+
+      if (!hasStorageKey || !hasValidChecksum || !hasValidSize) {
+        await DocumentIssuanceModel.updateOne(
+          { _id: candidate._id, instituteId },
+          { $unset: { contentReservationKey: 1 } }
+        ).catch(() => {});
+        continue;
+      }
+
+      try {
+        await verifyStoredArtifact({
+          instituteId,
+          issuanceId: candidate._id,
+        });
+      } catch {
+        // Release stale content lock on broken/deleted artifacts without mutating ledger history.
+        await DocumentIssuanceModel.updateOne(
+          { _id: candidate._id, instituteId },
+          { $unset: { contentReservationKey: 1 } }
+        ).catch(() => {});
+        continue;
+      }
+
+      const activeVerification = await DocumentVerificationModel.findOne({
+        instituteId,
+        issuanceId: candidate._id,
+        status: "Active",
+      })
+        .select("_id status")
+        .lean();
+
+      if (!activeVerification) {
+        continue;
+      }
+
+      return {
+        reusable: true,
+        issuance: serializeIssuanceDto(candidate),
+      };
+    }
+
+    return {
+      reusable: false,
+      issuance: null,
+    };
+  };
+
+  const prepareReusableOrPendingIssuance = async ({
+    instituteId,
+    documentType,
+    sourceRecordId,
+    issuedBy = null,
+    idempotencyKey = "",
+    reissueOf = null,
+    supersedesIssuanceId = null,
+    designId = null,
+    designSnapshot = {},
+    sourceSnapshot = {},
+    originalFileName = "",
+    reuseExisting = true,
+    forceReissue = false,
+    storageProvider = "mongodb_binary",
+    pendingReservationTtlMs = DEFAULT_PENDING_RESERVATION_TTL_MS,
+  } = {}) => {
+    requireValidContext(instituteId, documentType, sourceRecordId);
+
+    if (!FINGERPRINT_DOCUMENT_TYPES.includes(documentType)) {
+      throw createHttpError(
+        400,
+        `Unsupported documentType "${documentType}" for reusable official issuance.`
+      );
+    }
+
+    const normalizedKey =
+      typeof idempotencyKey === "string" && idempotencyKey.trim()
+        ? idempotencyKey.trim().slice(0, 160)
+        : undefined;
+
+    if (normalizedKey) {
+      const existingByIdem = await DocumentIssuanceModel.findOne({
+        instituteId,
+        idempotencyKey: normalizedKey,
+      }).lean();
+
+      if (existingByIdem) {
+        if (
+          existingByIdem.documentType !== documentType ||
+          String(existingByIdem.sourceRecordId) !== String(sourceRecordId)
+        ) {
+          throw createHttpError(
+            409,
+            "Idempotency key is already associated with a different document or source record."
+          );
+        }
+
+        if (
+          existingByIdem.status === "Issued" &&
+          existingByIdem.artifact?.storageStatus === "Stored" &&
+          existingByIdem.contentFingerprint &&
+          existingByIdem.fingerprintVersion
+        ) {
+          const verifiedReplay = await findReusableIssuedDocument({
+            instituteId,
+            documentType,
+            sourceRecordId,
+            fingerprintVersion: existingByIdem.fingerprintVersion,
+            contentFingerprint: existingByIdem.contentFingerprint,
+          });
+          if (verifiedReplay.reusable) {
+            return {
+              issuance: verifiedReplay.issuance,
+              created: false,
+              idempotentReplay: true,
+              reusedExisting: true,
+              inProgress: false,
+              reuseReason: "content_fingerprint_match",
+            };
+          }
+        }
+
+        return {
+          issuance: serializeIssuanceDto(existingByIdem),
+          created: false,
+          idempotentReplay: true,
+          reusedExisting: false,
+          inProgress: existingByIdem.status === "Pending",
+        };
+      }
+    }
+
+    const context = await resolveFingerprintContext({
+      instituteId,
+      documentType,
+      sourceRecordId,
+      designId,
+    });
+
+    const allowReuse =
+      Boolean(reuseExisting) &&
+      !forceReissue &&
+      !reissueOf &&
+      !supersedesIssuanceId;
+
+    if (allowReuse) {
+      const reusable = await findReusableIssuedDocument({
+        instituteId,
+        documentType,
+        sourceRecordId,
+        fingerprintVersion: context.fingerprintVersion,
+        contentFingerprint: context.contentFingerprint,
+      });
+
+      if (reusable.reusable && reusable.issuance) {
+        return {
+          issuance: reusable.issuance,
+          created: false,
+          idempotentReplay: false,
+          reusedExisting: true,
+          inProgress: false,
+          reuseReason: "content_fingerprint_match",
+          context,
+        };
+      }
+    }
+
+    const validatedSupersedesId = supersedesIssuanceId
+      ? await validateParentReference({
+          instituteId,
+          documentType,
+          sourceRecordId,
+          referenceId: supersedesIssuanceId,
+          label: "supersedesIssuanceId",
+        })
+      : null;
+
+    const validatedReissueOf = reissueOf
+      ? await validateParentReference({
+          instituteId,
+          documentType,
+          sourceRecordId,
+          referenceId: reissueOf,
+          label: "reissueOf",
+        })
+      : null;
+
+    const activeContentKey = buildActiveContentReservationKey({
+      documentType,
+      sourceRecordId,
+      fingerprintVersion: context.fingerprintVersion,
+      contentFingerprint: context.contentFingerprint,
+    });
+
+    const reservationKey = validatedSupersedesId
+      ? `supersede:${String(validatedSupersedesId).trim().toLowerCase()}`
+      : !forceReissue && !validatedReissueOf
+      ? activeContentKey
+      : undefined;
+
+    const mergedDesignSnapshot = {
+      ...context.designSnapshot,
+      rendererVersion: normalizeTrimmedString(
+        designSnapshot?.rendererVersion || "",
+        64
+      ),
+    };
+
+    const resolveWinningReservation = async (existingLock) => {
+      if (!existingLock) return null;
+
+      if (
+        existingLock.status === "Issued" &&
+        existingLock.artifact?.storageStatus === "Stored"
+      ) {
+        if (!allowReuse) {
+          return null;
+        }
+
+        const verified = await findReusableIssuedDocument({
+          instituteId,
+          documentType,
+          sourceRecordId,
+          fingerprintVersion: context.fingerprintVersion,
+          contentFingerprint: context.contentFingerprint,
+        });
+
+        if (verified.reusable && verified.issuance) {
+          return {
+            issuance: verified.issuance,
+            created: false,
+            idempotentReplay: false,
+            reusedExisting: true,
+            inProgress: false,
+            reuseReason: "content_fingerprint_match",
+            context,
+          };
+        }
+
+        return null;
+      }
+
+      if (existingLock.status === "Pending") {
+        const isFailedUpload =
+          existingLock.artifact?.storageStatus === "Failed";
+        const ageMs = existingLock.createdAt
+          ? Date.now() - new Date(existingLock.createdAt).getTime()
+          : 0;
+        const isStale = ageMs > pendingReservationTtlMs;
+
+        if (isFailedUpload || isStale) {
+          try {
+            await markIssuanceFailed({
+              instituteId,
+              issuanceId: existingLock._id,
+              failureReason: isFailedUpload
+                ? "Previous artifact upload failed before issuance completion."
+                : "Previous Pending issuance reservation expired before artifact upload.",
+            });
+          } catch (failErr) {
+            if (failErr?.statusCode !== 409) {
+              throw failErr;
+            }
+          }
+          return null;
+        }
+
+        return {
+          issuance: serializeIssuanceDto(existingLock),
+          created: false,
+          idempotentReplay: false,
+          reusedExisting: false,
+          inProgress: true,
+          context,
+        };
+      }
+
+      // Defensive cleanup if a terminal record retained a reservation lock.
+      await DocumentIssuanceModel.updateOne(
+        {
+          _id: existingLock._id,
+          instituteId,
+          status: { $in: ["Failed", "Revoked", "Superseded"] },
+        },
+        { $unset: { contentReservationKey: 1 } }
+      ).catch(() => {});
+      return null;
+    };
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (reservationKey) {
+        const existingLock = await DocumentIssuanceModel.findOne({
+          instituteId,
+          contentReservationKey: reservationKey,
+        })
+          .select("+artifact.storageKey +contentReservationKey")
+          .lean();
+
+        if (existingLock) {
+          const resolved = await resolveWinningReservation(existingLock);
+          if (resolved) {
+            return resolved;
+          }
+        }
+      }
+
+      try {
+        const createdResult = await createPendingIssuance({
+          instituteId,
+          documentType,
+          sourceRecordId,
+          issuedBy,
+          idempotencyKey: normalizedKey || "",
+          reissueOf: validatedReissueOf,
+          supersedesIssuanceId: validatedSupersedesId,
+          designSnapshot: mergedDesignSnapshot,
+          sourceSnapshot: {
+            ...context.sourceSnapshot,
+            ...(sourceSnapshot && typeof sourceSnapshot === "object"
+              ? {
+                  issuedDateLabel:
+                    sourceSnapshot.issuedDateLabel ||
+                    context.sourceSnapshot.issuedDateLabel,
+                }
+              : {}),
+          },
+          originalFileName,
+          storageProvider,
+          fingerprintVersion: context.fingerprintVersion,
+          contentFingerprint: context.contentFingerprint,
+          sourceDataHash: context.sourceDataHash,
+          designContentHash: context.designContentHash,
+          contentReservationKey: reservationKey,
+          preloadedSource: {
+            sourceDocumentNumber: context.sourceDocumentNumber,
+            sourceSnapshot: context.sourceSnapshot,
+          },
+        });
+
+        return {
+          ...createdResult,
+          context,
+        };
+      } catch (error) {
+        if (error?.code === 11000 && reservationKey && attempt < 2) {
+          const winner = await DocumentIssuanceModel.findOne({
+            instituteId,
+            contentReservationKey: reservationKey,
+          })
+            .select("+artifact.storageKey +contentReservationKey")
+            .lean();
+
+          if (winner) {
+            const resolved = await resolveWinningReservation(winner);
+            if (resolved) {
+              return resolved;
+            }
+          }
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    throw createHttpError(
+      409,
+      "Unable to reserve official document issuance due to concurrent updates. Please retry."
+    );
+  };
+
   return {
     validateIssuanceTransition,
     serializeIssuanceDto,
     createPendingIssuance,
+    findReusableIssuedDocument,
+    prepareReusableOrPendingIssuance,
     markIssuanceIssued,
     markIssuanceFailed,
     revokeIssuance,
@@ -1246,6 +1815,10 @@ const defaultService = createDocumentIssuanceService();
 
 export const createPendingIssuance = (args) =>
   defaultService.createPendingIssuance(args);
+export const findReusableIssuedDocument = (args) =>
+  defaultService.findReusableIssuedDocument(args);
+export const prepareReusableOrPendingIssuance = (args) =>
+  defaultService.prepareReusableOrPendingIssuance(args);
 export const markIssuanceIssued = (args) =>
   defaultService.markIssuanceIssued(args);
 export const markIssuanceFailed = (args) =>

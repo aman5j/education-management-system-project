@@ -1,10 +1,12 @@
 import mongoose from "mongoose";
+import DocumentDesign from "../models/DocumentDesign.js";
 import {
   IssuanceServiceError,
   createPendingIssuance,
   getIssuanceById,
   listIssuanceHistory,
   markIssuanceFailed,
+  prepareReusableOrPendingIssuance,
   revokeIssuance,
 } from "../services/documentIssuance.service.js";
 import {
@@ -127,6 +129,8 @@ export const prepareDocumentIssuance = async (req, res, next) => {
       sourceSnapshot,
       reissueOf,
       supersedesIssuanceId,
+      reuseExisting = true,
+      forceReissue = false,
     } = req.body || {};
 
     if (!ISSUANCE_VERIFICATION_DOCUMENT_TYPES.includes(documentType)) {
@@ -137,18 +141,43 @@ export const prepareDocumentIssuance = async (req, res, next) => {
       });
     }
 
-    const prepared = await createPendingIssuance({
-      instituteId,
-      documentType,
-      sourceRecordId,
-      issuedBy: actorId(req),
-      idempotencyKey,
-      reissueOf,
-      supersedesIssuanceId,
-      designSnapshot,
-      sourceSnapshot,
-      storageProvider: "mongodb_binary",
-    });
+    const requestedDesignId =
+      designSnapshot && typeof designSnapshot === "object"
+        ? designSnapshot.documentDesignId || null
+        : null;
+
+    const hasDesignContext =
+      Boolean(requestedDesignId) ||
+      Boolean(await DocumentDesign.exists({ instituteId, documentType }));
+
+    const prepared = hasDesignContext
+      ? await prepareReusableOrPendingIssuance({
+          instituteId,
+          documentType,
+          sourceRecordId,
+          issuedBy: actorId(req),
+          idempotencyKey,
+          reissueOf,
+          supersedesIssuanceId,
+          designId: requestedDesignId,
+          designSnapshot,
+          sourceSnapshot,
+          reuseExisting: Boolean(reuseExisting),
+          forceReissue: Boolean(forceReissue),
+          storageProvider: "mongodb_binary",
+        })
+      : await createPendingIssuance({
+          instituteId,
+          documentType,
+          sourceRecordId,
+          issuedBy: actorId(req),
+          idempotencyKey,
+          reissueOf,
+          supersedesIssuanceId,
+          designSnapshot,
+          sourceSnapshot,
+          storageProvider: "mongodb_binary",
+        });
 
     if (
       prepared.issuance.status === "Revoked" ||
@@ -161,6 +190,23 @@ export const prepareDocumentIssuance = async (req, res, next) => {
       });
     }
 
+    // Concurrent requests hitting an active Pending reservation owned by another caller
+    // receive an in-progress status instead of duplicating or hijacking the upload.
+    if (prepared.inProgress && !prepared.idempotentReplay) {
+      return res.status(202).json({
+        success: true,
+        message:
+          "An official document issuance for this content is already in progress.",
+        data: {
+          idempotentReplay: false,
+          reusedExisting: false,
+          inProgress: true,
+          issuance: prepared.issuance,
+          verification: null,
+        },
+      });
+    }
+
     const verificationResult = await prepareIssuanceVerification({
       instituteId,
       issuance: prepared.issuance,
@@ -169,10 +215,14 @@ export const prepareDocumentIssuance = async (req, res, next) => {
 
     return res.status(prepared.created ? 201 : 200).json({
       success: true,
-      message:
-        "Document issuance prepared with official QR verification metadata.",
+      message: prepared.reusedExisting
+        ? "Existing valid official document issuance reused."
+        : "Document issuance prepared with official QR verification metadata.",
       data: {
-        idempotentReplay: prepared.idempotentReplay,
+        idempotentReplay: Boolean(prepared.idempotentReplay),
+        reusedExisting: Boolean(prepared.reusedExisting),
+        inProgress: Boolean(prepared.inProgress),
+        ...(prepared.reuseReason ? { reuseReason: prepared.reuseReason } : {}),
         issuance: prepared.issuance,
         verification: {
           verificationId: String(verificationResult.verification._id),
