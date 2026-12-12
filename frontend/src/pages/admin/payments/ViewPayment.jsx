@@ -9,26 +9,22 @@ import {
   useParams,
 } from "react-router-dom";
 
-import notification, {
-  getApiErrorMessage,
-} from "../../../utils/notification";
+import notification from "../../../utils/notification";
 
 
 import {
   FiArrowLeft,
   FiCheckCircle,
   FiClock,
-  FiDownload,
   FiEdit,
   FiFileText,
-  FiShield,
 } from "react-icons/fi";
+import { LuFileDown } from "react-icons/lu";
 
 import {
   getPayment,
 } from "../../../services/paymentService";
 
-import { downloadPaymentReceiptFromDocumentStudio } from "../../../utils/downloadPaymentReceiptFromDocumentStudio";
 import { runOfficialIssuanceAction } from "../../../utils/officialIssuanceUiAction";
 
 import {
@@ -64,8 +60,6 @@ const ViewPayment = () => {
   const [error, setError] =
     useState("");
 
-  const [downloadingReceipt, setDownloadingReceipt] =
-    useState(false);
   const [issuingReceipt, setIssuingReceipt] = useState(false);
   const [issuanceStepLabel, setIssuanceStepLabel] = useState("");
 
@@ -224,39 +218,12 @@ const ViewPayment = () => {
   |--------------------------------------------------------------------------
   */
 
-const handleDownloadReceipt = async () => {
-  if (!payment?._id || downloadingReceipt) return;
+const handleDownloadOfficialReceipt = async () => {
+  if (!payment?._id || issuingReceipt) return;
 
   if (payment.status !== "Verified") {
     notification.warning(
       "Receipt can only be downloaded for verified payments."
-    );
-    return;
-  }
-
-  try {
-    setDownloadingReceipt(true);
-    const result = await downloadPaymentReceiptFromDocumentStudio(payment._id);
-
-    notification.success(
-      `Receipt downloaded using "${result.designName}" template.`
-    );
-    notification.info(
-      "Official verification QR issuance is pending; any verification fields show preview-only placeholders."
-    );
-  } catch (receiptError) {
-    notification.error(getApiErrorMessage(receiptError));
-  } finally {
-    setDownloadingReceipt(false);
-  }
-};
-
-const handleIssueOfficialReceipt = async () => {
-  if (!payment?._id || issuingReceipt || downloadingReceipt) return;
-
-  if (payment.status !== "Verified") {
-    notification.warning(
-      "Official receipt can only be issued for verified payments."
     );
     return;
   }
@@ -352,35 +319,19 @@ const handleIssueOfficialReceipt = async () => {
         <div className="payment-view-header-actions">
           {payment.status ===
             "Verified" && (
-            <>
-              <button
-                type="button"
-                className="payment-secondary-button"
-                disabled={downloadingReceipt || issuingReceipt}
-                title="Download Preview Receipt PDF (not officially issued)"
-                onClick={
-                  handleDownloadReceipt
-                }
-              >
-                <FiDownload />
-                {downloadingReceipt ? "Preparing Preview..." : "Download Preview PDF"}
-              </button>
-
               <button
                 type="button"
                 className="payment-primary-button"
-                disabled={downloadingReceipt || issuingReceipt}
-                title="Download Official Payment Receipt PDF"
-                onClick={
-                  handleIssueOfficialReceipt
-                }
+                disabled={issuingReceipt}
+                aria-label="Download Receipt PDF"
+                title="Download Receipt PDF"
+                onClick={handleDownloadOfficialReceipt}
               >
-                <FiShield />
+                <LuFileDown />
                 {issuingReceipt
                   ? issuanceStepLabel || "Preparing PDF..."
-                  : "Download PDF"}
+                  : "Download Receipt PDF"}
               </button>
-            </>
           )}
 
             {canManagePayments && (
@@ -814,14 +765,15 @@ const handleIssueOfficialReceipt = async () => {
           <button
             type="button"
             className="payment-primary-button"
-            disabled={downloadingReceipt}
-            title="Download receipt using your institute's Active Default Payment Receipt design"
-            onClick={
-              handleDownloadReceipt
-            }
+            disabled={issuingReceipt}
+            aria-label="Download Receipt PDF"
+            title="Download Receipt PDF"
+            onClick={handleDownloadOfficialReceipt}
           >
-            <FiDownload />
-            {downloadingReceipt ? "Preparing Receipt..." : "Download Receipt"}
+            <LuFileDown />
+            {issuingReceipt
+              ? issuanceStepLabel || "Preparing PDF..."
+              : "Download Receipt PDF"}
           </button>
         )}
       </div>

@@ -5,8 +5,6 @@ import { Navigate, Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import { hasPermission } from "../../../utils/permissions";
 import { getAssetUrl } from "../../../utils/assetUrl";
-import { downloadStudentIdCardFromDocumentStudio } from "../../../utils/downloadStudentIdCardFromDocumentStudio";
-import { downloadAdmissionFormFromDocumentStudio } from "../../../utils/downloadAdmissionFormFromDocumentStudio";
 import { runOfficialIssuanceAction } from "../../../utils/officialIssuanceUiAction";
 
 import Pagination from "../../../components/common/Pagination";
@@ -18,17 +16,15 @@ import {
 import "../../../styles/AdmissionManagement.css";
 
 import {
-  FiCheckCircle,
   FiEdit2,
   FiEye,
   FiPlus,
   FiRefreshCw,
   FiSearch,
-  FiShield,
   FiTrash2,
 } from "react-icons/fi";
 import { FaIdCard } from "react-icons/fa6";
-import { GrDocument } from "react-icons/gr";
+import { LuFileDown } from "react-icons/lu";
 
 import {
   getAdmissions,
@@ -72,11 +68,7 @@ const Admissions = () => {
   });
 
   const [deletingId, setDeletingId] = useState("");
-  const [downloadingIdCard, setDownloadingIdCard] = useState("");
-  const [downloadingAdmissionForm, setDownloadingAdmissionForm] =
-    useState("");
-  const [issuingDocument, setIssuingDocument] = useState("");
-  const [issuanceStepLabel, setIssuanceStepLabel] = useState("");
+  const [downloadingDocs, setDownloadingDocs] = useState({});
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -161,48 +153,10 @@ const Admissions = () => {
     refreshKey,
   ]);
 
-  const handleDownloadIdCard = async (admission) => {
-    if (!admission?._id || downloadingIdCard) return;
-
-    try {
-      setDownloadingIdCard(admission._id);
-      const result = await downloadStudentIdCardFromDocumentStudio(admission._id);
-      notification.success(
-        `Student ID card downloaded using "${result.designName}" template.`
-      );
-      notification.info(
-        "Official verification QR issuance is pending; any verification fields show preview-only placeholders."
-      );
-    } catch (error) {
-      notification.error(
-        getApiErrorMessage(error)
-      );
-    } finally {
-      setDownloadingIdCard("");
-    }
-  };
-
-  const handleDownloadAdmissionForm = async (admission) => {
-    try {
-      setDownloadingAdmissionForm(admission._id);
-      const result = await downloadAdmissionFormFromDocumentStudio(admission);
-      notification.success(
-        `Admission form downloaded using "${result.designName}" template.`
-      );
-      notification.info(
-        "Official verification QR issuance is pending. Any verification fields use preview-only placeholders."
-      );
-    } catch (error) {
-      notification.error(
-        getApiErrorMessage(error)
-      );
-    } finally {
-      setDownloadingAdmissionForm("");
-    }
-  };
-
-  const handleIssueOfficialAdmission = async (admission, documentType) => {
-    if (!admission?._id || issuingDocument) return;
+  const handleDownloadOfficialDocument = async (admission, documentType) => {
+    if (!admission?._id) return;
+    const busyKey = `${documentType}:${admission._id}`;
+    if (downloadingDocs[busyKey]) return;
 
     const studentName = [
       admission.student_id?.firstName,
@@ -210,21 +164,29 @@ const Admissions = () => {
     ]
       .filter(Boolean)
       .join(" ");
-    const busyToken = `${documentType}:${admission._id}`;
+
+    setDownloadingDocs((current) => ({
+      ...current,
+      [busyKey]: "Checking existing PDF",
+    }));
 
     try {
-      setIssuingDocument(busyToken);
-      setIssuanceStepLabel("Checking existing PDF");
       await runOfficialIssuanceAction({
         documentType,
         recordOrId: admission._id,
         subjectLabel: studentName || admission.student_id?.rollNo || "",
         requireConfirmation: false,
-        onStepChange: setIssuanceStepLabel,
+        onStepChange: (label) =>
+          setDownloadingDocs((current) =>
+            current[busyKey] ? { ...current, [busyKey]: label } : current
+          ),
       });
     } finally {
-      setIssuingDocument("");
-      setIssuanceStepLabel("");
+      setDownloadingDocs((current) => {
+        const next = { ...current };
+        delete next[busyKey];
+        return next;
+      });
     }
   };
 
@@ -463,75 +425,51 @@ const Admissions = () => {
                           <button
                             type="button"
                             className="tooltip"
-                            data-tooltip="Download Preview Admission Form PDF"
-                            title="Download Preview Admission Form PDF"
-                            disabled={
-                              Boolean(downloadingAdmissionForm) ||
-                              Boolean(issuingDocument)
-                            }
-                            onClick={() =>
-                              handleDownloadAdmissionForm(admission)
-                            }
-                          >
-                            <GrDocument />
-                          </button>
-
-                          <button
-                            type="button"
-                            className="tooltip"
+                            aria-label="Download Admission Form PDF"
                             data-tooltip={
-                              issuingDocument === `admissionForm:${admission._id}`
-                                ? issuanceStepLabel || "Preparing PDF..."
-                                : "Download Official Admission Form PDF"
+                              downloadingDocs[`admissionForm:${admission._id}`] ||
+                              "Download Admission Form PDF"
                             }
-                            title="Download Official Admission Form PDF"
-                            disabled={Boolean(issuingDocument)}
+                            title={
+                              downloadingDocs[`admissionForm:${admission._id}`] ||
+                              "Download Admission Form PDF"
+                            }
+                            disabled={Boolean(
+                              downloadingDocs[`admissionForm:${admission._id}`]
+                            )}
                             onClick={() =>
-                              handleIssueOfficialAdmission(
+                              handleDownloadOfficialDocument(
                                 admission,
                                 "admissionForm"
                               )
                             }
                           >
-                            <FiCheckCircle />
+                            <LuFileDown />
                           </button>
 
                           <button
                             type="button"
                             className="tooltip"
+                            aria-label="Download Student ID Card PDF"
                             data-tooltip={
-                              downloadingIdCard === admission._id
-                                ? "Preparing Preview ID Card..."
-                                : "Download Preview Student ID Card PDF"
+                              downloadingDocs[`studentIdCard:${admission._id}`] ||
+                              "Download Student ID Card PDF"
                             }
-                            title="Download Preview Student ID Card PDF"
-                            disabled={
-                              Boolean(downloadingIdCard) ||
-                              Boolean(issuingDocument)
+                            title={
+                              downloadingDocs[`studentIdCard:${admission._id}`] ||
+                              "Download Student ID Card PDF"
                             }
-                            onClick={() => handleDownloadIdCard(admission)}
-                          >
-                            <FaIdCard />
-                          </button>
-
-                          <button
-                            type="button"
-                            className="tooltip"
-                            data-tooltip={
-                              issuingDocument === `studentIdCard:${admission._id}`
-                                ? issuanceStepLabel || "Preparing PDF..."
-                                : "Download Official Student ID Card PDF"
-                            }
-                            title="Download Official Student ID Card PDF"
-                            disabled={Boolean(issuingDocument)}
+                            disabled={Boolean(
+                              downloadingDocs[`studentIdCard:${admission._id}`]
+                            )}
                             onClick={() =>
-                              handleIssueOfficialAdmission(
+                              handleDownloadOfficialDocument(
                                 admission,
                                 "studentIdCard"
                               )
                             }
                           >
-                            <FiShield />
+                            <FaIdCard />
                           </button>
                         </div>
                       </td>

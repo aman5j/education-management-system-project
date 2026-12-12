@@ -14,22 +14,18 @@ import {
   FiArrowLeft,
   FiCheckCircle,
   FiClock,
-  FiDownload,
   FiEye,
   FiMessageCircle,
   FiShare2,
-  FiShield,
 } from "react-icons/fi";
+import { LuFileDown } from "react-icons/lu";
 
 import {
   getStudentPaymentHistory,
 } from "../../../services/paymentService";
 
-import { downloadPaymentReceiptFromDocumentStudio } from "../../../utils/downloadPaymentReceiptFromDocumentStudio";
 import { runOfficialIssuanceAction } from "../../../utils/officialIssuanceUiAction";
-import notification, {
-  getApiErrorMessage,
-} from "../../../utils/notification";
+import notification from "../../../utils/notification";
 
 import {
   getAssetUrl,
@@ -68,8 +64,6 @@ const StudentPaymentHistory = () => {
   const [error, setError] =
     useState("");
 
-  const [downloadingPaymentId, setDownloadingPaymentId] =
-    useState("");
   const [issuingPaymentId, setIssuingPaymentId] = useState("");
   const [issuanceStepLabel, setIssuanceStepLabel] = useState("");
 
@@ -181,45 +175,14 @@ const StudentPaymentHistory = () => {
     })}`;
   };
 
-const handleDownloadReceipt = async (payment) => {
-  if (!payment?._id || downloadingPaymentId) {
+const handleDownloadOfficialReceipt = async (payment) => {
+  if (!payment?._id || issuingPaymentId) {
     return;
   }
 
   if (payment.status !== "Verified") {
     notification.warning(
       "Receipt can only be downloaded for verified payments."
-    );
-
-    return;
-  }
-
-  try {
-    setDownloadingPaymentId(payment._id);
-
-    const result = await downloadPaymentReceiptFromDocumentStudio(payment._id);
-
-    notification.success(
-      `Receipt downloaded using "${result.designName}" template.`
-    );
-    notification.info(
-      "Official verification QR issuance is pending; any verification fields show preview-only placeholders."
-    );
-  } catch (downloadError) {
-    notification.error(getApiErrorMessage(downloadError));
-  } finally {
-    setDownloadingPaymentId("");
-  }
-};
-
-const handleIssueOfficialReceipt = async (payment) => {
-  if (!payment?._id || issuingPaymentId || downloadingPaymentId) {
-    return;
-  }
-
-  if (payment.status !== "Verified") {
-    notification.warning(
-      "Official receipt can only be issued for verified payments."
     );
     return;
   }
@@ -1285,45 +1248,24 @@ const handleShareWhatsApp = () => {
                             </button>
                           )} */}
 
-                          {/* Download Receipt */}
+                          {/* Download Receipt PDF */}
                           {payment.status === "Verified" && (
                             <>
                               <button
                                 type="button"
                                 className="payment-action-button"
-                                disabled={
-                                  Boolean(downloadingPaymentId) ||
-                                  Boolean(issuingPaymentId)
-                                }
-                                title={
-                                  downloadingPaymentId === payment._id
-                                    ? "Preparing Preview Payment Receipt..."
-                                    : "Download Preview Receipt PDF"
-                                }
-                                onClick={() =>
-                                  handleDownloadReceipt(payment)
-                                }
-                              >
-                                <FiDownload />
-                              </button>
-
-                              <button
-                                type="button"
-                                className="payment-action-button"
-                                disabled={
-                                  Boolean(downloadingPaymentId) ||
-                                  Boolean(issuingPaymentId)
-                                }
+                                disabled={Boolean(issuingPaymentId)}
+                                aria-label={`Download Receipt PDF for ${payment.receipt_no || "payment"}`}
                                 title={
                                   issuingPaymentId === payment._id
-                                    ? issuanceStepLabel || "Preparing PDF..."
-                                    : "Download Official Payment Receipt PDF"
+                                    ? issuanceStepLabel || "Preparing Receipt PDF..."
+                                    : "Download Receipt PDF"
                                 }
                                 onClick={() =>
-                                  handleIssueOfficialReceipt(payment)
+                                  handleDownloadOfficialReceipt(payment)
                                 }
                               >
-                                <FiShield />
+                                <LuFileDown />
                               </button>
 
                               {/* Share Receipt */}

@@ -4,22 +4,20 @@ import {
   FiCalendar,
   FiCheck,
   FiClock,
-  FiDownload,
   FiFileText,
   FiInbox,
   FiLock,
   FiPlus,
   FiRefreshCw,
   FiSearch,
-  FiShield,
   FiSlash,
   FiUsers,
   FiX,
 } from "react-icons/fi";
+import { LuTicket } from "react-icons/lu";
 
 import { getCourses } from "../../../services/courseService";
 import { getExams } from "../../../services/examService";
-import { downloadHallTicketFromDocumentStudio } from "../../../utils/downloadHallTicketFromDocumentStudio";
 import { runOfficialIssuanceAction } from "../../../utils/officialIssuanceUiAction";
 
 import {
@@ -284,7 +282,6 @@ export default function HallTicketManagement() {
   const [loadingExams, setLoadingExams] = useState(false);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [loadingTickets, setLoadingTickets] = useState(false);
-  const [downloadingTicketId, setDownloadingTicketId] = useState("");
   const [issuingTicketId, setIssuingTicketId] = useState("");
   const [issuanceStepLabel, setIssuanceStepLabel] = useState("");
   const [saving, setSaving] = useState(false);
@@ -647,8 +644,8 @@ export default function HallTicketManagement() {
     }
   };
 
-  const handleDownloadPDF = async (ticket) => {
-    if (!ticket?._id || downloadingTicketId) return;
+  const handleDownloadOfficialHallTicket = async (ticket) => {
+    if (!ticket?._id || issuingTicketId) return;
 
     if (ticket.status === "Cancelled") {
       notification.warning(
@@ -660,40 +657,6 @@ export default function HallTicketManagement() {
     if (ticket.status !== "Active") {
       notification.warning(
         "Only Active hall tickets can be downloaded through Document Studio."
-      );
-      return;
-    }
-
-    try {
-      setDownloadingTicketId(ticket._id);
-      const result = await downloadHallTicketFromDocumentStudio(ticket._id);
-
-      notification.success(
-        `Hall ticket ${ticket.hallTicketNo} downloaded using "${result.designName}" template.`
-      );
-      notification.info(
-        "Official verification QR issuance is pending; any verification fields show preview-only placeholders."
-      );
-    } catch (error) {
-      notification.error(getErrorMessage(error));
-    } finally {
-      setDownloadingTicketId("");
-    }
-  };
-
-  const handleIssueOfficialTicket = async (ticket) => {
-    if (!ticket?._id || issuingTicketId || downloadingTicketId) return;
-
-    if (ticket.status === "Cancelled") {
-      notification.warning(
-        "A cancelled hall ticket cannot be officially issued."
-      );
-      return;
-    }
-
-    if (ticket.status !== "Active") {
-      notification.warning(
-        "Only Active hall tickets can be officially issued."
       );
       return;
     }
@@ -1291,49 +1254,25 @@ export default function HallTicketManagement() {
                         <button
                           type="button"
                           className="tablebtn accept"
+                          aria-label={`Download Hall Ticket PDF for ${ticket.hallTicketNo}`}
                           disabled={
                             cancelled ||
                             ticket.status !== "Active" ||
-                            Boolean(downloadingTicketId) ||
                             Boolean(issuingTicketId)
                           }
-                          onClick={() => handleDownloadPDF(ticket)}
+                          onClick={() => handleDownloadOfficialHallTicket(ticket)}
                           title={
                             cancelled
                               ? "Cancelled tickets cannot be downloaded"
                               : ticket.status !== "Active"
                                 ? "Only Active tickets can be downloaded"
-                                : "Download Preview PDF (not officially issued)"
+                                : "Download Hall Ticket PDF"
                           }
                         >
-                          <FiDownload />{" "}
-                          {downloadingTicketId === ticket._id
-                            ? "Preparing..."
-                            : "Preview PDF"}
-                        </button>
-
-                        <button
-                          type="button"
-                          className="tablebtn accept"
-                          disabled={
-                            cancelled ||
-                            ticket.status !== "Active" ||
-                            Boolean(downloadingTicketId) ||
-                            Boolean(issuingTicketId)
-                          }
-                          onClick={() => handleIssueOfficialTicket(ticket)}
-                          title={
-                            cancelled
-                              ? "Cancelled tickets cannot be downloaded"
-                              : ticket.status !== "Active"
-                                ? "Only Active tickets can be downloaded"
-                                : "Download Official Hall Ticket PDF"
-                          }
-                        >
-                          <FiShield />{" "}
+                          <LuTicket />{" "}
                           {issuingTicketId === ticket._id
                             ? issuanceStepLabel || "Preparing PDF..."
-                            : "Download PDF"}
+                            : "Download Hall Ticket PDF"}
                         </button>
 
                         {ticket.status === "Active" && (

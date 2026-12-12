@@ -598,7 +598,7 @@ test("studentIdCardPdfDownloader enforces Active + Default design, JPEG 0.89 @ 3
   );
 });
 
-test("Admissions page and DocumentDesignEditor use new Student ID Card Document Studio workflow without legacy downloadAdmissionIdCard", async () => {
+test("Admissions page uses unified official Student ID Card download without legacy or preview-only buttons while DocumentDesignEditor retains preview modal", async () => {
   const root = path.resolve(process.cwd(), "src");
 
   const admissionsSource = await fs.readFile(
@@ -606,8 +606,17 @@ test("Admissions page and DocumentDesignEditor use new Student ID Card Document 
     "utf8"
   );
   assert.ok(
+    admissionsSource.includes("runOfficialIssuanceAction"),
+    "Admissions.jsx must call runOfficialIssuanceAction for official Student ID Card downloads"
+  );
+  assert.ok(
+    admissionsSource.includes("FaIdCard"),
+    "Admissions.jsx must use FaIdCard icon for Student ID Card download"
+  );
+  assert.equal(
     admissionsSource.includes("downloadStudentIdCardFromDocumentStudio"),
-    "Admissions.jsx must import downloadStudentIdCardFromDocumentStudio"
+    false,
+    "Admissions.jsx must not expose preview-only Student ID Card download"
   );
   assert.equal(
     admissionsSource.includes("downloadAdmissionIdCard"),
@@ -615,8 +624,8 @@ test("Admissions page and DocumentDesignEditor use new Student ID Card Document 
     "Admissions.jsx must not call legacy downloadAdmissionIdCard"
   );
   assert.ok(
-    admissionsSource.includes("downloadingIdCard"),
-    "Admissions.jsx must preserve downloadingIdCard loading state"
+    admissionsSource.includes("downloadingDocs"),
+    "Admissions.jsx must maintain independent per-document/per-row loading state"
   );
 
   const editorSource = await fs.readFile(

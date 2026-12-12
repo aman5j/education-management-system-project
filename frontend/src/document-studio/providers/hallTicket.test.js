@@ -627,7 +627,7 @@ test("Hall Ticket downloader validates Active+Default design, rejects cancelled/
   assert.equal(errorRemoved.length, 1);
 });
 
-test("HallTicketManagement, DocumentDesignEditor, and DocumentStudio wire the Document Studio Hall Ticket workflow without calling legacy generator or verification issuance", async () => {
+test("HallTicketManagement uses unified official Download Hall Ticket PDF while DocumentDesignEditor and DocumentStudio retain internal previews", async () => {
   const managementSource = await fs.readFile(
     path.resolve(process.cwd(), "src/pages/admin/students/HallTicketManagement.jsx"),
     "utf8"
@@ -645,12 +645,19 @@ test("HallTicketManagement, DocumentDesignEditor, and DocumentStudio wire the Do
     "utf8"
   );
 
+  assert.equal(managementSource.includes("runOfficialIssuanceAction"), true);
+  assert.equal(managementSource.includes("LuTicket"), true);
   assert.equal(
-    managementSource.includes("downloadHallTicketFromDocumentStudio"),
+    managementSource.includes("Download Hall Ticket PDF"),
     true
   );
+  assert.equal(
+    managementSource.includes("downloadHallTicketFromDocumentStudio"),
+    false
+  );
   assert.equal(managementSource.includes("generateHallTicketPDF"), false);
-  assert.equal(managementSource.includes("downloadingTicketId"), true);
+  assert.equal(managementSource.includes("issuingTicketId"), true);
+  assert.equal(managementSource.includes("openReissueModal"), true);
   assert.equal(managementSource.includes("issueDocumentVerification"), false);
 
   assert.equal(editorSource.includes("HallTicketPreviewModal"), true);

@@ -592,7 +592,7 @@ test("loads full payment via getPayment(id), renders Active Default Document Stu
   );
 });
 
-test("all real payment receipt download entry points use downloadPaymentReceiptFromDocumentStudio instead of legacy generatePaymentReceipt", async () => {
+test("all operational payment receipt download entry points use unified official issuance without legacy generatePaymentReceipt or preview-only buttons", async () => {
   const root = path.resolve(process.cwd(), "src");
   const entryPoints = [
     path.join(root, "pages/admin/payments/StudentPaymentHistory.jsx"),
@@ -603,8 +603,17 @@ test("all real payment receipt download entry points use downloadPaymentReceiptF
   for (const filePath of entryPoints) {
     const source = await fs.readFile(filePath, "utf8");
     assert.ok(
+      source.includes("runOfficialIssuanceAction"),
+      `${path.basename(filePath)} must import/call runOfficialIssuanceAction`
+    );
+    assert.ok(
+      source.includes("LuFileDown"),
+      `${path.basename(filePath)} must use consistent LuFileDown receipt download icon`
+    );
+    assert.equal(
       source.includes("downloadPaymentReceiptFromDocumentStudio"),
-      `${path.basename(filePath)} must import/call downloadPaymentReceiptFromDocumentStudio`
+      false,
+      `${path.basename(filePath)} must not expose duplicate preview-only receipt downloads`
     );
     assert.equal(
       /generatePaymentReceipt\s*\(/.test(source),

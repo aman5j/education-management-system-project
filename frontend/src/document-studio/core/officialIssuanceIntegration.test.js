@@ -962,7 +962,7 @@ test("documentIssuanceOrchestrator enforces call order, downloads stored PDF, de
   assert.equal(failCalledOnPending, false);
 });
 
-test("admin UI screens and DocumentStudio preserve preview downloads while exposing official issuance & history actions", () => {
+test("admin operational screens expose one official Download PDF action per document without obsolete preview buttons while preserving explicit confirmations, history, certificates, and design previews", () => {
   const readRel = (relPath) =>
     fs.readFileSync(path.join(FRONTEND_SRC_ROOT, relPath), "utf8");
 
@@ -979,25 +979,38 @@ test("admin UI screens and DocumentStudio preserve preview downloads while expos
   assert.equal(historyTab.includes("revokeDocumentIssuance"), true);
   assert.equal(historyTab.includes("downloadDocumentPdfBlob"), true);
 
+  // Admissions: 1 official Admission Form (LuFileDown) + 1 official ID Card (FaIdCard), zero preview download imports
   const admissions = readRel("pages/admin/admissions/Admissions.jsx");
+  assert.equal(admissions.includes("runOfficialIssuanceAction"), true);
+  assert.equal(admissions.includes("LuFileDown"), true);
+  assert.equal(admissions.includes("FaIdCard"), true);
+  assert.equal(admissions.includes("Download Admission Form PDF"), true);
+  assert.equal(admissions.includes("Download Student ID Card PDF"), true);
+  assert.equal(admissions.includes("requireConfirmation: false"), true);
   assert.equal(
     admissions.includes("downloadAdmissionFormFromDocumentStudio"),
-    true
+    false
   );
   assert.equal(
     admissions.includes("downloadStudentIdCardFromDocumentStudio"),
-    true
+    false
   );
-  assert.equal(admissions.includes("Download Official Admission Form PDF"), true);
-  assert.equal(admissions.includes("Download Official Student ID Card PDF"), true);
+  assert.equal(/Download Preview/i.test(admissions), false);
 
+  // Hall Ticket Management: 1 official Download Hall Ticket PDF (LuTicket) + separate Reissue confirmation modal
   const hallTickets = readRel("pages/admin/students/HallTicketManagement.jsx");
+  assert.equal(hallTickets.includes("runOfficialIssuanceAction"), true);
+  assert.equal(hallTickets.includes("LuTicket"), true);
+  assert.equal(hallTickets.includes("Download Hall Ticket PDF"), true);
+  assert.equal(hallTickets.includes("requireConfirmation: false"), true);
+  assert.equal(hallTickets.includes("openReissueModal"), true);
   assert.equal(
     hallTickets.includes("downloadHallTicketFromDocumentStudio"),
-    true
+    false
   );
-  assert.equal(hallTickets.includes("Download Official Hall Ticket PDF"), true);
+  assert.equal(/Preview PDF/i.test(hallTickets), false);
 
+  // Payment History, View Payment, Student Table: single official LuFileDown download action, zero preview-only receipt buttons
   const paymentHistory = readRel(
     "pages/admin/payments/StudentPaymentHistory.jsx"
   );
@@ -1005,9 +1018,42 @@ test("admin UI screens and DocumentStudio preserve preview downloads while expos
   const studentTable = readRel("components/students/StudentTable.jsx");
 
   for (const src of [paymentHistory, viewPayment, studentTable]) {
-    assert.equal(src.includes("downloadPaymentReceiptFromDocumentStudio"), true);
     assert.equal(src.includes("runOfficialIssuanceAction"), true);
+    assert.equal(src.includes("LuFileDown"), true);
     assert.equal(src.includes("requireConfirmation: false"), true);
+    assert.equal(src.includes("downloadPaymentReceiptFromDocumentStudio"), false);
+    assert.equal(/Download Preview/i.test(src), false);
+  }
+  assert.equal(paymentHistory.includes("Download Receipt PDF"), true);
+  assert.equal(viewPayment.includes("Download Receipt PDF"), true);
+  assert.equal(studentTable.includes("Download Receipt PDF"), true);
+
+  // Explicit reissue confirmation preserved in officialIssuanceUiAction.js
+  const uiAction = readRel("utils/officialIssuanceUiAction.js");
+  assert.equal(uiAction.includes("requireConfirmation = false"), true);
+  assert.equal(uiAction.includes("Confirm Reissue"), true);
+
+  // Certificates retain their completely separate lifecycle & icons
+  const certificates = readRel("pages/admin/certificates/Certificates.jsx");
+  const certIssue = readRel("pages/admin/certificates/CertificateIssueAction.jsx");
+  assert.equal(certificates.includes("runOfficialIssuanceAction"), false);
+  assert.equal(certificates.includes("CertificateIssueAction"), true);
+  assert.equal(certificates.includes("handleOpenPdf"), true);
+  assert.equal(certIssue.includes("FiAward"), true);
+  assert.equal(certIssue.includes("Generate Certificate"), true);
+  assert.equal(certIssue.includes("reserveCertificateGeneration"), true);
+
+  // Internal Document Studio & Certificate design preview controls remain intact
+  const designEditor = readRel(
+    "pages/admin/document-studio/DocumentDesignEditor.jsx"
+  );
+  for (const modalName of [
+    "AdmissionFormPreviewModal",
+    "PaymentReceiptPreviewModal",
+    "StudentIdCardPreviewModal",
+    "HallTicketPreviewModal",
+  ]) {
+    assert.equal(designEditor.includes(modalName), true);
   }
 });
 
