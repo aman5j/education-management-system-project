@@ -700,11 +700,12 @@ export default function HallTicketManagement() {
 
     try {
       setIssuingTicketId(ticket._id);
-      setIssuanceStepLabel("Preparing issuance");
+      setIssuanceStepLabel("Checking existing PDF");
       await runOfficialIssuanceAction({
         documentType: "hallTicket",
         recordOrId: ticket._id,
         subjectLabel: `${getFullName(ticket.student_id)} (${ticket.hallTicketNo})`,
+        requireConfirmation: false,
         onStepChange: setIssuanceStepLabel,
       });
     } finally {
@@ -1323,16 +1324,16 @@ export default function HallTicketManagement() {
                           onClick={() => handleIssueOfficialTicket(ticket)}
                           title={
                             cancelled
-                              ? "Cancelled tickets cannot be issued"
+                              ? "Cancelled tickets cannot be downloaded"
                               : ticket.status !== "Active"
-                                ? "Only Active tickets can be issued"
-                                : "Issue Official Hall Ticket (Ledger + QR)"
+                                ? "Only Active tickets can be downloaded"
+                                : "Download Official Hall Ticket PDF"
                           }
                         >
                           <FiShield />{" "}
                           {issuingTicketId === ticket._id
-                            ? issuanceStepLabel || "Issuing..."
-                            : "Issue Official"}
+                            ? issuanceStepLabel || "Preparing PDF..."
+                            : "Download PDF"}
                         </button>
 
                         {ticket.status === "Active" && (

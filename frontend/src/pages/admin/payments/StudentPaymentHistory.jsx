@@ -226,11 +226,12 @@ const handleIssueOfficialReceipt = async (payment) => {
 
   try {
     setIssuingPaymentId(payment._id);
-    setIssuanceStepLabel("Preparing issuance");
+    setIssuanceStepLabel("Checking existing PDF");
     await runOfficialIssuanceAction({
       documentType: "paymentReceipt",
       recordOrId: payment._id,
       subjectLabel: payment.receipt_no || "",
+      requireConfirmation: false,
       onStepChange: setIssuanceStepLabel,
     });
   } finally {
@@ -1315,8 +1316,8 @@ const handleShareWhatsApp = () => {
                                 }
                                 title={
                                   issuingPaymentId === payment._id
-                                    ? issuanceStepLabel || "Issuing..."
-                                    : "Issue Official Payment Receipt (Ledger + QR)"
+                                    ? issuanceStepLabel || "Preparing PDF..."
+                                    : "Download Official Payment Receipt PDF"
                                 }
                                 onClick={() =>
                                   handleIssueOfficialReceipt(payment)

@@ -178,6 +178,7 @@ const handleIssueLatestReceipt = async (student) => {
       documentType: "paymentReceipt",
       recordOrId: latestPayment._id,
       subjectLabel: latestPayment.receipt_no || student.rollNo || "",
+      requireConfirmation: false,
       onStepChange: setIssuanceStepLabel,
     });
   } catch (error) {
@@ -490,8 +491,8 @@ const handleIssueLatestReceipt = async (student) => {
                             className="tooltip"
                             data-tooltip={
                               issuingReceiptStudentId === student._id
-                                ? issuanceStepLabel || "Issuing..."
-                                : "Issue Official Latest Verified Receipt (Ledger + QR)"
+                                ? issuanceStepLabel || "Preparing PDF..."
+                                : "Download Latest Verified Official Receipt PDF"
                             }
                             disabled={
                               Boolean(downloadingReceiptStudentId) ||

@@ -11,6 +11,7 @@ import {
 } from "../../services/documentIssuanceClient.js";
 import {
   ISSUANCE_PROGRESS_STEPS,
+  IssuancePendingTimeoutError,
   RecoverableIssuanceError,
   createDocumentIssuanceOrchestrator,
 } from "./documentIssuanceOrchestrator.js";
@@ -987,15 +988,15 @@ test("admin UI screens and DocumentStudio preserve preview downloads while expos
     admissions.includes("downloadStudentIdCardFromDocumentStudio"),
     true
   );
-  assert.equal(admissions.includes("Issue Official Admission Form"), true);
-  assert.equal(admissions.includes("Issue Official Student ID Card"), true);
+  assert.equal(admissions.includes("Download Official Admission Form PDF"), true);
+  assert.equal(admissions.includes("Download Official Student ID Card PDF"), true);
 
   const hallTickets = readRel("pages/admin/students/HallTicketManagement.jsx");
   assert.equal(
     hallTickets.includes("downloadHallTicketFromDocumentStudio"),
     true
   );
-  assert.equal(hallTickets.includes("Issue Official"), true);
+  assert.equal(hallTickets.includes("Download Official Hall Ticket PDF"), true);
 
   const paymentHistory = readRel(
     "pages/admin/payments/StudentPaymentHistory.jsx"
@@ -1006,5 +1007,338 @@ test("admin UI screens and DocumentStudio preserve preview downloads while expos
   for (const src of [paymentHistory, viewPayment, studentTable]) {
     assert.equal(src.includes("downloadPaymentReceiptFromDocumentStudio"), true);
     assert.equal(src.includes("runOfficialIssuanceAction"), true);
+    assert.equal(src.includes("requireConfirmation: false"), true);
   }
+});
+
+test("HTTP 200 reusable issuance skips PDF generation/upload/QR, handles post-storage download retry, and creates new issuance when content changes", async () => {
+  let prepareCalls = 0;
+  let generateCalls = 0;
+  let uploadCalls = 0;
+  let failCalls = 0;
+  let downloadAttempts = 0;
+
+  const existingStoredBlob = buildPdfBlob("REUSED_STORED_PDF");
+  const newStoredBlob = buildPdfBlob("NEW_STORED_PDF");
+  const downloads = [];
+  let contentChanged = false;
+  let failNextBrowserDownload = true;
+
+  const orchestrator = createDocumentIssuanceOrchestrator({
+    officialGenerators: {
+      paymentReceipt: {
+        async prepareOfficialContext() {
+          return {
+            sourceRecordId: "pay-reuse-1",
+            designSnapshot: { documentDesignId: "design-1" },
+            sourceSnapshot: { receiptNo: "RCP-1" },
+          };
+        },
+        async generateOfficialPdf() {
+          generateCalls += 1;
+          return {
+            blob: buildPdfBlob("LOCAL_GENERATED"),
+            fileName: "local.pdf",
+            warnings: [],
+          };
+        },
+      },
+    },
+    async prepareDocumentIssuanceFn() {
+      prepareCalls += 1;
+      if (!contentChanged) {
+        return {
+          data: {
+            idempotentReplay: false,
+            reusedExisting: true,
+            inProgress: false,
+            issuance: {
+              id: "iss-reused-1",
+              issuanceNumber: "ISS-RCPT-2026-000101",
+              status: "Issued",
+              artifact: { storageStatus: "Stored" },
+            },
+            // Intentionally omit QR verification data to prove reuse does not require it.
+            verification: null,
+          },
+        };
+      }
+
+      return {
+        data: {
+          idempotentReplay: false,
+          reusedExisting: false,
+          inProgress: false,
+          issuance: {
+            id: "iss-new-2",
+            issuanceNumber: "ISS-RCPT-2026-000102",
+            status: "Pending",
+          },
+          verification: {
+            qrDataUrl: SAMPLE_QR_DATA_URL,
+            verificationCode: "ISS-RCPT-2026-000102",
+            verificationUrl: "https://verify.local/verify-document/new-2",
+          },
+        },
+      };
+    },
+    async uploadDocumentIssuanceArtifactFn(issuanceId) {
+      uploadCalls += 1;
+      return {
+        data: {
+          id: issuanceId,
+          issuanceNumber: "ISS-RCPT-2026-000102",
+          status: "Issued",
+          artifact: { storageStatus: "Stored" },
+        },
+      };
+    },
+    async getDocumentIssuanceByIdFn() {
+      return { data: {} };
+    },
+    async getDocumentIssuancePdfFn(issuanceId) {
+      return {
+        blob: issuanceId === "iss-reused-1" ? existingStoredBlob : newStoredBlob,
+        fileName: `${issuanceId}.pdf`,
+        mimeType: "application/pdf",
+      };
+    },
+    async failDocumentIssuanceFn() {
+      failCalls += 1;
+    },
+    downloadPdfBlobFn(blob, baseName) {
+      downloadAttempts += 1;
+      if (failNextBrowserDownload) {
+        failNextBrowserDownload = false;
+        throw new Error("Simulated browser save-file cancel");
+      }
+      downloads.push({ blob, baseName });
+    },
+  });
+
+  // Simulated download failure after storage fails cleanly without calling backend fail
+  await assert.rejects(
+    () =>
+      orchestrator.issueOfficialDocument({
+        documentType: "paymentReceipt",
+        recordOrId: "pay-reuse-1",
+      }),
+    /Simulated browser save-file cancel/i
+  );
+  assert.equal(failCalls, 0);
+  assert.equal(generateCalls, 0);
+  assert.equal(uploadCalls, 0);
+
+  // Fresh click reuses same stored PDF directly without calling generateOfficialPdf or upload
+  const reuseResult = await orchestrator.issueOfficialDocument({
+    documentType: "paymentReceipt",
+    recordOrId: "pay-reuse-1",
+  });
+  assert.equal(reuseResult.reusedExisting, true);
+  assert.equal(reuseResult.waitedForConcurrent, false);
+  assert.equal(reuseResult.storedPdfRetrieved, true);
+  assert.equal(reuseResult.issuance.id, "iss-reused-1");
+  assert.equal(generateCalls, 0);
+  assert.equal(uploadCalls, 0);
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].blob, existingStoredBlob);
+
+  // When backend detects changed content (HTTP 201 Pending), creates new issuance
+  contentChanged = true;
+  const newResult = await orchestrator.issueOfficialDocument({
+    documentType: "paymentReceipt",
+    recordOrId: "pay-reuse-1",
+  });
+  assert.equal(newResult.reusedExisting, false);
+  assert.equal(newResult.issuance.id, "iss-new-2");
+  assert.equal(prepareCalls, 3);
+  assert.equal(generateCalls, 1);
+  assert.equal(uploadCalls, 1);
+  assert.equal(downloads.length, 2);
+  assert.equal(downloads[1].blob, newStoredBlob);
+  assert.equal(downloadAttempts, 3);
+});
+
+test("HTTP 202 concurrent in-progress polls safely, downloads on Issued+Stored, stops on terminal states, and handles bounded timeout without duplicating", async () => {
+  const sleepCalls = [];
+  const createPollingOrchestrator = ({
+    pollResponses,
+    tickStepMs = 2000,
+    pollTimeoutMs = 10000,
+  }) => {
+    let currentTime = 0;
+    let pollIdx = 0;
+    let prepareCalls = 0;
+    let generateCalls = 0;
+    let uploadCalls = 0;
+    let failCalls = 0;
+    const downloads = [];
+    const storedBlob = buildPdfBlob("CONCURRENT_WINNER_PDF");
+
+    const orchestrator = createDocumentIssuanceOrchestrator({
+      officialGenerators: {
+        hallTicket: {
+          async prepareOfficialContext() {
+            return {
+              sourceRecordId: "ht-poll-1",
+              designSnapshot: { documentDesignId: "design-ht" },
+              sourceSnapshot: { documentNumber: "HT-1" },
+            };
+          },
+          async generateOfficialPdf() {
+            generateCalls += 1;
+            return { blob: buildPdfBlob("NEVER"), fileName: "never.pdf", warnings: [] };
+          },
+        },
+      },
+      async prepareDocumentIssuanceFn() {
+        prepareCalls += 1;
+        return {
+          data: {
+            idempotentReplay: false,
+            reusedExisting: false,
+            inProgress: true,
+            issuance: {
+              id: "iss-pending-winner",
+              issuanceNumber: "ISS-HT-2026-000555",
+              status: "Pending",
+            },
+            verification: null,
+          },
+        };
+      },
+      async uploadDocumentIssuanceArtifactFn() {
+        uploadCalls += 1;
+        throw new Error("Upload must never run on HTTP 202");
+      },
+      async getDocumentIssuanceByIdFn(id) {
+        assert.equal(id, "iss-pending-winner");
+        const resp =
+          pollResponses[Math.min(pollIdx, pollResponses.length - 1)];
+        pollIdx += 1;
+        return { data: resp };
+      },
+      async getDocumentIssuancePdfFn() {
+        return {
+          blob: storedBlob,
+          fileName: "HT-ISS-555.pdf",
+          mimeType: "application/pdf",
+        };
+      },
+      async failDocumentIssuanceFn() {
+        failCalls += 1;
+      },
+      downloadPdfBlobFn(blob, baseName) {
+        downloads.push({ blob, baseName });
+      },
+      sleepFn: async (ms) => {
+        sleepCalls.push(ms);
+        currentTime += tickStepMs;
+      },
+      nowFn: () => currentTime,
+      pollIntervalMs: 2000,
+      pollTimeoutMs,
+    });
+
+    return {
+      orchestrator,
+      getCounts: () => ({
+        prepareCalls,
+        generateCalls,
+        uploadCalls,
+        failCalls,
+        pollCalls: pollIdx,
+      }),
+      downloads,
+      storedBlob,
+    };
+  };
+
+  // Case A: Polls Pending -> Pending -> Issued + Stored -> downloads winner PDF
+  const winSetup = createPollingOrchestrator({
+    pollResponses: [
+      { id: "iss-pending-winner", status: "Pending" },
+      { id: "iss-pending-winner", status: "Pending" },
+      {
+        id: "iss-pending-winner",
+        issuanceNumber: "ISS-HT-2026-000555",
+        status: "Issued",
+        artifact: { storageStatus: "Stored" },
+      },
+    ],
+  });
+  const winRes = await winSetup.orchestrator.issueOfficialDocument({
+    documentType: "hallTicket",
+    recordOrId: "ht-poll-1",
+  });
+  assert.equal(winRes.waitedForConcurrent, true);
+  assert.equal(winRes.reusedExisting, true);
+  assert.equal(winSetup.downloads.length, 1);
+  assert.equal(winSetup.downloads[0].blob, winSetup.storedBlob);
+  assert.deepEqual(winSetup.getCounts(), {
+    prepareCalls: 1,
+    generateCalls: 0,
+    uploadCalls: 0,
+    failCalls: 0,
+    pollCalls: 3,
+  });
+
+  // Case B: Stops cleanly on Failed
+  const failSetup = createPollingOrchestrator({
+    pollResponses: [
+      { id: "iss-pending-winner", status: "Pending" },
+      {
+        id: "iss-pending-winner",
+        status: "Failed",
+        failureReason: "PDF exceeded 10 MB limit",
+      },
+    ],
+  });
+  await assert.rejects(
+    () =>
+      failSetup.orchestrator.issueOfficialDocument({
+        documentType: "hallTicket",
+        recordOrId: "ht-poll-1",
+      }),
+    /failed: PDF exceeded 10 MB limit/i
+  );
+  assert.equal(failSetup.getCounts().failCalls, 0);
+  assert.equal(failSetup.getCounts().prepareCalls, 1);
+
+  // Case C: Stops cleanly on Revoked & Superseded
+  for (const terminalStatus of ["Revoked", "Superseded"]) {
+    const termSetup = createPollingOrchestrator({
+      pollResponses: [{ id: "iss-pending-winner", status: terminalStatus }],
+    });
+    await assert.rejects(
+      () =>
+        termSetup.orchestrator.issueOfficialDocument({
+          documentType: "hallTicket",
+          recordOrId: "ht-poll-1",
+        }),
+      new RegExp(`became ${terminalStatus}`, "i")
+    );
+    assert.equal(termSetup.getCounts().prepareCalls, 1);
+  }
+
+  // Case D: Bounded timeout throws IssuancePendingTimeoutError without failing or duplicating
+  const timeoutSetup = createPollingOrchestrator({
+    pollResponses: [{ id: "iss-pending-winner", status: "Pending" }],
+    pollTimeoutMs: 6000,
+  });
+  await assert.rejects(
+    () =>
+      timeoutSetup.orchestrator.issueOfficialDocument({
+        documentType: "hallTicket",
+        recordOrId: "ht-poll-1",
+      }),
+    (err) =>
+      err instanceof IssuancePendingTimeoutError &&
+      err.stillInProgress === true &&
+      err.canRetry === true &&
+      /still processing/i.test(err.message)
+  );
+  assert.equal(timeoutSetup.getCounts().prepareCalls, 1);
+  assert.equal(timeoutSetup.getCounts().failCalls, 0);
+  assert.equal(timeoutSetup.getCounts().uploadCalls, 0);
 });

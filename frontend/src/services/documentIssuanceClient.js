@@ -89,6 +89,12 @@ export const createDocumentIssuanceService = ({ apiClient } = {}) => {
       sourceSnapshot: payload.sourceSnapshot,
       reissueOf: payload.reissueOf,
       supersedesIssuanceId: payload.supersedesIssuanceId,
+      ...(typeof payload.reuseExisting === "boolean"
+        ? { reuseExisting: payload.reuseExisting }
+        : {}),
+      ...(typeof payload.forceReissue === "boolean"
+        ? { forceReissue: payload.forceReissue }
+        : {}),
     };
 
     try {

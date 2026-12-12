@@ -214,11 +214,12 @@ const Admissions = () => {
 
     try {
       setIssuingDocument(busyToken);
-      setIssuanceStepLabel("Preparing issuance");
+      setIssuanceStepLabel("Checking existing PDF");
       await runOfficialIssuanceAction({
         documentType,
         recordOrId: admission._id,
         subjectLabel: studentName || admission.student_id?.rollNo || "",
+        requireConfirmation: false,
         onStepChange: setIssuanceStepLabel,
       });
     } finally {
@@ -480,10 +481,10 @@ const Admissions = () => {
                             className="tooltip"
                             data-tooltip={
                               issuingDocument === `admissionForm:${admission._id}`
-                                ? issuanceStepLabel || "Issuing..."
-                                : "Issue Official Admission Form (Ledger + QR)"
+                                ? issuanceStepLabel || "Preparing PDF..."
+                                : "Download Official Admission Form PDF"
                             }
-                            title="Issue Official Admission Form"
+                            title="Download Official Admission Form PDF"
                             disabled={Boolean(issuingDocument)}
                             onClick={() =>
                               handleIssueOfficialAdmission(
@@ -518,10 +519,10 @@ const Admissions = () => {
                             className="tooltip"
                             data-tooltip={
                               issuingDocument === `studentIdCard:${admission._id}`
-                                ? issuanceStepLabel || "Issuing..."
-                                : "Issue Official Student ID Card (Ledger + QR)"
+                                ? issuanceStepLabel || "Preparing PDF..."
+                                : "Download Official Student ID Card PDF"
                             }
-                            title="Issue Official Student ID Card"
+                            title="Download Official Student ID Card PDF"
                             disabled={Boolean(issuingDocument)}
                             onClick={() =>
                               handleIssueOfficialAdmission(

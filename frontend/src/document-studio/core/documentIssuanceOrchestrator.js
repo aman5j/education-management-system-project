@@ -8,9 +8,19 @@ export const OFFICIAL_ISSUANCE_DOCUMENT_TYPES = Object.freeze([
 ]);
 
 export const MAX_OFFICIAL_ISSUANCE_PDF_BYTES = 10 * 1024 * 1024;
+export const DEFAULT_POLL_INTERVAL_MS = 2000;
+export const DEFAULT_POLL_TIMEOUT_MS = 130000;
 
 export const ISSUANCE_PROGRESS_STEPS = Object.freeze({
-  PREPARING: { step: "preparing", label: "Preparing issuance" },
+  PREPARING: { step: "preparing", label: "Checking existing issuance" },
+  REUSING_STORED: {
+    step: "reusingStored",
+    label: "Reusing existing official PDF",
+  },
+  WAITING_IN_PROGRESS: {
+    step: "waitingInProgress",
+    label: "Waiting for in-progress issuance",
+  },
   RENDERING_QR: { step: "renderingQr", label: "Rendering official QR" },
   GENERATING_PDF: { step: "generatingPdf", label: "Generating PDF" },
   UPLOADING_PDF: { step: "uploadingPdf", label: "Uploading PDF" },
@@ -40,6 +50,30 @@ export class RecoverableIssuanceError extends Error {
   }
 }
 
+export class IssuancePendingTimeoutError extends Error {
+  constructor(
+    message,
+    {
+      issuanceId = "",
+      issuanceNumber = "",
+      documentType = "",
+      sourceRecordId = "",
+      canRetry = true,
+    } = {}
+  ) {
+    super(message);
+    this.name = "IssuancePendingTimeoutError";
+    this.issuanceId = issuanceId;
+    this.issuanceNumber = issuanceNumber;
+    this.documentType = documentType;
+    this.sourceRecordId = sourceRecordId;
+    this.canRetry = canRetry;
+    this.stillInProgress = true;
+  }
+}
+
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const defaultGenerateIdempotencyKey = ({
   documentType,
   sourceRecordId,
@@ -65,6 +99,15 @@ const isUncertainUploadFailure = (error) => {
   return error.status >= 500 || error.status === 408 || error.status === 429;
 };
 
+const errorStatusRequiresFail = (error) =>
+  error?.status === 400 || error?.status === 413 || error?.status === 422;
+
+const isFatalPollStatusError = (error) =>
+  error?.status === 400 ||
+  error?.status === 401 ||
+  error?.status === 403 ||
+  error?.status === 404;
+
 export const createDocumentIssuanceOrchestrator = ({
   prepareDocumentIssuanceFn,
   uploadDocumentIssuanceArtifactFn,
@@ -74,6 +117,10 @@ export const createDocumentIssuanceOrchestrator = ({
   officialGenerators = {},
   downloadPdfBlobFn = downloadDocumentPdfBlob,
   generateIdempotencyKeyFn = defaultGenerateIdempotencyKey,
+  sleepFn = defaultSleep,
+  nowFn = () => Date.now(),
+  pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
+  pollTimeoutMs = DEFAULT_POLL_TIMEOUT_MS,
 } = {}) => {
   if (
     typeof prepareDocumentIssuanceFn !== "function" ||
@@ -89,12 +136,84 @@ export const createDocumentIssuanceOrchestrator = ({
 
   const inFlightKeys = new Set();
 
+  const pollPendingIssuanceUntilTerminal = async ({
+    issuanceId,
+    issuanceNumber,
+    documentType,
+    sourceRecordId,
+    onProgress,
+  }) => {
+    const startMs = nowFn();
+
+    while (true) {
+      onProgress?.({ ...ISSUANCE_PROGRESS_STEPS.WAITING_IN_PROGRESS });
+
+      let polled = null;
+      try {
+        const detailRes = await getDocumentIssuanceByIdFn(issuanceId);
+        polled = detailRes?.data || detailRes;
+      } catch (pollError) {
+        if (isFatalPollStatusError(pollError)) {
+          throw pollError;
+        }
+        polled = null;
+      }
+
+      if (
+        polled?.status === "Issued" &&
+        polled?.artifact?.storageStatus === "Stored"
+      ) {
+        return polled;
+      }
+
+      if (polled?.status === "Failed") {
+        throw new Error(
+          `In-progress issuance "${
+            issuanceNumber || issuanceId
+          }" failed${
+            polled.failureReason ? `: ${polled.failureReason}` : "."
+          } Please click Download PDF again to start a new attempt.`
+        );
+      }
+
+      if (
+        polled?.status === "Revoked" ||
+        polled?.status === "Superseded"
+      ) {
+        throw new Error(
+          `Issuance "${
+            issuanceNumber || issuanceId
+          }" became ${polled.status} and cannot be reused. Please click Download PDF again to issue a replacement.`
+        );
+      }
+
+      if (nowFn() - startMs >= pollTimeoutMs) {
+        throw new IssuancePendingTimeoutError(
+          `Issuance "${
+            issuanceNumber || issuanceId
+          }" is still processing. No duplicate record was created—please try Download PDF again in a moment.`,
+          {
+            issuanceId,
+            issuanceNumber,
+            documentType,
+            sourceRecordId,
+            canRetry: true,
+          }
+        );
+      }
+
+      await sleepFn(pollIntervalMs);
+    }
+  };
+
   const issueOfficialDocument = async ({
     documentType,
     recordOrId,
     idempotencyKey = "",
     reissueOf = null,
     supersedesIssuanceId = null,
+    reuseExisting,
+    forceReissue = false,
     onProgress = null,
   } = {}) => {
     if (!OFFICIAL_ISSUANCE_DOCUMENT_TYPES.includes(documentType)) {
@@ -122,7 +241,7 @@ export const createDocumentIssuanceOrchestrator = ({
     const lockKey = `${documentType}:${sourceRecordId}`;
     if (inFlightKeys.has(lockKey)) {
       throw new Error(
-        "An official issuance is already in progress for this record. Please wait for it to finish."
+        "A document download is already in progress for this record. Please wait for it to finish."
       );
     }
 
@@ -146,45 +265,82 @@ export const createDocumentIssuanceOrchestrator = ({
         sourceSnapshot: preloadedContext.sourceSnapshot,
         ...(reissueOf ? { reissueOf } : {}),
         ...(supersedesIssuanceId ? { supersedesIssuanceId } : {}),
+        ...(typeof reuseExisting === "boolean" ? { reuseExisting } : {}),
+        ...(forceReissue ? { forceReissue: true } : {}),
       });
 
       const preparedData = prepareResponse?.data || prepareResponse;
       const issuance = preparedData?.issuance;
-      const verification = preparedData?.verification;
+      const verification = preparedData?.verification || null;
       const issuanceId = String(issuance?.id || issuance?._id || "").trim();
 
       if (!issuanceId) {
         throw new Error("Backend preparation did not return a valid issuance ID.");
       }
 
+      let finalizedIssuance = issuance;
+      let warnings = [];
+      let reusedExisting = false;
+      let waitedForConcurrent = false;
+
+      // Branch A: HTTP 200 Existing Reusable Issued + Stored PDF (never requires QR or PDF regeneration)
       if (
-        !verification?.qrDataUrl ||
-        typeof verification.qrDataUrl !== "string" ||
-        !/^data:image\//i.test(verification.qrDataUrl.trim())
+        preparedData?.reusedExisting === true ||
+        (finalizedIssuance.status === "Issued" &&
+          finalizedIssuance.artifact?.storageStatus === "Stored")
       ) {
-        if (issuance?.status === "Pending") {
+        if (
+          finalizedIssuance.status !== "Issued" ||
+          finalizedIssuance.artifact?.storageStatus !== "Stored"
+        ) {
+          throw new Error(
+            "Backend marked issuance reusable without Issued status and Stored artifact."
+          );
+        }
+
+        reusedExisting = true;
+        onProgress?.({ ...ISSUANCE_PROGRESS_STEPS.REUSING_STORED });
+      }
+      // Branch C: HTTP 202 Concurrent in-progress Pending reservation owned by another request
+      else if (
+        preparedData?.inProgress === true &&
+        preparedData?.idempotentReplay !== true
+      ) {
+        if (finalizedIssuance.status !== "Pending") {
+          throw new Error(
+            `Cannot wait on issuance with unexpected status "${finalizedIssuance.status}".`
+          );
+        }
+
+        finalizedIssuance = await pollPendingIssuanceUntilTerminal({
+          issuanceId,
+          issuanceNumber: finalizedIssuance.issuanceNumber || "",
+          documentType,
+          sourceRecordId,
+          onProgress,
+        });
+        reusedExisting = true;
+        waitedForConcurrent = true;
+      }
+      // Branch B: HTTP 201 New Pending issuance (or same-session idempotent Pending retry)
+      else {
+        if (finalizedIssuance.status !== "Pending") {
+          throw new Error(
+            `Cannot issue document because issuance status is "${finalizedIssuance.status}".`
+          );
+        }
+
+        if (
+          !verification?.qrDataUrl ||
+          typeof verification.qrDataUrl !== "string" ||
+          !/^data:image\//i.test(verification.qrDataUrl.trim())
+        ) {
           await failDocumentIssuanceFn(
             issuanceId,
             "Preparation response did not include a valid QR image."
           ).catch(() => {});
-        }
-        throw new Error(
-          "Backend preparation did not return a valid official QR image."
-        );
-      }
-
-      let finalizedIssuance = issuance;
-      let warnings = [];
-
-      // If an idempotent retry hit a record that already finished storage & issuance,
-      // skip PDF regeneration/upload and fetch the stored PDF directly.
-      if (
-        finalizedIssuance.status !== "Issued" ||
-        finalizedIssuance.artifact?.storageStatus !== "Stored"
-      ) {
-        if (finalizedIssuance.status !== "Pending") {
           throw new Error(
-            `Cannot issue document because issuance status is "${finalizedIssuance.status}".`
+            "Backend preparation did not return a valid official QR image."
           );
         }
 
@@ -258,13 +414,22 @@ export const createDocumentIssuanceOrchestrator = ({
             reconciled?.artifact?.storageStatus === "Stored"
           ) {
             finalizedIssuance = reconciled;
-          } else if (reconciled?.status === "Failed" || reconciled?.status === "Revoked") {
+          } else if (
+            reconciled?.status === "Failed" ||
+            reconciled?.status === "Revoked"
+          ) {
             throw new Error(
               uploadError?.message ||
                 `Issuance could not be completed (status: ${reconciled.status}).`
             );
-          } else if (isUncertainUploadFailure(uploadError) || reconciled?.status === "Pending") {
-            if (!isUncertainUploadFailure(uploadError) && errorStatusRequiresFail(uploadError)) {
+          } else if (
+            isUncertainUploadFailure(uploadError) ||
+            reconciled?.status === "Pending"
+          ) {
+            if (
+              !isUncertainUploadFailure(uploadError) &&
+              errorStatusRequiresFail(uploadError)
+            ) {
               await failDocumentIssuanceFn(
                 issuanceId,
                 uploadError?.message || "Uploaded PDF failed backend validation."
@@ -316,6 +481,8 @@ export const createDocumentIssuanceOrchestrator = ({
         warnings,
         verificationPreviewOnly: false,
         storedPdfRetrieved: true,
+        reusedExisting,
+        waitedForConcurrent,
       };
     } finally {
       inFlightKeys.delete(lockKey);
@@ -327,13 +494,13 @@ export const createDocumentIssuanceOrchestrator = ({
   };
 };
 
-const errorStatusRequiresFail = (error) =>
-  error?.status === 400 || error?.status === 413 || error?.status === 422;
-
 export default {
   OFFICIAL_ISSUANCE_DOCUMENT_TYPES,
   MAX_OFFICIAL_ISSUANCE_PDF_BYTES,
+  DEFAULT_POLL_INTERVAL_MS,
+  DEFAULT_POLL_TIMEOUT_MS,
   ISSUANCE_PROGRESS_STEPS,
   RecoverableIssuanceError,
+  IssuancePendingTimeoutError,
   createDocumentIssuanceOrchestrator,
 };

@@ -263,11 +263,12 @@ const handleIssueOfficialReceipt = async () => {
 
   try {
     setIssuingReceipt(true);
-    setIssuanceStepLabel("Preparing issuance");
+    setIssuanceStepLabel("Checking existing PDF");
     await runOfficialIssuanceAction({
       documentType: "paymentReceipt",
       recordOrId: payment._id,
       subjectLabel: payment.receipt_no || "",
+      requireConfirmation: false,
       onStepChange: setIssuanceStepLabel,
     });
   } finally {
@@ -369,15 +370,15 @@ const handleIssueOfficialReceipt = async () => {
                 type="button"
                 className="payment-primary-button"
                 disabled={downloadingReceipt || issuingReceipt}
-                title="Issue Official Payment Receipt with verification QR and private backend storage"
+                title="Download Official Payment Receipt PDF"
                 onClick={
                   handleIssueOfficialReceipt
                 }
               >
                 <FiShield />
                 {issuingReceipt
-                  ? issuanceStepLabel || "Issuing Receipt..."
-                  : "Issue Official Document"}
+                  ? issuanceStepLabel || "Preparing PDF..."
+                  : "Download PDF"}
               </button>
             </>
           )}
