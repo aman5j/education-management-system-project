@@ -1,3 +1,4 @@
+
 import { Link } from "react-router-dom";
 import {
   FiCheckCircle,
@@ -12,6 +13,8 @@ import {
   FiTrash2,
   FiXCircle,
 } from "react-icons/fi";
+
+import { LuFileDown } from "react-icons/lu";
 
 const money = (value) =>
   `₹${Number(value || 0).toLocaleString("en-IN", {
@@ -30,35 +33,56 @@ const formatDate = (value) => {
   });
 };
 
-// "Today" / "Yesterday" / din ka naam
 const dayLabel = (value) => {
   const date = new Date(value);
   if (!value || Number.isNaN(date.getTime())) return "";
 
   const now = new Date();
-  if (date.toDateString() === now.toDateString()) return "Today";
+
+  if (date.toDateString() === now.toDateString()) {
+    return "Today";
+  }
 
   now.setDate(now.getDate() - 1);
-  if (date.toDateString() === now.toDateString()) return "Yesterday";
 
-  return date.toLocaleDateString("en-IN", { weekday: "long" });
+  if (date.toDateString() === now.toDateString()) {
+    return "Yesterday";
+  }
+
+  return date.toLocaleDateString("en-IN", {
+    weekday: "long",
+  });
 };
 
 const RupeeIcon = () => <b aria-hidden="true">₹</b>;
 
 const getModeIcon = (mode = "") => {
   const text = mode.toLowerCase();
-  if (text.includes("upi") || text.includes("online")) return FiSmartphone;
+
+  if (text.includes("upi") || text.includes("online")) {
+    return FiSmartphone;
+  }
+
   if (text.includes("card")) return FiCreditCard;
-  if (text.includes("bank") || text.includes("transfer")) return FiHome;
+
+  if (text.includes("bank") || text.includes("transfer")) {
+    return FiHome;
+  }
+
   if (text.includes("cheque")) return FiFileText;
+
   return RupeeIcon;
 };
 
 const getStatusIcon = (status = "") => {
   const text = status.toLowerCase();
+
   if (text === "verified") return FiCheckCircle;
-  if (["rejected", "failed", "cancelled"].includes(text)) return FiXCircle;
+
+  if (["rejected", "failed", "cancelled"].includes(text)) {
+    return FiXCircle;
+  }
+
   return FiClock;
 };
 
@@ -68,6 +92,9 @@ const PaymentTable = ({
   canManagePayments = false,
   deletingId = "",
   onDelete,
+  onDownloadReceipt,
+  issuingPaymentId = "",
+  issuanceStepLabel = "",
 }) => {
   if (!payments.length) {
     return (
@@ -94,6 +121,7 @@ const PaymentTable = ({
             {payments.length > 1 ? "s" : ""}
           </span>
         </div>
+
         <div className="plist-total">
           <span>All statuses, this page</span>
           <strong>{money(pageTotal)}</strong>
@@ -129,14 +157,22 @@ const PaymentTable = ({
                   student?.surname?.charAt(0) || ""
                 }`.toUpperCase() || "?";
 
-              // Har student ka avatar color fix rehta hai
               const tone =
-                [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 5;
+                [...name].reduce(
+                  (sum, ch) => sum + ch.charCodeAt(0),
+                  0
+                ) % 5;
 
               const status = payment.status || "Unknown";
               const ModeIcon = getModeIcon(payment.payment_mode);
               const StatusIcon = getStatusIcon(status);
               const receipt = payment.receipt_no || "—";
+
+              const isDownloading =
+                String(issuingPaymentId) === String(payment._id);
+
+              const canDownload =
+                status === "Verified";
 
               return (
                 <tr
@@ -148,9 +184,12 @@ const PaymentTable = ({
                       <span className={`plist-avatar tone-${tone}`}>
                         {initials}
                       </span>
+
                       <div>
                         <strong>{name}</strong>
-                        <small>Roll No: {student?.rollNo || "—"}</small>
+                        <small>
+                          Roll No: {student?.rollNo || "—"}
+                        </small>
                       </div>
                     </div>
                   </td>
@@ -165,7 +204,10 @@ const PaymentTable = ({
 
                   <td data-label="Receipt">
                     <div>
-                      <span className="plist-receipt">{receipt}</span>
+                      <span className="plist-receipt">
+                        {receipt}
+                      </span>
+
                       <small>
                         {formatDate(payment.payment_date)}
                         {dayLabel(payment.payment_date) &&
@@ -208,27 +250,53 @@ const PaymentTable = ({
                       </Link>
 
                       {canManagePayments && (
-                        <>
-                          <Link
-                            to={`${basePath}/payments/${payment._id}/edit`}
-                            className="edit"
-                            title="Edit payment"
-                            aria-label={`Edit payment ${receipt}`}
-                          >
-                            <FiEdit2 />
-                          </Link>
+                        <Link
+                          to={`${basePath}/payments/${payment._id}/edit`}
+                          className="edit"
+                          title="Edit payment"
+                          aria-label={`Edit payment ${receipt}`}
+                        >
+                          <FiEdit2 />
+                        </Link>
+                      )}
 
-                          <button
-                            type="button"
-                            className="remove"
-                            title="Delete payment"
-                            aria-label={`Delete payment ${receipt}`}
-                            disabled={Boolean(deletingId)}
-                            onClick={() => onDelete?.(payment._id)}
-                          >
-                            <FiTrash2 />
-                          </button>
-                        </>
+                      {canDownload && (
+                        <button
+                          type="button"
+                          className="download"
+                          title={
+                            isDownloading
+                              ? issuanceStepLabel || "Preparing receipt PDF"
+                              : "Download Receipt PDF"
+                          }
+                          aria-label={`Download Receipt PDF for ${receipt}`}
+                          disabled={
+                            Boolean(issuingPaymentId) ||
+                            Boolean(deletingId)
+                          }
+                          onClick={() =>
+                            onDownloadReceipt?.(payment)
+                          }
+                        >
+                          {isDownloading ? (
+                            <FiClock className="plist-download-loading" />
+                          ) : (
+                            <LuFileDown />
+                          )}
+                        </button>
+                      )}
+
+                      {canManagePayments && (
+                        <button
+                          type="button"
+                          className="remove"
+                          title="Delete payment"
+                          aria-label={`Delete payment ${receipt}`}
+                          disabled={Boolean(deletingId)}
+                          onClick={() => onDelete?.(payment._id)}
+                        >
+                          <FiTrash2 />
+                        </button>
                       )}
                     </div>
                   </td>

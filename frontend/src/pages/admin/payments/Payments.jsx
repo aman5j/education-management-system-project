@@ -1,3 +1,4 @@
+
 import {
   useCallback,
   useEffect,
@@ -22,6 +23,8 @@ import {
 import notification, {
   getApiErrorMessage,
 } from "../../../utils/notification";
+
+import { runOfficialIssuanceAction } from "../../../utils/officialIssuanceUiAction";
 
 import "../../../styles/PaymentManagement.css";
 
@@ -59,6 +62,10 @@ const Payments = () => {
 
   const [deletingId, setDeletingId] = useState("");
 
+  // Official receipt download state
+  const [issuingPaymentId, setIssuingPaymentId] = useState("");
+  const [issuanceStepLabel, setIssuanceStepLabel] = useState("");
+
   const [pagination, setPagination] = useState(
     EMPTY_PAGINATION
   );
@@ -95,6 +102,7 @@ const Payments = () => {
       setPagination(pageInfo);
     } catch (error) {
       setPayments([]);
+
       setPagination({
         ...EMPTY_PAGINATION,
         page,
@@ -116,6 +124,36 @@ const Payments = () => {
 
     return () => window.clearTimeout(timer);
   }, [loadPayments]);
+
+  // Download official payment receipt
+  const handleDownloadReceipt = async (payment) => {
+    if (!payment?._id || issuingPaymentId) {
+      return;
+    }
+
+    if (payment.status !== "Verified") {
+      notification.warning(
+        "Receipt can only be downloaded for verified payments."
+      );
+      return;
+    }
+
+    try {
+      setIssuingPaymentId(payment._id);
+      setIssuanceStepLabel("Checking existing PDF");
+
+      await runOfficialIssuanceAction({
+        documentType: "paymentReceipt",
+        recordOrId: payment._id,
+        subjectLabel: payment.receipt_no || "",
+        requireConfirmation: false,
+        onStepChange: setIssuanceStepLabel,
+      });
+    } finally {
+      setIssuingPaymentId("");
+      setIssuanceStepLabel("");
+    }
+  };
 
   const handleDelete = async (id) => {
     if (!canManagePayments || deletingId || !id) {
@@ -153,8 +191,6 @@ const Payments = () => {
         "Payment deleted successfully. Admission paid amount has been recalculated."
       );
 
-      // If the deleted row was the only row on this page,
-      // navigate to the previous page.
       if (payments.length === 1 && page > 1) {
         setPage((current) => Math.max(current - 1, 1));
       } else {
@@ -262,6 +298,9 @@ const Payments = () => {
             canManagePayments={canManagePayments}
             deletingId={deletingId}
             onDelete={handleDelete}
+            onDownloadReceipt={handleDownloadReceipt}
+            issuingPaymentId={issuingPaymentId}
+            issuanceStepLabel={issuanceStepLabel}
           />
         )}
 
@@ -273,7 +312,11 @@ const Payments = () => {
             itemCount={payments.length}
             itemLabel="payments"
             limit={pageSize}
-            loading={loading || Boolean(deletingId)}
+            loading={
+              loading ||
+              Boolean(deletingId) ||
+              Boolean(issuingPaymentId)
+            }
             onPageChange={handlePageChange}
             onLimitChange={handlePageSizeChange}
           />

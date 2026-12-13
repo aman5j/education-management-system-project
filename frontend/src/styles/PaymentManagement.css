@@ -233,6 +233,28 @@
 }
 .plist .plist-btns .view { background: #ecfdf8; color: #0f766e; }
 .plist .plist-btns .edit { background: #eff6ff; color: #1d4ed8; }
+
+
+.plist .plist-btns .download {
+  background: #ecfdf8;
+  color: #0f766e;
+}
+
+.plist .plist-btns .download:hover:not(:disabled) {
+  background: #d1fae5;
+}
+
+.plist-download-loading {
+  animation: plist-download-spin 1s linear infinite;
+}
+
+@keyframes plist-download-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+
 .plist .plist-btns .remove { background: #fef2f2; color: #dc2626; }
 .plist .plist-btns a:hover,
 .plist .plist-btns button:hover:not(:disabled) { filter: brightness(0.94); }
