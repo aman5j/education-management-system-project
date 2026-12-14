@@ -171,6 +171,7 @@ import EditExpense from "./pages/admin/expenses/EditExpense";
 
 
 import Profile from "./pages/admin/Profile";
+import SystemSettings from "./pages/admin/settings/SystemSettings";
 import RoleManagement from "./pages/admin/RoleManagement";
 import StaffManagement from "./pages/admin/StaffManagement";
 
@@ -659,6 +660,7 @@ const App = () => {
 
         {/* Admin Profile */}
         <Route path="profile" element={<Profile />} />
+        <Route path="system-settings" element={<SystemSettings />} />
 
 
 
