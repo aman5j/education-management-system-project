@@ -7,14 +7,17 @@ import {
 import {
   cancelLiveClass,
   createLiveClass,
+  endLiveClass,
   getLiveClassAcademicOptions,
   getLiveClassById,
   getLiveClassFacultyOptions,
   getLiveClassSummary,
+  joinLiveClass,
   listLiveClasses,
   moveLiveClassToDraft,
   provisionLiveClassMeeting,
   scheduleLiveClass,
+  startLiveClass,
   updateLiveClass,
 } from "../controllers/liveClass.controller.js";
 import {
@@ -79,6 +82,7 @@ router.get(
   "/summary",
   requireAnyLiveClassPermission(
     PERMISSIONS.LIVE_CLASSES_VIEW,
+    PERMISSIONS.LIVE_CLASSES_CONDUCT,
     PERMISSIONS.LIVE_CLASSES_MANAGE
   ),
   getLiveClassSummary
@@ -108,6 +112,7 @@ router.get(
   "/",
   requireAnyLiveClassPermission(
     PERMISSIONS.LIVE_CLASSES_VIEW,
+    PERMISSIONS.LIVE_CLASSES_CONDUCT,
     PERMISSIONS.LIVE_CLASSES_MANAGE
   ),
   listLiveClasses
@@ -117,6 +122,7 @@ router.get(
   "/:id",
   requireAnyLiveClassPermission(
     PERMISSIONS.LIVE_CLASSES_VIEW,
+    PERMISSIONS.LIVE_CLASSES_CONDUCT,
     PERMISSIONS.LIVE_CLASSES_MANAGE
   ),
   getLiveClassById
@@ -156,6 +162,33 @@ router.post(
   "/:id/provision-meeting",
   requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
   provisionLiveClassMeeting
+);
+
+router.post(
+  "/:id/start",
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_CONDUCT,
+    PERMISSIONS.LIVE_CLASSES_MANAGE
+  ),
+  startLiveClass
+);
+
+router.post(
+  "/:id/join",
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_CONDUCT,
+    PERMISSIONS.LIVE_CLASSES_MANAGE
+  ),
+  joinLiveClass
+);
+
+router.post(
+  "/:id/end",
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_CONDUCT,
+    PERMISSIONS.LIVE_CLASSES_MANAGE
+  ),
+  endLiveClass
 );
 
 export default router;

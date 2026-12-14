@@ -45,6 +45,75 @@ export const requireTrustedInstituteId = (req) => {
   return instituteId;
 };
 
+export const LIVE_CLASS_START_EARLY_MINUTES = (() => {
+  const parsed = Number(process.env.LIVE_CLASS_START_EARLY_MINUTES ?? 15);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 15;
+})();
+
+export const LIVE_CLASS_START_LATE_GRACE_MINUTES = (() => {
+  const parsed = Number(process.env.LIVE_CLASS_START_LATE_GRACE_MINUTES ?? 0);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+})();
+
+export const getLiveClassStartWindow = ({
+  scheduledStartAt,
+  scheduledEndAt,
+}) => {
+  const startMs = new Date(scheduledStartAt).getTime();
+  const endMs = new Date(scheduledEndAt).getTime();
+
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+    throw new LiveClassPolicyError("Live class schedule window is invalid.", {
+      statusCode: 400,
+      code: "INVALID_SCHEDULE_RANGE",
+    });
+  }
+
+  const earliestStartAt = new Date(
+    startMs - LIVE_CLASS_START_EARLY_MINUTES * 60 * 1000
+  );
+  const latestStartAt = new Date(
+    endMs + LIVE_CLASS_START_LATE_GRACE_MINUTES * 60 * 1000
+  );
+
+  return { earliestStartAt, latestStartAt };
+};
+
+export const assertWithinLiveClassStartWindow = ({
+  scheduledStartAt,
+  scheduledEndAt,
+  now = new Date(),
+}) => {
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const nowMs = nowDate.getTime();
+  const { earliestStartAt, latestStartAt } = getLiveClassStartWindow({
+    scheduledStartAt,
+    scheduledEndAt,
+  });
+
+  if (nowMs < earliestStartAt.getTime()) {
+    throw new LiveClassPolicyError(
+      `This live class cannot be started yet. You can start it up to ${LIVE_CLASS_START_EARLY_MINUTES} minutes before the scheduled start time (${earliestStartAt.toISOString()}).`,
+      {
+        statusCode: 400,
+        code: "LIVE_CLASS_START_TOO_EARLY",
+      }
+    );
+  }
+
+  if (nowMs > latestStartAt.getTime()) {
+    throw new LiveClassPolicyError(
+      "The scheduled time window for this live class has already ended.",
+      {
+        statusCode: 400,
+        code: "LIVE_CLASS_START_WINDOW_EXPIRED",
+      }
+    );
+  }
+
+  return { earliestStartAt, latestStartAt };
+};
+
 export const parseUtcScheduleRange = ({
   scheduledStartAt,
   scheduledEndAt,
@@ -292,9 +361,15 @@ export const canUserAccessLiveClass = ({
     };
   }
 
+  const requiredList = Array.isArray(requiredPermission)
+    ? requiredPermission.filter(Boolean)
+    : requiredPermission
+      ? [requiredPermission]
+      : [];
+
   if (
-    requiredPermission &&
-    !hasPermission(assignedRole.permissions, requiredPermission)
+    requiredList.length > 0 &&
+    !requiredList.some((perm) => hasPermission(assignedRole.permissions, perm))
   ) {
     return {
       allowed: false,
@@ -311,7 +386,9 @@ export const canUserAccessLiveClass = ({
     return { allowed: true, scope: "institute" };
   }
 
-  if (String(liveClass.facultyId) === String(user._id)) {
+  // note: liveClass.facultyId may be populated or an ObjectId
+  const assignedFacultyId = liveClass.facultyId?._id || liveClass.facultyId;
+  if (String(assignedFacultyId) === String(user._id)) {
     return { allowed: true, scope: "assigned_faculty" };
   }
 
@@ -320,6 +397,16 @@ export const canUserAccessLiveClass = ({
     reason: "Staff members can only access live classes assigned to them.",
   };
 };
+
+export const canUserConductLiveClass = ({ user, liveClass }) =>
+  canUserAccessLiveClass({
+    user,
+    liveClass,
+    requiredPermission: [
+      PERMISSIONS.LIVE_CLASSES_CONDUCT,
+      PERMISSIONS.LIVE_CLASSES_MANAGE,
+    ],
+  });
 
 export const assertStudentEligibleForLiveClass = async (
   { instituteId, user, liveClassId },

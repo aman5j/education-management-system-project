@@ -67,3 +67,30 @@ export const provisionLiveClassMeeting = (id, payload = {}) =>
   api.post(`/live-classes/${id}/provision-meeting`, payload, {
     silent: true,
   });
+
+export const startLiveClass = (id) =>
+  api.post(
+    `/live-classes/${id}/start`,
+    {},
+    {
+      silent: true,
+    }
+  );
+
+export const joinLiveClass = (id) =>
+  api.post(
+    `/live-classes/${id}/join`,
+    {},
+    {
+      silent: true,
+    }
+  );
+
+export const endLiveClass = (id) =>
+  api.post(
+    `/live-classes/${id}/end`,
+    {},
+    {
+      silent: true,
+    }
+  );

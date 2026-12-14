@@ -112,6 +112,77 @@ export const formatProviderLabel = (provider) => {
   return provider || "Google Meet";
 };
 
+export const LIVE_CLASS_START_EARLY_MINUTES = 15;
+
+export const getStartWindowState = (item, nowMs = Date.now()) => {
+  if (!item || item.status !== "Scheduled") {
+    return {
+      canStart: false,
+      state: "not_scheduled",
+      reason: "",
+    };
+  }
+
+  const startMs = new Date(item.scheduledStartAt).getTime();
+  const endMs = new Date(item.scheduledEndAt).getTime();
+
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+    return {
+      canStart: false,
+      state: "invalid_schedule",
+      reason: "Scheduled time range is invalid.",
+    };
+  }
+
+  const earliestMs = startMs - LIVE_CLASS_START_EARLY_MINUTES * 60 * 1000;
+
+  if (nowMs < earliestMs) {
+    return {
+      canStart: false,
+      state: "too_early",
+      reason: `Start opens ${LIVE_CLASS_START_EARLY_MINUTES} minutes before class (${formatScheduleDateTime(
+        new Date(earliestMs)
+      )}).`,
+    };
+  }
+
+  if (nowMs > endMs) {
+    return {
+      canStart: false,
+      state: "expired",
+      reason: "Scheduled session window has ended.",
+    };
+  }
+
+  return {
+    canStart: true,
+    state: "open",
+    reason: "",
+  };
+};
+
+export const openMeetingUrlSafe = (meetingUri) => {
+  const safeUrl = typeof meetingUri === "string" ? meetingUri.trim() : "";
+  if (!safeUrl || !/^https:\/\/meet\.google\.com\//i.test(safeUrl)) {
+    return {
+      valid: false,
+      opened: false,
+      url: "",
+    };
+  }
+
+  const openedWindow = window.open(safeUrl, "_blank", "noopener,noreferrer");
+  if (openedWindow) {
+    openedWindow.opener = null;
+  }
+
+  return {
+    valid: true,
+    opened: Boolean(openedWindow),
+    url: safeUrl,
+  };
+};
+
 export const buildLocalDateBoundsUtc = (dateText) => {
   if (!dateText || !/^\d{4}-\d{2}-\d{2}$/.test(dateText)) {
     return null;

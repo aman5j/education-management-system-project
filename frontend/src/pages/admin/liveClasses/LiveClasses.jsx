@@ -4,8 +4,10 @@ import {
   FiCheckCircle,
   FiClock,
   FiEdit2,
+  FiExternalLink,
   FiEye,
   FiLayers,
+  FiPlay,
   FiPlus,
   FiRadio,
   FiRefreshCw,
@@ -13,6 +15,7 @@ import {
   FiSearch,
   FiSend,
   FiSlash,
+  FiSquare,
   FiVideo,
   FiXCircle,
 } from "react-icons/fi";
@@ -22,13 +25,16 @@ import { useAuth } from "../../../context/AuthContext";
 import {
   cancelLiveClass,
   createLiveClass,
+  endLiveClass,
   getLiveClass,
   getLiveClassAcademicOptions,
   getLiveClassFacultyOptions,
   getLiveClasses,
+  joinLiveClass,
   moveLiveClassToDraft,
   provisionLiveClassMeeting,
   scheduleLiveClass,
+  startLiveClass,
   updateLiveClass,
 } from "../../../services/liveClassService";
 import notification, {
@@ -47,7 +53,9 @@ import {
   getId,
   getProvisioningMeta,
   getResponseData,
+  getStartWindowState,
   getStatusClassName,
+  openMeetingUrlSafe,
 } from "./liveClassHelpers";
 import "../../../styles/LiveClasses.css";
 
@@ -56,6 +64,8 @@ export default function LiveClasses() {
 
   const canCreate = hasPermission(user, "live_classes.create");
   const canManage = hasPermission(user, "live_classes.manage");
+  const canConduct =
+    hasPermission(user, "live_classes.conduct") || canManage;
   const isStaffScopedView = user?.role === "staff" && !canManage;
 
   const [liveClasses, setLiveClasses] = useState([]);
@@ -86,6 +96,7 @@ export default function LiveClasses() {
   const [editingClass, setEditingClass] = useState(null);
   const [viewingClass, setViewingClass] = useState(null);
   const [cancellingClass, setCancellingClass] = useState(null);
+  const [blockedSession, setBlockedSession] = useState(null);
 
   const loadReferenceData = useCallback(async () => {
     try {
@@ -348,6 +359,94 @@ export default function LiveClasses() {
     }
   };
 
+  const launchMeetingSession = (item, session) => {
+    const result = openMeetingUrlSafe(session?.meetingUri);
+    if (!result.valid) {
+      notification.error(
+        "The server returned an invalid Google Meet URL. Please refresh and try again."
+      );
+      return;
+    }
+    if (!result.opened) {
+      setBlockedSession({
+        classId: item.id,
+        title: item.title,
+        url: result.url,
+      });
+      notification.warning(
+        "Popup blocked by your browser. Use the 'Open Google Meet' link in the banner below."
+      );
+      return;
+    }
+    setBlockedSession(null);
+  };
+
+  const handleStartClass = async (item) => {
+    if (actionId) return;
+    setActionId(item.id);
+    try {
+      const response = await startLiveClass(item.id);
+      const data = getResponseData(response);
+      notification.success(
+        data?.meetingSession?.alreadyLive
+          ? "Class is already live. Rejoining Google Meet..."
+          : "Live class started. Opening Google Meet..."
+      );
+      launchMeetingSession(item, data?.meetingSession);
+      await loadLiveClasses();
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+      await loadLiveClasses();
+    } finally {
+      setActionId("");
+    }
+  };
+
+  const handleJoinClass = async (item) => {
+    if (actionId) return;
+    setActionId(item.id);
+    try {
+      const response = await joinLiveClass(item.id);
+      const data = getResponseData(response);
+      notification.success("Opening Google Meet...");
+      launchMeetingSession(item, data?.meetingSession);
+      await loadLiveClasses();
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+      await loadLiveClasses();
+    } finally {
+      setActionId("");
+    }
+  };
+
+  const handleEndClass = async (item) => {
+    if (actionId) return;
+    const confirmed = await notification.confirm({
+      title: "End Live Class in EMS?",
+      text: `This marks "${item.title}" as Completed in EMS. Ending it in EMS does not disconnect an ongoing Google Meet call inside Google Meet itself.`,
+      confirmText: "End Class",
+      cancelText: "Keep Live",
+      icon: "warning",
+    });
+
+    if (!confirmed) return;
+
+    setActionId(item.id);
+    try {
+      await endLiveClass(item.id);
+      if (blockedSession?.classId === item.id) {
+        setBlockedSession(null);
+      }
+      notification.success("Live class marked as Completed.");
+      await loadLiveClasses();
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+      await loadLiveClasses();
+    } finally {
+      setActionId("");
+    }
+  };
+
   const summaryCards = [
     {
       label: isStaffScopedView ? "Assigned Classes" : "Total Classes",
@@ -453,6 +552,32 @@ export default function LiveClasses() {
       </div>
 
       <div className="common-card">
+        {blockedSession && (
+          <div className="lc-error-box" style={{ background: "#fffaeb", borderColor: "#fedf89", color: "#93370d", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+            <span>
+              Popup blocked for <strong>{blockedSession.title}</strong>.
+            </span>
+            <div style={{ display: "flex", gap: 8 }}>
+              <a
+                href={blockedSession.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="lc-btn lc-primary"
+                onClick={() => setBlockedSession(null)}
+              >
+                <FiExternalLink /> Open Google Meet
+              </a>
+              <button
+                type="button"
+                className="lc-btn"
+                onClick={() => setBlockedSession(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="panel-header" style={{ display: "block" }}>
           <div
             style={{
@@ -613,6 +738,18 @@ export default function LiveClasses() {
                   const isGoogleMeetScheduled =
                     item.provider === "google_meet" &&
                     item.status === "Scheduled";
+                  const startWindow = getStartWindowState(item);
+                  const canStartMeet =
+                    canConduct &&
+                    isGoogleMeetScheduled &&
+                    provMeta.status === "ready" &&
+                    startWindow.canStart;
+                  const canJoinMeet =
+                    canConduct &&
+                    item.provider === "google_meet" &&
+                    item.status === "Live" &&
+                    provMeta.status === "ready";
+                  const canEndMeet = canConduct && item.status === "Live";
                   const canRetryProvision =
                     canManage &&
                     isGoogleMeetScheduled &&
@@ -754,6 +891,39 @@ export default function LiveClasses() {
                               disabled={busy}
                             >
                               <FiRefreshCw /> Recover Meet
+                            </button>
+                          )}
+
+                          {canStartMeet && (
+                            <button
+                              type="button"
+                              className="tablebtn accept"
+                              onClick={() => handleStartClass(item)}
+                              disabled={busy || Boolean(actionId)}
+                            >
+                              <FiPlay /> Start
+                            </button>
+                          )}
+
+                          {canJoinMeet && (
+                            <button
+                              type="button"
+                              className="tablebtn accept"
+                              onClick={() => handleJoinClass(item)}
+                              disabled={busy || Boolean(actionId)}
+                            >
+                              <FiExternalLink /> Join
+                            </button>
+                          )}
+
+                          {canEndMeet && (
+                            <button
+                              type="button"
+                              className="tablebtn cancle"
+                              onClick={() => handleEndClass(item)}
+                              disabled={busy || Boolean(actionId)}
+                            >
+                              <FiSquare /> End
                             </button>
                           )}
 

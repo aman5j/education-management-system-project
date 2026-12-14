@@ -62,6 +62,7 @@ import StudentAssignmentDetails from "./pages/student/StudentAssignmentDetails";
 
 
 import StaffDashboard from "./pages/staff/StaffDashboard";
+import StaffLiveClasses from "./pages/staff/StaffLiveClasses";
 import StaffProfile from "./pages/staff/StaffProfile";
 
 import Students from "./pages/admin/students/Students";
@@ -522,7 +523,13 @@ const App = () => {
         <Route
           path="live-classes"
           element={
-            <PermissionRoute anyPermissions={["live_classes.view", "live_classes.manage"]}>
+            <PermissionRoute
+              anyPermissions={[
+                "live_classes.view",
+                "live_classes.conduct",
+                "live_classes.manage",
+              ]}
+            >
               <LiveClasses />
             </PermissionRoute>
           }
@@ -785,8 +792,14 @@ const App = () => {
         <Route
           path="live-classes"
           element={
-            <PermissionRoute anyPermissions={["live_classes.view", "live_classes.manage"]}>
-              <LiveClasses />
+            <PermissionRoute
+              anyPermissions={[
+                "live_classes.view",
+                "live_classes.conduct",
+                "live_classes.manage",
+              ]}
+            >
+              <StaffLiveClasses />
             </PermissionRoute>
           }
         />

@@ -21,7 +21,9 @@ import {
 import {
   LiveClassPolicyError,
   assertValidLiveClassStatusTransition,
+  assertWithinLiveClassStartWindow,
   canUserAccessLiveClass,
+  canUserConductLiveClass,
   parseUtcScheduleRange,
   validateLiveClassReferences,
 } from "./liveClassPolicy.service.js";
@@ -127,6 +129,8 @@ export const serializeLiveClass = (item) => {
       : null,
     scheduledStartAt: item.scheduledStartAt,
     scheduledEndAt: item.scheduledEndAt,
+    actualStartedAt: item.actualStartedAt || null,
+    actualEndedAt: item.actualEndedAt || null,
     status: item.status,
     provider: item.provider,
     meetingProvisioning:
@@ -593,7 +597,11 @@ export const getLiveClassByIdService = async ({
   const access = canUserAccessLiveClass({
     user,
     liveClass,
-    requiredPermission: PERMISSIONS.LIVE_CLASSES_VIEW,
+    requiredPermission: [
+      PERMISSIONS.LIVE_CLASSES_VIEW,
+      PERMISSIONS.LIVE_CLASSES_CONDUCT,
+      PERMISSIONS.LIVE_CLASSES_MANAGE,
+    ],
   });
 
   if (!access.allowed) {
@@ -1517,6 +1525,370 @@ export const cancelLiveClassService = async ({
 
   const hydrated = await populateLiveClassQuery(
     LiveClass.findOne({ _id: liveClass._id, instituteId }),
+    instituteId
+  ).lean();
+
+  return serializeLiveClass(hydrated);
+};
+
+const loadAuthorizedConductClass = async ({
+  instituteId,
+  user,
+  liveClassId,
+  selectMeetingUri = false,
+}) => {
+  if (!isValidObjectId(liveClassId)) {
+    throw new LiveClassPolicyError("Invalid live class ID.", {
+      statusCode: 400,
+      code: "INVALID_LIVE_CLASS_ID",
+    });
+  }
+
+  let query = LiveClass.findOne({ _id: liveClassId, instituteId });
+  if (selectMeetingUri) {
+    query = query.select("+googleMeet.meetingUri");
+  }
+
+  const liveClass = await query;
+
+  if (!liveClass) {
+    throw new LiveClassPolicyError("Live class not found.", {
+      statusCode: 404,
+      code: "LIVE_CLASS_NOT_FOUND",
+    });
+  }
+
+  const access = canUserConductLiveClass({ user, liveClass });
+  if (!access.allowed) {
+    throw new LiveClassPolicyError(access.reason, {
+      statusCode: 403,
+      code: "LIVE_CLASS_ACCESS_DENIED",
+    });
+  }
+
+  return liveClass;
+};
+
+const buildAuthorizedSessionResult = async ({
+  instituteId,
+  liveClass,
+  user,
+  action,
+  alreadyLive,
+}) => {
+  const adapter = getLiveClassProviderAdapter(liveClass.provider);
+  const session = await adapter.buildJoinSession({
+    liveClass,
+    user,
+    action,
+  });
+
+  const hydrated = await populateLiveClassQuery(
+    LiveClass.findOne({ _id: liveClass._id, instituteId }),
+    instituteId
+  ).lean();
+
+  return {
+    liveClass: serializeLiveClass(hydrated),
+    meetingSession: {
+      provider: session.provider,
+      launchMode: session.launchMode,
+      meetingUri: session.meetingUri,
+      accessType: session.accessType || "",
+      joinedAs: "faculty",
+      alreadyLive,
+    },
+  };
+};
+
+const assertReadyGoogleMeetSessionClass = (liveClass) => {
+  if (liveClass.provider !== "google_meet") {
+    throw new LiveClassPolicyError(
+      "Only Google Meet live classes support Phase 4D faculty start/join sessions.",
+      {
+        statusCode: 400,
+        code: "UNSUPPORTED_PROVIDER_FOR_GOOGLE_MEET_SESSION",
+      }
+    );
+  }
+
+  if (
+    liveClass.googleMeet?.provisioningStatus !== "ready" ||
+    !liveClass.googleMeet?.spaceName ||
+    !liveClass.googleMeet?.meetingUri
+  ) {
+    throw new LiveClassPolicyError(
+      "Google Meet space is not provisioned yet. Provision or recover the meeting space first.",
+      {
+        statusCode: 409,
+        code: "GOOGLE_MEET_NOT_PROVISIONED",
+      }
+    );
+  }
+};
+
+export const startLiveClassService = async (
+  { instituteId, user, liveClassId },
+  { now = new Date() } = {}
+) => {
+  const liveClass = await loadAuthorizedConductClass({
+    instituteId,
+    user,
+    liveClassId,
+    selectMeetingUri: true,
+  });
+
+  if (liveClass.provider !== "google_meet") {
+    throw new LiveClassPolicyError(
+      "Only Google Meet live classes support starting via Google Meet.",
+      {
+        statusCode: 400,
+        code: "UNSUPPORTED_PROVIDER_FOR_GOOGLE_MEET_SESSION",
+      }
+    );
+  }
+
+  if (liveClass.status === "Draft") {
+    throw new LiveClassPolicyError(
+      "Live class must be scheduled before it can be started.",
+      {
+        statusCode: 400,
+        code: "LIVE_CLASS_NOT_SCHEDULED",
+      }
+    );
+  }
+
+  if (liveClass.status === "Completed") {
+    throw new LiveClassPolicyError(
+      "Completed live classes cannot be restarted.",
+      {
+        statusCode: 400,
+        code: "LIVE_CLASS_ALREADY_COMPLETED",
+      }
+    );
+  }
+
+  if (liveClass.status === "Cancelled") {
+    throw new LiveClassPolicyError(
+      "Cancelled live classes cannot be started.",
+      {
+        statusCode: 400,
+        code: "LIVE_CLASS_CANCELLED",
+      }
+    );
+  }
+
+  assertReadyGoogleMeetSessionClass(liveClass);
+
+  // Safe rejoin response if the class is already Live (preserve original actualStartedAt).
+  if (liveClass.status === "Live") {
+    return buildAuthorizedSessionResult({
+      instituteId,
+      liveClass,
+      user,
+      action: "rejoin",
+      alreadyLive: true,
+    });
+  }
+
+  assertWithinLiveClassStartWindow({
+    scheduledStartAt: liveClass.scheduledStartAt,
+    scheduledEndAt: liveClass.scheduledEndAt,
+    now,
+  });
+
+  const startedAt = now instanceof Date ? now : new Date(now);
+  const updated = await LiveClass.findOneAndUpdate(
+    {
+      _id: liveClass._id,
+      instituteId,
+      provider: "google_meet",
+      status: "Scheduled",
+      "googleMeet.provisioningStatus": "ready",
+      "googleMeet.spaceName": { $exists: true, $ne: "" },
+    },
+    {
+      $set: {
+        status: "Live",
+        actualStartedAt: startedAt,
+        updatedBy: user._id,
+      },
+    },
+    { new: true }
+  ).select("+googleMeet.meetingUri");
+
+  if (!updated) {
+    const latest = await LiveClass.findOne({
+      _id: liveClass._id,
+      instituteId,
+    }).select("+googleMeet.meetingUri");
+
+    if (latest?.status === "Live") {
+      assertReadyGoogleMeetSessionClass(latest);
+      return buildAuthorizedSessionResult({
+        instituteId,
+        liveClass: latest,
+        user,
+        action: "rejoin",
+        alreadyLive: true,
+      });
+    }
+
+    if (latest?.status === "Completed") {
+      throw new LiveClassPolicyError(
+        "Completed live classes cannot be restarted.",
+        {
+          statusCode: 400,
+          code: "LIVE_CLASS_ALREADY_COMPLETED",
+        }
+      );
+    }
+
+    throw new LiveClassPolicyError(
+      "Unable to start this live class right now. Please refresh and try again.",
+      {
+        statusCode: 409,
+        code: "LIVE_CLASS_START_CONFLICT",
+      }
+    );
+  }
+
+  return buildAuthorizedSessionResult({
+    instituteId,
+    liveClass: updated,
+    user,
+    action: "start",
+    alreadyLive: false,
+  });
+};
+
+export const joinLiveClassService = async ({
+  instituteId,
+  user,
+  liveClassId,
+}) => {
+  const liveClass = await loadAuthorizedConductClass({
+    instituteId,
+    user,
+    liveClassId,
+    selectMeetingUri: true,
+  });
+
+  if (liveClass.provider !== "google_meet") {
+    throw new LiveClassPolicyError(
+      "Only Google Meet live classes support joining via Google Meet.",
+      {
+        statusCode: 400,
+        code: "UNSUPPORTED_PROVIDER_FOR_GOOGLE_MEET_SESSION",
+      }
+    );
+  }
+
+  if (liveClass.status === "Completed") {
+    throw new LiveClassPolicyError("Completed live classes cannot be joined.", {
+      statusCode: 400,
+      code: "LIVE_CLASS_ALREADY_COMPLETED",
+    });
+  }
+
+  if (liveClass.status === "Cancelled") {
+    throw new LiveClassPolicyError("Cancelled live classes cannot be joined.", {
+      statusCode: 400,
+      code: "LIVE_CLASS_CANCELLED",
+    });
+  }
+
+  if (liveClass.status !== "Live") {
+    throw new LiveClassPolicyError(
+      "Live class must be started before faculty can join it.",
+      {
+        statusCode: 409,
+        code: "LIVE_CLASS_NOT_LIVE",
+      }
+    );
+  }
+
+  assertReadyGoogleMeetSessionClass(liveClass);
+
+  return buildAuthorizedSessionResult({
+    instituteId,
+    liveClass,
+    user,
+    action: "join",
+    alreadyLive: true,
+  });
+};
+
+export const endLiveClassService = async (
+  { instituteId, user, liveClassId },
+  { now = new Date() } = {}
+) => {
+  const liveClass = await loadAuthorizedConductClass({
+    instituteId,
+    user,
+    liveClassId,
+    selectMeetingUri: false,
+  });
+
+  if (liveClass.status === "Completed") {
+    throw new LiveClassPolicyError(
+      "This live class has already been completed.",
+      {
+        statusCode: 409,
+        code: "LIVE_CLASS_ALREADY_COMPLETED",
+      }
+    );
+  }
+
+  if (liveClass.status === "Scheduled") {
+    throw new LiveClassPolicyError(
+      "Cannot end a Scheduled live class that has not started yet. Cancel it instead if it will not take place.",
+      {
+        statusCode: 409,
+        code: "LIVE_CLASS_NOT_LIVE",
+      }
+    );
+  }
+
+  if (liveClass.status !== "Live") {
+    throw new LiveClassPolicyError(
+      `Only Live classes can be ended (current status: "${liveClass.status}").`,
+      {
+        statusCode: 400,
+        code: "LIVE_CLASS_NOT_LIVE",
+      }
+    );
+  }
+
+  const endedAt = now instanceof Date ? now : new Date(now);
+  const updated = await LiveClass.findOneAndUpdate(
+    {
+      _id: liveClass._id,
+      instituteId,
+      status: "Live",
+    },
+    {
+      $set: {
+        status: "Completed",
+        actualEndedAt: endedAt,
+        updatedBy: user._id,
+      },
+    },
+    { new: true }
+  );
+
+  if (!updated) {
+    throw new LiveClassPolicyError(
+      "This live class has already been ended or changed state.",
+      {
+        statusCode: 409,
+        code: "LIVE_CLASS_ALREADY_COMPLETED",
+      }
+    );
+  }
+
+  const hydrated = await populateLiveClassQuery(
+    LiveClass.findOne({ _id: updated._id, instituteId }),
     instituteId
   ).lean();
 

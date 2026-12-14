@@ -92,6 +92,20 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
               <strong>{formatScheduleDateTime(liveClass.scheduledEndAt)}</strong>
             </div>
 
+            {liveClass.actualStartedAt && (
+              <div className="lc-detail-item">
+                <span>Actual Started</span>
+                <strong>{formatScheduleDateTime(liveClass.actualStartedAt)}</strong>
+              </div>
+            )}
+
+            {liveClass.actualEndedAt && (
+              <div className="lc-detail-item">
+                <span>Actual Ended</span>
+                <strong>{formatScheduleDateTime(liveClass.actualEndedAt)}</strong>
+              </div>
+            )}
+
             <div className="lc-detail-item">
               <span>Video Provider</span>
               <strong>{formatProviderLabel(liveClass.provider)}</strong>
@@ -137,8 +151,10 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
           </div>
 
           <div className="lc-phase-note">
-            Meeting join links and Start/End session controls are restricted to
-            the authorized conduct and join workflow in the next phase.
+            Meeting URLs are returned only through authorized Start/Join actions
+            and are never stored in ordinary list or detail responses. Ending an
+            EMS live session marks it Completed in EMS without disconnecting an
+            ongoing Google Meet call.
           </div>
         </div>
 
