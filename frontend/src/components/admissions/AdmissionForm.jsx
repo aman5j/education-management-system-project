@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -9,11 +10,20 @@ import StudentSearchSelect from "./StudentSearchSelect";
 import { getStudents } from "../../services/studentService";
 import { getCourses } from "../../services/courseService";
 import { getBatches } from "../../services/batchService";
+import {
+  ADMISSION_PAYMENT_MODES,
+  buildAdmissionSubmitPayload,
+  calculateAdmissionFormTotals,
+  createAdmissionIdempotencyKey,
+  getLocalTodayDate,
+  validateAdmissionForm,
+} from "./admissionFormUtils";
 
-const getToday = () =>
-  new Date().toISOString().split("T")[0];
+const PAYMENT_MODES = ADMISSION_PAYMENT_MODES;
+const getToday = getLocalTodayDate;
+const createIdempotencyKey = createAdmissionIdempotencyKey;
 
-const initialForm = {
+const createInitialForm = () => ({
   student_id: "",
   course_id: "",
   batch_id: "",
@@ -29,6 +39,8 @@ const initialForm = {
 
   admission_fee: "",
   paid_amount: "",
+  payment_mode: "",
+  payment_date: getToday(),
 
   admission_date: getToday(),
 
@@ -37,7 +49,7 @@ const initialForm = {
   status: "Active",
 
   remark: "",
-};
+});
 
 const AdmissionForm = ({
   initialData = null,
@@ -45,8 +57,13 @@ const AdmissionForm = ({
   submitting = false,
   submitLabel = "Create Admission",
 }) => {
+  const isEditMode = Boolean(initialData);
   const [form, setForm] =
-    useState(initialForm);
+    useState(createInitialForm);
+  const idempotencyKeyRef = useRef(
+    createIdempotencyKey()
+  );
+  const submitLockRef = useRef(false);
 
   // const [students, setStudents] =
   //   useState([]);
@@ -247,8 +264,10 @@ const AdmissionForm = ({
 
   useEffect(() => {
     if (!initialData) {
-      setForm(initialForm);
+      setForm(createInitialForm());
       setSelectedStudent(null);
+      idempotencyKeyRef.current =
+        createIdempotencyKey();
       return;
     }
 
@@ -266,6 +285,64 @@ const AdmissionForm = ({
       initialData.batch_id?._id ||
       initialData.batch_id ||
       "";
+
+    const isGstTaken = Boolean(
+      initialData.is_gst_taken ??
+        initialData.isGstTaken ??
+        false
+    );
+
+    let resolvedGstRate =
+      initialData.gst_rate ??
+      initialData.gstRate ??
+      "";
+
+    if (
+      resolvedGstRate === "" &&
+      isGstTaken &&
+      Number(initialData.gst_amount || 0) > 0
+    ) {
+      const courseFeeVal = Math.max(
+        Number(
+          initialData.course_fee ??
+            initialData.courseFee ??
+            0
+        ) || 0,
+        0
+      );
+      const discountTypeVal =
+        initialData.discount_type ||
+        initialData.discountType ||
+        "Amount";
+      const discountRaw = Math.max(
+        Number(
+          initialData.discount_value ??
+            initialData.discountValue ??
+            0
+        ) || 0,
+        0
+      );
+      const discountAmt =
+        discountTypeVal === "Percentage"
+          ? Math.min(
+              (courseFeeVal *
+                Math.min(discountRaw, 100)) /
+                100,
+              courseFeeVal
+            )
+          : Math.min(discountRaw, courseFeeVal);
+      const taxableAmt =
+        courseFeeVal - discountAmt;
+      if (taxableAmt > 0) {
+        resolvedGstRate = Number(
+          (
+            (Number(initialData.gst_amount) /
+              taxableAmt) *
+            100
+          ).toFixed(2)
+        );
+      }
+    }
 
     setForm({
       student_id: studentId,
@@ -294,17 +371,9 @@ const AdmissionForm = ({
         initialData.discountValue ??
         "",
 
-      is_gst_taken:
-        Boolean(
-          initialData.is_gst_taken ??
-            initialData.isGstTaken ??
-            false
-        ),
+      is_gst_taken: isGstTaken,
 
-      gst_rate:
-        initialData.gst_rate ??
-        initialData.gstRate ??
-        "",
+      gst_rate: resolvedGstRate,
 
       admission_fee:
         initialData.admission_fee ??
@@ -314,7 +383,11 @@ const AdmissionForm = ({
       paid_amount:
         initialData.paid_amount ??
         initialData.paidAmount ??
-        "",
+        0,
+
+      payment_mode: "",
+
+      payment_date: getToday(),
 
       admission_date:
         initialData.admission_date
@@ -485,113 +558,18 @@ const AdmissionForm = ({
   |--------------------------------------------------------------------------
   */
 
-  const calculations = useMemo(() => {
-    const courseFee = Math.max(
-      Number(form.course_fee) || 0,
-      0
-    );
-
-    const discountValue =
-      Math.max(
-        Number(
-          form.discount_value
-        ) || 0,
-        0
-      );
-
-    let discountAmount = 0;
-
-    if (
-      form.discount_type ===
-      "Percentage"
-    ) {
-      discountAmount =
-        (courseFee *
-          Math.min(
-            discountValue,
-            100
-          )) /
-        100;
-    } else {
-      discountAmount =
-        discountValue;
-    }
-
-    discountAmount = Math.min(
-      discountAmount,
-      courseFee
-    );
-
-    const taxableAmount =
-      courseFee -
-      discountAmount;
-
-    const gstRate =
-      form.is_gst_taken
-        ? Math.max(
-            Number(
-              form.gst_rate
-            ) || 0,
-            0
-          )
-        : 0;
-
-    const gstAmount =
-      (taxableAmount *
-        gstRate) /
-      100;
-
-    const admissionFee =
-      Math.max(
-        Number(
-          form.admission_fee
-        ) || 0,
-        0
-      );
-
-    const calculatedFinalAmount =
-      taxableAmount +
-      gstAmount +
-      admissionFee;
-
-    const finalAmount = Math.floor(
-      Number(calculatedFinalAmount.toFixed(2))
-    );
-
-    const paidAmount =
-      Math.max(
-        Number(
-          form.paid_amount
-        ) || 0,
-        0
-      );
-
-    const remainingAmount =
-      Math.max(
-        finalAmount -
-          paidAmount,
-        0
-      );
-
-    return {
-      courseFee,
-      discountAmount,
-      taxableAmount,
-      gstAmount,
-      admissionFee,
-      finalAmount,
-      paidAmount,
-      remainingAmount,
-    };
-  }, [
-    form.course_fee,
-    form.discount_type,
-    form.discount_value,
-    form.is_gst_taken,
-    form.gst_rate,
-    form.admission_fee,
-    form.paid_amount,
-  ]);
+  const calculations = useMemo(
+    () => calculateAdmissionFormTotals(form),
+    [
+      form.course_fee,
+      form.discount_type,
+      form.discount_value,
+      form.is_gst_taken,
+      form.gst_rate,
+      form.admission_fee,
+      form.paid_amount,
+    ]
+  );
 
   /*
   |--------------------------------------------------------------------------
@@ -599,99 +577,34 @@ const AdmissionForm = ({
   |--------------------------------------------------------------------------
   */
 
-
-
 const handleSubmit = async (event) => {
   event.preventDefault();
 
-  if (submitting) return;
+  if (submitting || submitLockRef.current) return;
 
-  if (!form.student_id) {
-    notification.warning("Please select a student.");
+  const validationError = validateAdmissionForm(form, calculations, {
+    isEditMode,
+  });
+
+  if (validationError) {
+    notification.warning(validationError);
     return;
   }
 
-  if (!form.course_id) {
-    notification.warning("Please select a course.");
-    return;
-  }
+  const payload = buildAdmissionSubmitPayload(form, calculations, {
+    isEditMode,
+    idempotencyKey: idempotencyKeyRef.current,
+  });
 
-  if (!form.batch_id) {
-    notification.warning("Please select a batch.");
-    return;
-  }
-
-  if (Number(form.course_fee) < 0) {
-    notification.warning(
-      "Course fee cannot be negative."
-    );
-    return;
-  }
-
-  if (
-    Number(form.discount_value) < 0
-  ) {
-    notification.warning(
-      "Discount value cannot be negative."
-    );
-    return;
-  }
-
-  if (
-    form.discount_type === "Percentage" &&
-    Number(form.discount_value) > 100
-  ) {
-    notification.warning(
-      "Percentage discount cannot exceed 100%."
-    );
-    return;
-  }
-
-  if (Number(form.gst_rate) < 0) {
-    notification.warning(
-      "GST rate cannot be negative."
-    );
-    return;
-  }
-
-  if (Number(form.admission_fee) < 0) {
-    notification.warning(
-      "Admission fee cannot be negative."
-    );
-    return;
-  }
-
-  if (calculations.paidAmount > calculations.finalAmount) {
-    notification.warning(
-      "Paid amount cannot be greater than final amount."
-    );
-    return;
-  }
-
-  const payload = {
-    student_id: form.student_id,
-    course_id: form.course_id,
-    batch_id: form.batch_id,
-    course_type: form.course_type,
-    course_fee: calculations.courseFee,
-    discount_type: form.discount_type,
-    discount_value: Number(form.discount_value) || 0,
-    is_gst_taken: form.is_gst_taken,
-    gst_amount: calculations.gstAmount,
-    admission_fee: calculations.admissionFee,
-    paid_amount: calculations.paidAmount,
-    admission_date: form.admission_date,
-    referral_source: form.referral_source,
-    status: form.status,
-    remark: form.remark,
-  };
-
+  submitLockRef.current = true;
   try {
     await onSubmit(payload);
-  } catch (submitError) {
+  } catch {
     // The parent AddAdmission/EditAdmission page
     // already displays the API error Toast.
     // Do not display a duplicate notification here.
+  } finally {
+    submitLockRef.current = false;
   }
 };
 
@@ -747,8 +660,6 @@ const handleSubmit = async (event) => {
                 setSelectedStudent(
                   student || null
                 );
-
-                setError("");
               }}
             />
 
@@ -1037,25 +948,115 @@ const handleSubmit = async (event) => {
             />
           </div>
 
-          <div className="input-felid">
-            <label>
-              Paid Amount
-            </label>
+          {isEditMode ? (
+            <>
+              <div className="input-felid">
+                <label>
+                  Total Paid
+                </label>
 
-            <input
-              type="number"
-              name="paid_amount"
-              value={
-                form.paid_amount
-              }
-              onChange={
-                handleChange
-              }
-              min="0"
-              step="0.01"
-              placeholder="0"
-            />
-          </div>
+                <input
+                  type="text"
+                  value={`₹${calculations.paidAmount.toFixed(2)}`}
+                  readOnly
+                  aria-readonly="true"
+                />
+              </div>
+
+              <div className="input-felid">
+                <label>
+                  Remaining Amount
+                </label>
+
+                <input
+                  type="text"
+                  value={`₹${calculations.remainingAmount.toFixed(2)}`}
+                  readOnly
+                  aria-readonly="true"
+                />
+              </div>
+
+              <div className="input-felid admission-form-full">
+                <small className="admission-form-help">
+                  Paid amount is read-only when editing an admission. Additional payments must be recorded through Manage Payments.
+                </small>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="input-felid">
+                <label>
+                  Paid Amount
+                </label>
+
+                <input
+                  type="number"
+                  name="paid_amount"
+                  value={
+                    form.paid_amount
+                  }
+                  onChange={
+                    handleChange
+                  }
+                  min="0"
+                  step="0.01"
+                  placeholder="0"
+                />
+              </div>
+
+              <div className="input-felid">
+                <label>
+                  Payment Mode{" "}
+                  {calculations.paidAmount > 0 && (
+                    <span className="required">
+                      *
+                    </span>
+                  )}
+                </label>
+
+                <select
+                  name="payment_mode"
+                  value={
+                    form.payment_mode
+                  }
+                  onChange={
+                    handleChange
+                  }
+                >
+                  <option value="">
+                    Select Payment Mode
+                  </option>
+                  {PAYMENT_MODES.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {mode}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="input-felid">
+                <label>
+                  Payment Date{" "}
+                  {calculations.paidAmount > 0 && (
+                    <span className="required">
+                      *
+                    </span>
+                  )}
+                </label>
+
+                <input
+                  type="date"
+                  name="payment_date"
+                  value={
+                    form.payment_date
+                  }
+                  onChange={
+                    handleChange
+                  }
+                />
+              </div>
+            </>
+          )}
         
 
         <div className="admission-calculation-card admission-form-full">

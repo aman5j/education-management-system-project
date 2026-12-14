@@ -76,6 +76,9 @@ paymentSchema.add({
     type: mongoose.Schema.Types.ObjectId,
     default: null,
   },
+  is_initial_payment: {
+    type: Boolean,
+  },
 });
 
 paymentSchema.index({
@@ -88,6 +91,17 @@ paymentSchema.index({
 });
 
 paymentSchema.index({ instituteId: 1, receipt_no: 1 }, { unique: true, name: "institute_receipt_unique" });
+
+paymentSchema.index(
+  { instituteId: 1, admission_id: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      is_initial_payment: true,
+    },
+    name: "institute_initial_admission_payment_unique",
+  }
+);
 
 const Payment = mongoose.model(
   "Payment",

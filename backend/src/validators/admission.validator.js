@@ -1,6 +1,7 @@
 import { body, param } from "express-validator";
 
 const objectIdMessage = "Invalid ID.";
+const paymentModes = ["Cash", "UPI", "Card", "Bank Transfer"];
 
 export const createAdmissionValidation = [
   body("student_id")
@@ -70,6 +71,68 @@ export const createAdmissionValidation = [
     .withMessage(
       "Paid amount must be a non-negative number."
     ),
+
+  body("payment_mode")
+    .custom((value, { req }) => {
+      const paidAmount = Number(req.body?.paid_amount || 0);
+      const normalized =
+        typeof value === "string" ? value.trim() : value;
+
+      if (Number.isFinite(paidAmount) && paidAmount > 0) {
+        if (!normalized) {
+          throw new Error(
+            "Payment mode is required when paid amount is greater than zero."
+          );
+        }
+        if (!paymentModes.includes(normalized)) {
+          throw new Error("Invalid payment mode.");
+        }
+        return true;
+      }
+
+      if (
+        normalized !== undefined &&
+        normalized !== null &&
+        normalized !== "" &&
+        !paymentModes.includes(normalized)
+      ) {
+        throw new Error("Invalid payment mode.");
+      }
+
+      return true;
+    }),
+
+  body("payment_date")
+    .custom((value, { req }) => {
+      const paidAmount = Number(req.body?.paid_amount || 0);
+      const hasValue =
+        value !== undefined &&
+        value !== null &&
+        String(value).trim() !== "";
+
+      if (Number.isFinite(paidAmount) && paidAmount > 0 && !hasValue) {
+        throw new Error(
+          "Payment date is required when paid amount is greater than zero."
+        );
+      }
+
+      if (hasValue) {
+        const parsed = new Date(value);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new Error("Invalid payment date.");
+        }
+      }
+
+      return true;
+    }),
+
+  body("idempotency_key")
+    .optional({ values: "falsy" })
+    .isString()
+    .withMessage("Idempotency key must be a string.")
+    .trim()
+    .isLength({ max: 128 })
+    .withMessage("Idempotency key cannot exceed 128 characters."),
 
   body("admission_date")
     .notEmpty()

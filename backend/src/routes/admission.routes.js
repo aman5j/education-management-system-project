@@ -4,6 +4,7 @@ import express from "express";
 import {
   getAdmissions,
   getAdmission,
+  getAdmissionLedgerAudit,
   createAdmission,
   updateAdmission,
   deleteAdmission,
@@ -28,6 +29,12 @@ router.get(
   "/",
   requirePermission("admissions.view"),
   getAdmissions
+);
+
+router.get(
+  "/ledger-audit",
+  requirePermission("admissions.view"),
+  getAdmissionLedgerAudit
 );
 
 router.get(

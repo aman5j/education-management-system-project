@@ -9,6 +9,14 @@ import generateReceiptNumber from "../utils/generateReceiptNumber.js";
 import {
   notifyAdmins,
 } from "../services/notificationService.js";
+import {
+  createLedgerError,
+  generateUniqueReceiptNumber,
+  inspectAdmissionLedgerState,
+  isTransactionUnsupportedError,
+  roundCurrency,
+  syncAdmissionPaidAmount,
+} from "../services/admissionLedger.service.js";
 
 const getAuthenticatedStudentId =
   async (req) => {
@@ -30,57 +38,6 @@ const getAuthenticatedStudentId =
       .lean();
 
     return student?._id || null;
-  };
-
-const syncAdmissionPaidAmount =
-  async (
-    admissionId,
-    instituteId,
-    session
-  ) => {
-    const result =
-      await Payment.aggregate([
-        {
-          $match: {
-            admission_id:
-              new mongoose.Types.ObjectId(
-                admissionId
-              ),
-            instituteId,
-            status: "Verified",
-          },
-        },
-        {
-          $group: {
-            _id: null,
-            totalPaid: {
-              $sum: "$amount",
-            },
-          },
-        },
-      ]).session(session);
-
-    const totalPaid =
-      result[0]?.totalPaid || 0;
-
-    await StudentAdmission.updateOne(
-      {
-        _id: admissionId,
-        instituteId,
-      },
-      {
-        $set: {
-          paid_amount: Number(
-            totalPaid.toFixed(2)
-          ),
-        },
-      },
-      {
-        session,
-      }
-    );
-
-    return totalPaid;
   };
 
 const validateAdmissionAndStudent =
@@ -1018,11 +975,19 @@ export const getPayment = async (req, res) => {
 export const createPayment =
   async (req, res) => {
     const instituteId = req.institute?.instituteId;
+    if (!mongoose.isValidObjectId(instituteId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Institute context is missing or invalid.",
+      });
+    }
+
     const session =
       await mongoose.startSession();
 
     try {
       let createdPayment = null;
+      let notificationPayload = null;
 
       await session.withTransaction(
         async () => {
@@ -1037,22 +1002,18 @@ export const createPayment =
           } = req.body;
 
           const numericAmount =
-            Number(amount);
+            roundCurrency(amount);
 
           if (
             !Number.isFinite(
-              numericAmount
+              Number(amount)
             ) ||
             numericAmount <= 0
           ) {
-            const error =
-              new Error(
-                "Payment amount must be greater than zero."
-              );
-
-            error.statusCode = 400;
-
-            throw error;
+            throw createLedgerError(
+              400,
+              "Payment amount must be greater than zero."
+            );
           }
 
           const {
@@ -1065,6 +1026,22 @@ export const createPayment =
               session
             );
 
+          const ledgerState =
+            await inspectAdmissionLedgerState(
+              admission,
+              instituteId,
+              session
+            );
+
+          if (ledgerState.hasUnledgeredLegacyBalance) {
+            throw createLedgerError(
+              409,
+              `This legacy admission has a recorded paid amount of ₹${ledgerState.recordedPaidAmount.toFixed(
+                2
+              )} with no matching Payment records. Reconcile the legacy balance before recording new ledger payments.`
+            );
+          }
+
           const currentPaid =
             await syncAdmissionPaidAmount(
               admission_id,
@@ -1076,31 +1053,29 @@ export const createPayment =
             status === "Verified"
           ) {
             const remaining =
-              Math.max(
-                Number(
-                  admission.final_amount ||
-                    0
-                ) -
+              roundCurrency(
+                Math.max(
                   Number(
-                    currentPaid || 0
-                  ),
-                0
+                    admission.final_amount ||
+                      0
+                  ) -
+                    Number(
+                      currentPaid || 0
+                    ),
+                  0
+                )
               );
 
             if (
               numericAmount >
               remaining
             ) {
-              const error =
-                new Error(
-                  `Payment amount cannot exceed remaining amount of ₹${remaining.toFixed(
-                    2
-                  )}.`
-                );
-
-              error.statusCode = 400;
-
-              throw error;
+              throw createLedgerError(
+                400,
+                `Payment amount cannot exceed remaining amount of ₹${remaining.toFixed(
+                  2
+                )}.`
+              );
             }
           }
 
@@ -1109,25 +1084,25 @@ export const createPayment =
 
           if (!receiptNo) {
             receiptNo =
-              generateReceiptNumber();
-          }
-
-          const duplicate =
-            await Payment.findOne({
-              receipt_no:
-                receiptNo.toUpperCase(),
+              await generateUniqueReceiptNumber(
                 instituteId,
-            }).session(session);
+                session
+              );
+          } else {
+            receiptNo = receiptNo.toUpperCase();
 
-          if (duplicate) {
-            const error =
-              new Error(
+            const duplicate =
+              await Payment.findOne({
+                receipt_no: receiptNo,
+                instituteId,
+              }).session(session);
+
+            if (duplicate) {
+              throw createLedgerError(
+                409,
                 "Receipt number already exists."
               );
-
-            error.statusCode = 409;
-
-            throw error;
+            }
           }
 
           const [payment] =
@@ -1137,18 +1112,12 @@ export const createPayment =
                   instituteId,
                   student_id,
                   admission_id,
-                  amount:
-                    Number(
-                      numericAmount.toFixed(
-                        2
-                      )
-                    ),
+                  amount: numericAmount,
                   payment_date:
                     payment_date ||
                     new Date(),
                   payment_mode,
-                  receipt_no:
-                    receiptNo.toUpperCase(),
+                  receipt_no: receiptNo,
                   notes:
                     notes || "",
                   status,
@@ -1169,7 +1138,7 @@ export const createPayment =
             payment;
 
           if (status === "Verified") {
-            await notifyAdmins({
+            notificationPayload = {
               instituteId,
               title: "Payment Received",
               message: `A payment of ₹${numericAmount.toFixed(
@@ -1182,13 +1151,11 @@ export const createPayment =
                 admissionId: admission_id,
                 studentId: student_id,
                 amount: numericAmount,
-                receiptNo: receiptNo.toUpperCase(),
+                receiptNo,
               },
-            });
-          }
-
-          if (status === "Pending") {
-            await notifyAdmins({
+            };
+          } else if (status === "Pending") {
+            notificationPayload = {
               instituteId,
               title: "Payment Pending",
               message: `A payment of ₹${numericAmount.toFixed(
@@ -1201,13 +1168,16 @@ export const createPayment =
                 admissionId: admission_id,
                 studentId: student_id,
                 amount: numericAmount,
-                receiptNo: receiptNo.toUpperCase(),
+                receiptNo,
               },
-            });
+            };
           }
-
         }
       );
+
+      if (notificationPayload) {
+        await notifyAdmins(notificationPayload);
+      }
 
       const populatedPayment =
         await Payment.findOne({ _id: createdPayment._id, instituteId })
@@ -1231,6 +1201,14 @@ export const createPayment =
         "Create payment error:",
         error
       );
+
+      if (isTransactionUnsupportedError(error)) {
+        return res.status(503).json({
+          success: false,
+          message:
+            "Payment creation requires a MongoDB replica set or sharded cluster with transaction support.",
+        });
+      }
 
       if (
         error.code === 11000
@@ -1266,6 +1244,13 @@ export const createPayment =
 export const updatePayment =
   async (req, res) => {
     const instituteId = req.institute?.instituteId;
+    if (!mongoose.isValidObjectId(instituteId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Institute context is missing or invalid.",
+      });
+    }
+
     const session =
       await mongoose.startSession();
 
@@ -1277,14 +1262,7 @@ export const updatePayment =
           const payment = await Payment.findOne({ _id: req.params.id, instituteId }).session(session);
 
           if (!payment) {
-            const error =
-              new Error(
-                "Payment not found."
-              );
-
-            error.statusCode = 404;
-
-            throw error;
+            throw createLedgerError(404, "Payment not found.");
           }
 
           const oldAdmissionId =
@@ -1301,35 +1279,41 @@ export const updatePayment =
             req.body.admission_id ||
             oldAdmissionId;
 
-          await validateAdmissionAndStudent(
+          const { admission } = await validateAdmissionAndStudent(
             newStudentId,
             newAdmissionId,
             instituteId,
             session
           );
 
-          const newAmount =
-            req.body.amount !==
-            undefined
-              ? Number(
-                  req.body.amount
-                )
+          if (String(oldAdmissionId) !== String(newAdmissionId)) {
+            const targetLedger = await inspectAdmissionLedgerState(
+              admission,
+              instituteId,
+              session
+            );
+            if (targetLedger.hasUnledgeredLegacyBalance) {
+              throw createLedgerError(
+                409,
+                "Target admission has an un-ledgered legacy paid amount. Reconcile it before reassigning payments."
+              );
+            }
+          }
+
+          const rawAmount =
+            req.body.amount !== undefined
+              ? Number(req.body.amount)
               : Number(payment.amount);
+          const newAmount = roundCurrency(rawAmount);
 
           if (
-            !Number.isFinite(
-              newAmount
-            ) ||
+            !Number.isFinite(rawAmount) ||
             newAmount <= 0
           ) {
-            const error =
-              new Error(
-                "Payment amount must be greater than zero."
-              );
-
-            error.statusCode = 400;
-
-            throw error;
+            throw createLedgerError(
+              400,
+              "Payment amount must be greater than zero."
+            );
           }
 
           const newStatus =
@@ -1340,9 +1324,6 @@ export const updatePayment =
             newStatus ===
             "Verified"
           ) {
-            const admission =
-              await StudentAdmission.findOne({ _id: newAdmissionId, instituteId }).session(session);
-
             const otherPayments =
               await Payment.aggregate([
                 {
@@ -1351,7 +1332,10 @@ export const updatePayment =
                       new mongoose.Types.ObjectId(
                         newAdmissionId
                       ),
-                    instituteId,
+                    instituteId:
+                      new mongoose.Types.ObjectId(
+                        instituteId
+                      ),
                     status: "Verified",
                     _id: {
                       $ne:
@@ -1369,42 +1353,30 @@ export const updatePayment =
                 },
               ]).session(session);
 
-            const paidByOthers =
-              otherPayments[0]
-                ?.totalPaid || 0;
+            const paidByOthers = roundCurrency(
+              otherPayments[0]?.totalPaid || 0
+            );
 
-            const remaining =
+            const remaining = roundCurrency(
               Math.max(
-                Number(
-                  admission.final_amount ||
-                    0
-                ) -
-                  Number(
-                    paidByOthers || 0
-                  ),
+                Number(admission.final_amount || 0) - paidByOthers,
                 0
+              )
+            );
+
+            if (newAmount > remaining) {
+              throw createLedgerError(
+                400,
+                `Payment amount cannot exceed remaining amount of ₹${remaining.toFixed(
+                  2
+                )}.`
               );
-
-            if (
-              newAmount >
-              remaining
-            ) {
-              const error =
-                new Error(
-                  `Payment amount cannot exceed remaining amount of ₹${remaining.toFixed(
-                    2
-                  )}.`
-                );
-
-              error.statusCode = 400;
-
-              throw error;
             }
           }
 
           if (
             req.body.receipt_no &&
-            req.body.receipt_no !==
+            req.body.receipt_no.trim().toUpperCase() !==
               payment.receipt_no
           ) {
             const duplicate =
@@ -1421,14 +1393,10 @@ export const updatePayment =
               }).session(session);
 
             if (duplicate) {
-              const error =
-                new Error(
-                  "Receipt number already exists."
-                );
-
-              error.statusCode = 409;
-
-              throw error;
+              throw createLedgerError(
+                409,
+                "Receipt number already exists."
+              );
             }
           }
 
@@ -1438,10 +1406,7 @@ export const updatePayment =
           payment.admission_id =
             newAdmissionId;
 
-          payment.amount =
-            Number(
-              newAmount.toFixed(2)
-            );
+          payment.amount = newAmount;
 
           if (
             req.body.payment_date
@@ -1530,6 +1495,14 @@ export const updatePayment =
         error
       );
 
+      if (isTransactionUnsupportedError(error)) {
+        return res.status(503).json({
+          success: false,
+          message:
+            "Payment updates require a MongoDB replica set or sharded cluster with transaction support.",
+        });
+      }
+
       if (
         error.code === 11000
       ) {
@@ -1564,6 +1537,13 @@ export const updatePayment =
 export const deletePayment =
   async (req, res) => {
     const instituteId = req.institute?.instituteId;
+    if (!mongoose.isValidObjectId(instituteId)) {
+      return res.status(403).json({
+        success: false,
+        message: "Institute context is missing or invalid.",
+      });
+    }
+
     const session =
       await mongoose.startSession();
 
@@ -1573,14 +1553,7 @@ export const deletePayment =
           const payment = await Payment.findOne({ _id: req.params.id, instituteId }).session(session);
 
           if (!payment) {
-            const error =
-              new Error(
-                "Payment not found."
-              );
-
-            error.statusCode = 404;
-
-            throw error;
+            throw createLedgerError(404, "Payment not found.");
           }
 
           const admissionId =
@@ -1614,6 +1587,14 @@ export const deletePayment =
         "Delete payment error:",
         error
       );
+
+      if (isTransactionUnsupportedError(error)) {
+        return res.status(503).json({
+          success: false,
+          message:
+            "Payment deletion requires a MongoDB replica set or sharded cluster with transaction support.",
+        });
+      }
 
       return res
         .status(

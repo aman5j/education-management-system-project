@@ -4,6 +4,16 @@ import StudentAdmission from "../models/StudentAdmission.js";
 import Student from "../models/Student.js";
 import Course from "../models/Course.js";
 import Batch from "../models/Batch.js";
+import Payment from "../models/Payment.js";
+import {
+  auditInstituteAdmissionLedgers,
+  createLedgerError,
+  generateUniqueReceiptNumber,
+  inspectAdmissionLedgerState,
+  isTransactionUnsupportedError,
+  roundCurrency,
+  syncAdmissionPaidAmount,
+} from "../services/admissionLedger.service.js";
 
 /*
 |--------------------------------------------------------------------------
@@ -11,8 +21,74 @@ import Batch from "../models/Batch.js";
 |--------------------------------------------------------------------------
 */
 
+const ALLOWED_PAYMENT_MODES = ["Cash", "UPI", "Card", "Bank Transfer"];
+
 const isValidObjectId = (id) =>
   mongoose.Types.ObjectId.isValid(id);
+
+const requireTrustedInstituteId = (req, res) => {
+  const instituteId = req.institute?.instituteId;
+  if (!instituteId || !isValidObjectId(instituteId)) {
+    res.status(403).json({
+      success: false,
+      message: "Institute context is missing or invalid.",
+    });
+    return null;
+  }
+  return instituteId;
+};
+
+const parseValidDate = (value) => {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const resolveIdempotencyKey = (req) => {
+  const raw = req.body?.idempotency_key ?? req.get?.("Idempotency-Key");
+  if (typeof raw !== "string") return "";
+  return raw.trim().slice(0, 128);
+};
+
+const isDuplicateKeyError = (error, indexOrField) => {
+  if (error?.code !== 11000) return false;
+  if (!indexOrField) return true;
+  const message = String(error.message || "");
+  const keyPattern = error.keyPattern || {};
+  return message.includes(indexOrField) || Boolean(keyPattern[indexOrField]);
+};
+
+const findIdempotentAdmissionReplay = async ({
+  instituteId,
+  idempotencyKey,
+  expected,
+}) => {
+  if (!idempotencyKey) return null;
+
+  const existing = await StudentAdmission.findOne({
+    instituteId,
+    idempotency_key: idempotencyKey,
+  }).lean();
+
+  if (!existing) return null;
+
+  const matchesCoreFields =
+    String(existing.student_id) === String(expected.student_id) &&
+    String(existing.course_id) === String(expected.course_id) &&
+    String(existing.batch_id) === String(expected.batch_id) &&
+    roundCurrency(existing.final_amount) === roundCurrency(expected.finalAmount);
+
+  if (!matchesCoreFields) {
+    throw createLedgerError(
+      409,
+      "Idempotency key has already been used for a different admission request."
+    );
+  }
+
+  return getPopulatedAdmission(existing._id, instituteId);
+};
 
 const normalizeDiscountType = (value) => {
   if (value === "Percentage") {
@@ -528,6 +604,28 @@ export const getAdmissions = async (req, res, next) => {
 
 /*
 |--------------------------------------------------------------------------
+| GET /api/admissions/ledger-audit
+|--------------------------------------------------------------------------
+*/
+
+export const getAdmissionLedgerAudit = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req, res);
+    if (!instituteId) return;
+
+    const audit = await auditInstituteAdmissionLedgers(instituteId);
+
+    return res.status(200).json({
+      success: true,
+      data: audit,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/*
+|--------------------------------------------------------------------------
 | GET /api/admissions/:id
 |--------------------------------------------------------------------------
 */
@@ -578,7 +676,9 @@ export const createAdmission = async (
   next
 ) => {
   try {
-    const instituteId = req.institute?.instituteId;
+    const instituteId = requireTrustedInstituteId(req, res);
+    if (!instituteId) return;
+
     const {
       student_id,
       course_id,
@@ -591,6 +691,8 @@ export const createAdmission = async (
       gst_amount = 0,
       admission_fee = 0,
       paid_amount = 0,
+      payment_mode = "",
+      payment_date = "",
       admission_date,
       referral_source = "",
       status = "Active",
@@ -613,12 +715,23 @@ export const createAdmission = async (
       });
     }
 
+    const parsedAdmissionDate = parseValidDate(admission_date);
+    if (!parsedAdmissionDate) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid admission date is required.",
+      });
+    }
+
     /*
-     * Verify Student
+     * Verify Student, Course, Batch within trusted instituteId
      */
 
-    const student =
-      await Student.findOne({ _id: student_id, instituteId });
+    const [student, course, batch] = await Promise.all([
+      Student.findOne({ _id: student_id, instituteId }),
+      Course.findOne({ _id: course_id, instituteId }),
+      Batch.findOne({ _id: batch_id, instituteId }),
+    ]);
 
     if (!student) {
       return res.status(404).json({
@@ -627,26 +740,12 @@ export const createAdmission = async (
       });
     }
 
-    /*
-     * Verify Course
-     */
-
-    const course =
-      await Course.findOne({ _id: course_id, instituteId });
-
     if (!course) {
       return res.status(404).json({
         success: false,
         message: "Course not found.",
       });
     }
-
-    /*
-     * Verify Batch
-     */
-
-    const batch =
-      await Batch.findOne({ _id: batch_id, instituteId });
 
     if (!batch) {
       return res.status(404).json({
@@ -655,11 +754,6 @@ export const createAdmission = async (
       });
     }
 
-    /*
-     * Important:
-     * Batch must belong to selected Course.
-     */
-
     // The selected batch must belong to the selected course.
     if (String(batch.course_id) !== String(course._id)) {
       return res.status(400).json({
@@ -667,8 +761,6 @@ export const createAdmission = async (
         message: "Selected batch does not belong to the selected course.",
       });
     }
-
-
 
     /*
      * Course fee:
@@ -690,91 +782,318 @@ export const createAdmission = async (
      * Calculate all amounts on server.
      */
 
-    const calculations =
-      calculateAdmissionAmounts({
+    let calculations;
+    try {
+      calculations = calculateAdmissionAmounts({
         courseFee: resolvedCourseFee,
         discountType: discount_type,
         discountValue: discount_value,
-        isGstTaken:
-          normalizedIsGstTaken,
+        isGstTaken: normalizedIsGstTaken,
         gstAmount: gst_amount,
         admissionFee: admission_fee,
       });
-
-    const normalizedPaidAmount =
-      Math.max(
-        Number(paid_amount) || 0,
-        0
-      );
-
-    if (
-      normalizedPaidAmount >
-      calculations.finalAmount
-    ) {
+    } catch (calcError) {
       return res.status(400).json({
         success: false,
-        message:
-          "Paid amount cannot be greater than final amount.",
+        message: calcError.message || "Invalid fee calculation parameters.",
       });
     }
 
-    const admission =
-      await StudentAdmission.create({
+    const rawPaid =
+      paid_amount === undefined ||
+      paid_amount === null ||
+      paid_amount === ""
+        ? 0
+        : Number(paid_amount);
+
+    if (!Number.isFinite(rawPaid) || rawPaid < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Paid amount must be a non-negative number.",
+      });
+    }
+
+    const normalizedPaidAmount = roundCurrency(rawPaid);
+
+    if (rawPaid > 0 && normalizedPaidAmount < 0.01) {
+      return res.status(400).json({
+        success: false,
+        message: "Paid amount must be at least 0.01 when recording an initial payment.",
+      });
+    }
+
+    if (normalizedPaidAmount > calculations.finalAmount) {
+      return res.status(400).json({
+        success: false,
+        message: "Paid amount cannot be greater than final amount.",
+      });
+    }
+
+    const normalizedPaymentMode =
+      typeof payment_mode === "string" ? payment_mode.trim() : "";
+    const parsedPaymentDate = parseValidDate(payment_date);
+
+    if (normalizedPaidAmount > 0) {
+      if (!normalizedPaymentMode) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Payment mode is required when paid amount is greater than zero.",
+        });
+      }
+
+      if (!ALLOWED_PAYMENT_MODES.includes(normalizedPaymentMode)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid payment mode.",
+        });
+      }
+
+      if (!parsedPaymentDate) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Valid payment date is required when paid amount is greater than zero.",
+        });
+      }
+    } else {
+      if (
+        normalizedPaymentMode &&
+        !ALLOWED_PAYMENT_MODES.includes(normalizedPaymentMode)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid payment mode.",
+        });
+      }
+
+      if (
+        payment_date !== undefined &&
+        payment_date !== null &&
+        String(payment_date).trim() !== "" &&
+        !parsedPaymentDate
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid payment date.",
+        });
+      }
+    }
+
+    const idempotencyKey = resolveIdempotencyKey(req);
+    const expectedFingerprint = {
+      student_id: student._id,
+      course_id: course._id,
+      batch_id: batch._id,
+      finalAmount: calculations.finalAmount,
+      paidAmount: normalizedPaidAmount,
+    };
+
+    if (idempotencyKey) {
+      const existingReplay = await findIdempotentAdmissionReplay({
         instituteId,
-        student_id,
-        course_id,
-        batch_id,
-
-        course_type:
-          course_type?.trim() ||
-          course.courseType ||
-          "",
-
-        course_fee:
-          calculations.courseFee,
-
-        discount_type:
-          calculations.discountType,
-
-        discount_value:
-          calculations.discountValue,
-
-        is_gst_taken:
-          normalizedIsGstTaken,
-
-        gst_amount:
-          calculations.gstAmount,
-
-        final_amount:
-          calculations.finalAmount,
-
-        admission_fee:
-          calculations.admissionFee,
-
-        paid_amount:
-          normalizedPaidAmount,
-
-        admission_date,
-
-        referral_source:
-          referral_source?.trim() || "",
-
-        status,
-
-        remark:
-          remark?.trim() || "",
+        idempotencyKey,
+        expected: expectedFingerprint,
       });
 
-    const populatedAdmission =
-      await getPopulatedAdmission(
-        admission._id,
-        instituteId
-      );
+      if (existingReplay) {
+        return res.status(200).json({
+          success: true,
+          idempotentReplay: true,
+          message: "Admission created successfully.",
+          data: existingReplay,
+        });
+      }
+    }
 
-    return res.status(201).json({
+    const admissionPayload = {
+      instituteId,
+      student_id: student._id,
+      course_id: course._id,
+      batch_id: batch._id,
+      course_type:
+        course_type?.trim() ||
+        course.courseType ||
+        "",
+      course_fee: calculations.courseFee,
+      discount_type: calculations.discountType,
+      discount_value: calculations.discountValue,
+      is_gst_taken: normalizedIsGstTaken,
+      gst_amount: calculations.gstAmount,
+      final_amount: calculations.finalAmount,
+      admission_fee: calculations.admissionFee,
+      paid_amount: normalizedPaidAmount,
+      admission_date: parsedAdmissionDate,
+      referral_source: referral_source?.trim() || "",
+      status,
+      remark: remark?.trim() || "",
+      ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
+    };
+
+    // Case A: zero initial payment -> create admission only, no Payment record.
+    if (normalizedPaidAmount === 0) {
+      try {
+        const admission = await StudentAdmission.create(admissionPayload);
+        const populatedAdmission = await getPopulatedAdmission(
+          admission._id,
+          instituteId
+        );
+
+        return res.status(201).json({
+          success: true,
+          message: "Admission created successfully.",
+          data: populatedAdmission,
+        });
+      } catch (createError) {
+        if (
+          idempotencyKey &&
+          (isDuplicateKeyError(createError, "institute_admission_idempotency_unique") ||
+            isDuplicateKeyError(createError, "idempotency_key"))
+        ) {
+          const existingReplay = await findIdempotentAdmissionReplay({
+            instituteId,
+            idempotencyKey,
+            expected: expectedFingerprint,
+          });
+          if (existingReplay) {
+            return res.status(200).json({
+              success: true,
+              idempotentReplay: true,
+              message: "Admission created successfully.",
+              data: existingReplay,
+            });
+          }
+        }
+        throw createError;
+      }
+    }
+
+    // Case B: paid_amount > 0 -> create StudentAdmission and initial Verified Payment atomically.
+    const maxReceiptAttempts = 3;
+    let createdAdmissionId = null;
+    let isReplay = false;
+
+    for (let attempt = 0; attempt < maxReceiptAttempts; attempt += 1) {
+      const session = await mongoose.startSession();
+      try {
+        await session.withTransaction(async () => {
+          if (idempotencyKey) {
+            const existing = await StudentAdmission.findOne({
+              instituteId,
+              idempotency_key: idempotencyKey,
+            }).session(session);
+
+            if (existing) {
+              const matchesCoreFields =
+                String(existing.student_id) === String(student._id) &&
+                String(existing.course_id) === String(course._id) &&
+                String(existing.batch_id) === String(batch._id) &&
+                roundCurrency(existing.final_amount) ===
+                  roundCurrency(calculations.finalAmount);
+
+              if (!matchesCoreFields) {
+                throw createLedgerError(
+                  409,
+                  "Idempotency key has already been used for a different admission request."
+                );
+              }
+
+              createdAdmissionId = existing._id;
+              isReplay = true;
+              return;
+            }
+          }
+
+          const [admission] = await StudentAdmission.create(
+            [admissionPayload],
+            { session }
+          );
+
+          const receiptNo = await generateUniqueReceiptNumber(
+            instituteId,
+            session
+          );
+
+          const paymentNotes = course.courseTitle
+            ? `Initial admission payment — ${course.courseTitle}`
+            : "Initial admission payment";
+
+          await Payment.create(
+            [
+              {
+                instituteId,
+                student_id: student._id,
+                admission_id: admission._id,
+                amount: normalizedPaidAmount,
+                payment_date: parsedPaymentDate,
+                payment_mode: normalizedPaymentMode,
+                receipt_no: receiptNo,
+                notes: paymentNotes,
+                status: "Verified",
+                is_initial_payment: true,
+              },
+            ],
+            { session }
+          );
+
+          await syncAdmissionPaidAmount(admission._id, instituteId, session);
+
+          createdAdmissionId = admission._id;
+          isReplay = false;
+        });
+
+        break;
+      } catch (txError) {
+        if (isTransactionUnsupportedError(txError)) {
+          throw createLedgerError(
+            503,
+            "Atomic admission and initial payment creation requires a MongoDB replica set or sharded cluster."
+          );
+        }
+
+        if (
+          idempotencyKey &&
+          (isDuplicateKeyError(txError, "institute_admission_idempotency_unique") ||
+            isDuplicateKeyError(txError, "idempotency_key"))
+        ) {
+          const existingReplay = await findIdempotentAdmissionReplay({
+            instituteId,
+            idempotencyKey,
+            expected: expectedFingerprint,
+          });
+          if (existingReplay) {
+            return res.status(200).json({
+              success: true,
+              idempotentReplay: true,
+              message: "Admission created successfully.",
+              data: existingReplay,
+            });
+          }
+        }
+
+        const isReceiptCollision =
+          isDuplicateKeyError(txError, "institute_receipt_unique") ||
+          isDuplicateKeyError(txError, "receipt_no");
+
+        if (isReceiptCollision && attempt < maxReceiptAttempts - 1) {
+          continue;
+        }
+
+        throw txError;
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    const populatedAdmission = await getPopulatedAdmission(
+      createdAdmissionId,
+      instituteId
+    );
+
+    return res.status(isReplay ? 200 : 201).json({
       success: true,
-      message:
-        "Admission created successfully.",
+      ...(isReplay ? { idempotentReplay: true } : {}),
+      message: "Admission created successfully.",
       data: populatedAdmission,
     });
   } catch (error) {
@@ -794,7 +1113,9 @@ export const updateAdmission = async (
   next
 ) => {
   try {
-    const instituteId = req.institute?.instituteId;
+    const instituteId = requireTrustedInstituteId(req, res);
+    if (!instituteId) return;
+
     const { id } = req.params;
 
     if (!isValidObjectId(id)) {
@@ -825,7 +1146,6 @@ export const updateAdmission = async (
       is_gst_taken,
       gst_amount,
       admission_fee,
-      paid_amount,
       admission_date,
       referral_source,
       status,
@@ -863,8 +1183,11 @@ export const updateAdmission = async (
       });
     }
 
-    const student =
-      await Student.findOne({ _id: resolvedStudentId, instituteId });
+    const [student, course, batch] = await Promise.all([
+      Student.findOne({ _id: resolvedStudentId, instituteId }),
+      Course.findOne({ _id: resolvedCourseId, instituteId }),
+      Batch.findOne({ _id: resolvedBatchId, instituteId }),
+    ]);
 
     if (!student) {
       return res.status(404).json({
@@ -873,18 +1196,12 @@ export const updateAdmission = async (
       });
     }
 
-    const course =
-      await Course.findOne({ _id: resolvedCourseId, instituteId });
-
     if (!course) {
       return res.status(404).json({
         success: false,
         message: "Course not found.",
       });
     }
-
-    const batch =
-      await Batch.findOne({ _id: resolvedBatchId, instituteId });
 
     if (!batch) {
       return res.status(404).json({
@@ -933,92 +1250,93 @@ export const updateAdmission = async (
         ? Number(admission_fee)
         : admission.admission_fee;
 
-    const calculations =
-      calculateAdmissionAmounts({
+    let calculations;
+    try {
+      calculations = calculateAdmissionAmounts({
         courseFee: resolvedCourseFee,
-        discountType:
-          resolvedDiscountType,
-        discountValue:
-          resolvedDiscountValue,
-        isGstTaken:
-          resolvedGstTaken,
-        gstAmount:
-          resolvedGstAmount,
-        admissionFee:
-          resolvedAdmissionFee,
+        discountType: resolvedDiscountType,
+        discountValue: resolvedDiscountValue,
+        isGstTaken: resolvedGstTaken,
+        gstAmount: resolvedGstAmount,
+        admissionFee: resolvedAdmissionFee,
       });
-
-    const resolvedPaidAmount =
-      paid_amount !== undefined
-        ? Math.max(
-            Number(paid_amount) || 0,
-            0
-          )
-        : admission.paid_amount;
-
-    const paidAmountWasChanged =
-      paid_amount !== undefined &&
-      Number(paid_amount) !== Number(admission.paid_amount || 0);
-
-    if (
-      paidAmountWasChanged &&
-      resolvedPaidAmount > calculations.finalAmount
-    ) {
+    } catch (calcError) {
       return res.status(400).json({
         success: false,
-        message:
-          "Paid amount cannot be greater than final amount.",
+        message: calcError.message || "Invalid fee calculation parameters.",
       });
     }
 
-    admission.student_id =
-      resolvedStudentId;
+    // Never accept client-supplied paid_amount as a ledger mutation.
+    // Derive paid_amount from Verified Payment records when ledger data is authoritative,
+    // and protect un-ledgered legacy records from silent destructive reset.
+    const ledgerState = await inspectAdmissionLedgerState(
+      admission,
+      instituteId
+    );
 
-    admission.course_id =
-      resolvedCourseId;
+    let nextPaidAmount = ledgerState.verifiedPaidTotal;
 
-    admission.batch_id =
-      resolvedBatchId;
+    if (ledgerState.ledgerAuthoritative) {
+      if (calculations.finalAmount < ledgerState.verifiedPaidTotal) {
+        return res.status(400).json({
+          success: false,
+          message: `Final amount (₹${calculations.finalAmount.toFixed(
+            2
+          )}) cannot be reduced below already verified payments (₹${ledgerState.verifiedPaidTotal.toFixed(
+            2
+          )}).`,
+        });
+      }
+      nextPaidAmount = ledgerState.verifiedPaidTotal;
+    } else {
+      // Un-ledgered legacy admission (paid_amount > 0 with 0 Payment rows):
+      // preserve recorded paid_amount rather than resetting to 0 or inventing receipts.
+      nextPaidAmount = ledgerState.recordedPaidAmount;
+
+      if (calculations.finalAmount < ledgerState.recordedPaidAmount) {
+        return res.status(400).json({
+          success: false,
+          message: `Final amount (₹${calculations.finalAmount.toFixed(
+            2
+          )}) cannot be reduced below recorded legacy paid amount (₹${ledgerState.recordedPaidAmount.toFixed(
+            2
+          )}). Reconcile legacy payments first.`,
+        });
+      }
+    }
+
+    admission.student_id = resolvedStudentId;
+    admission.course_id = resolvedCourseId;
+    admission.batch_id = resolvedBatchId;
 
     admission.course_type =
       course_type !== undefined
         ? course_type.trim()
         : admission.course_type;
 
-    admission.course_fee =
-      calculations.courseFee;
-
-    admission.discount_type =
-      calculations.discountType;
-
-    admission.discount_value =
-      calculations.discountValue;
-
-    admission.is_gst_taken =
-      resolvedGstTaken;
-
-    admission.gst_amount =
-      calculations.gstAmount;
-
-    admission.final_amount =
-      calculations.finalAmount;
-
-    admission.admission_fee =
-      calculations.admissionFee;
-
-    admission.paid_amount =
-      resolvedPaidAmount;
+    admission.course_fee = calculations.courseFee;
+    admission.discount_type = calculations.discountType;
+    admission.discount_value = calculations.discountValue;
+    admission.is_gst_taken = resolvedGstTaken;
+    admission.gst_amount = calculations.gstAmount;
+    admission.final_amount = calculations.finalAmount;
+    admission.admission_fee = calculations.admissionFee;
+    admission.paid_amount = nextPaidAmount;
 
     if (admission_date !== undefined) {
-      admission.admission_date =
-        admission_date;
+      const parsedDate = parseValidDate(admission_date);
+      if (!parsedDate) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid admission date.",
+        });
+      }
+      admission.admission_date = parsedDate;
     }
 
-    if (
-      referral_source !== undefined
-    ) {
-      admission.referral_source =
-        referral_source.trim();
+    if (referral_source !== undefined) {
+      admission.referral_source = referral_source.trim();
     }
 
     if (status !== undefined) {
@@ -1026,8 +1344,7 @@ export const updateAdmission = async (
     }
 
     if (remark !== undefined) {
-      admission.remark =
-        remark.trim();
+      admission.remark = remark.trim();
     }
 
     await admission.save();
@@ -1037,9 +1354,19 @@ export const updateAdmission = async (
 
     return res.status(200).json({
       success: true,
-      message:
-        "Admission updated successfully.",
+      message: "Admission updated successfully.",
       data: populatedAdmission,
+      ...(ledgerState.hasUnledgeredLegacyBalance
+        ? {
+            legacyLedgerWarning: {
+              detected: true,
+              recordedPaidAmount: ledgerState.recordedPaidAmount,
+              verifiedPaidTotal: ledgerState.verifiedPaidTotal,
+              message:
+                "Legacy admission has a recorded paid amount without matching Payment records. Paid amount was preserved without synthetic payment creation.",
+            },
+          }
+        : {}),
     });
   } catch (error) {
     next(error);

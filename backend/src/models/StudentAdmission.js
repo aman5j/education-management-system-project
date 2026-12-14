@@ -160,7 +160,23 @@ studentAdmissionSchema.add({
     type: mongoose.Schema.Types.ObjectId,
     default: null,
   },
+  idempotency_key: {
+    type: String,
+    trim: true,
+    maxlength: 128,
+  },
 });
+
+studentAdmissionSchema.index(
+  { instituteId: 1, idempotency_key: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      idempotency_key: { $type: "string" },
+    },
+    name: "institute_admission_idempotency_unique",
+  }
+);
 
 const StudentAdmission = mongoose.model(
   "StudentAdmission",
