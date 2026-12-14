@@ -43,6 +43,7 @@ import StudentHelpdesk from "./pages/student/StudentHelpdesk";
 import AdminSupport from "./pages/admin/support/AdminSupport";
 
 import NotesManagement from "./pages/admin/notes/NotesManagement";
+import LiveClasses from "./pages/admin/liveClasses/LiveClasses";
 import StudentNotes from "./pages/student/StudentNotes";
 
 
@@ -517,6 +518,15 @@ const App = () => {
           }
         />
 
+        <Route
+          path="live-classes"
+          element={
+            <PermissionRoute permission="live_classes.view">
+              <LiveClasses />
+            </PermissionRoute>
+          }
+        />
+
       {/* Assignment Routes */}
       <Route
         path="assignments"
@@ -766,6 +776,15 @@ const App = () => {
           element={
             <PermissionRoute permission="notes.view">
               <NotesManagement />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
+          path="live-classes"
+          element={
+            <PermissionRoute permission="live_classes.view">
+              <LiveClasses />
             </PermissionRoute>
           }
         />

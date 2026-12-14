@@ -1,0 +1,201 @@
+import {
+  cancelLiveClassService,
+  createLiveClassService,
+  getFacultyOptionsService,
+  getLiveClassByIdService,
+  getLiveClassSummaryService,
+  listLiveClassesService,
+  moveLiveClassToDraftService,
+  scheduleLiveClassService,
+  updateLiveClassService,
+} from "../services/liveClass/liveClass.service.js";
+import {
+  LiveClassPolicyError,
+  requireTrustedInstituteId,
+} from "../services/liveClass/liveClassPolicy.service.js";
+import { LiveClassProviderError } from "../services/liveClass/providerAdapter.js";
+
+const handleLiveClassError = (res, error, next) => {
+  if (
+    error instanceof LiveClassPolicyError ||
+    error instanceof LiveClassProviderError
+  ) {
+    return res.status(error.statusCode || 400).json({
+      success: false,
+      message: error.message,
+      code: error.code,
+    });
+  }
+
+  return next(error);
+};
+
+export const getLiveClassSummary = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const summary = await getLiveClassSummaryService({
+      instituteId,
+      user: req.user,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { summary },
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const getLiveClassFacultyOptions = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const data = await getFacultyOptionsService({
+      instituteId,
+      user: req.user,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const listLiveClasses = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const data = await listLiveClassesService({
+      instituteId,
+      user: req.user,
+      query: req.query,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const getLiveClassById = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const liveClass = await getLiveClassByIdService({
+      instituteId,
+      user: req.user,
+      liveClassId: req.params.id,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { liveClass },
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const createLiveClass = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const liveClass = await createLiveClassService({
+      instituteId,
+      user: req.user,
+      payload: req.body,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message:
+        liveClass.status === "Scheduled"
+          ? "Live class scheduled successfully."
+          : "Live class saved as draft.",
+      data: { liveClass },
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const updateLiveClass = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const liveClass = await updateLiveClassService({
+      instituteId,
+      user: req.user,
+      liveClassId: req.params.id,
+      payload: req.body,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Live class updated successfully.",
+      data: { liveClass },
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const scheduleLiveClass = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const liveClass = await scheduleLiveClassService({
+      instituteId,
+      user: req.user,
+      liveClassId: req.params.id,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Live class scheduled successfully.",
+      data: { liveClass },
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const moveLiveClassToDraft = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const liveClass = await moveLiveClassToDraftService({
+      instituteId,
+      user: req.user,
+      liveClassId: req.params.id,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Live class moved back to draft.",
+      data: { liveClass },
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const cancelLiveClass = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const liveClass = await cancelLiveClassService({
+      instituteId,
+      user: req.user,
+      liveClassId: req.params.id,
+      cancellationReason: req.body?.cancellationReason,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Live class cancelled successfully.",
+      data: { liveClass },
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};

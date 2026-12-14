@@ -23,6 +23,7 @@ import {
   FiUserCheck,
   FiUserPlus,
   FiUsers,
+  FiVideo,
   FiX,
 } from "react-icons/fi";
 import { HiOutlineBars3 } from "react-icons/hi2";
@@ -91,6 +92,7 @@ const menuSections = [
   {
     title: "Learning",
     items: [
+      { label: "Live Classes", path: "/admin/live-classes", icon: FiVideo, adminOnly: true },
       { label: "Notes", path: "/admin/notes", icon: FiBook },
       { label: "Assignments", path: "/admin/assignments", icon: FiEdit3 },
       {
@@ -215,6 +217,7 @@ const PATH_PERMISSION_MAP = {
   "/admin/communication": "settings.manage",
   "/admin/notes": "notes.view",
   "/admin/assignments": "assignments.view",
+  "/admin/live-classes": "live_classes.view",
   "/admin/support": "settings.manage",
   "/admin/alert-notices": "settings.manage",
   "/admin/website-editor": "website.view",

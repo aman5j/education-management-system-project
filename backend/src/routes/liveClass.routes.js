@@ -1,0 +1,143 @@
+import express from "express";
+
+import {
+  PERMISSIONS,
+  hasPermission,
+} from "../constants/permissions.js";
+import {
+  cancelLiveClass,
+  createLiveClass,
+  getLiveClassById,
+  getLiveClassFacultyOptions,
+  getLiveClassSummary,
+  listLiveClasses,
+  moveLiveClassToDraft,
+  scheduleLiveClass,
+  updateLiveClass,
+} from "../controllers/liveClass.controller.js";
+import {
+  authenticate,
+  authorizeRoles,
+} from "../middleware/auth.middleware.js";
+import { requirePermission } from "../middleware/permission.middleware.js";
+
+const router = express.Router();
+
+const requireAnyLiveClassPermission = (...allowedPermissions) => {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required.",
+      });
+    }
+
+    if (req.user.role === "admin") {
+      return next();
+    }
+
+    if (req.user.role !== "staff") {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have permission to perform this action.",
+      });
+    }
+
+    const assignedRole = req.user.assignedRole;
+    if (
+      !assignedRole ||
+      assignedRole.isActive !== true ||
+      !Array.isArray(assignedRole.permissions)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Your assigned role is missing or inactive.",
+      });
+    }
+
+    const permitted = allowedPermissions.some((permission) =>
+      hasPermission(assignedRole.permissions, permission)
+    );
+
+    if (!permitted) {
+      return res.status(403).json({
+        success: false,
+        message: "You do not have permission to perform this action.",
+      });
+    }
+
+    return next();
+  };
+};
+
+router.use(authenticate);
+router.use(authorizeRoles("admin", "staff"));
+
+router.get(
+  "/summary",
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_VIEW,
+    PERMISSIONS.LIVE_CLASSES_MANAGE
+  ),
+  getLiveClassSummary
+);
+
+router.get(
+  "/faculty-options",
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_VIEW,
+    PERMISSIONS.LIVE_CLASSES_CREATE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE
+  ),
+  getLiveClassFacultyOptions
+);
+
+router.get(
+  "/",
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_VIEW,
+    PERMISSIONS.LIVE_CLASSES_MANAGE
+  ),
+  listLiveClasses
+);
+
+router.get(
+  "/:id",
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_VIEW,
+    PERMISSIONS.LIVE_CLASSES_MANAGE
+  ),
+  getLiveClassById
+);
+
+router.post(
+  "/",
+  requirePermission(PERMISSIONS.LIVE_CLASSES_CREATE),
+  createLiveClass
+);
+
+router.put(
+  "/:id",
+  requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
+  updateLiveClass
+);
+
+router.patch(
+  "/:id/schedule",
+  requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
+  scheduleLiveClass
+);
+
+router.patch(
+  "/:id/draft",
+  requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
+  moveLiveClassToDraft
+);
+
+router.patch(
+  "/:id/cancel",
+  requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
+  cancelLiveClass
+);
+
+export default router;

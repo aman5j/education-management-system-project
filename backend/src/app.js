@@ -77,6 +77,7 @@ import supportRoutes from "./routes/support.routes.js";
 import practiceRoutes from "./routes/practice.routes.js";
 import notesRoutes from "./routes/notes.routes.js";
 import assignmentRoutes from "./routes/assignment.routes.js";
+import liveClassRoutes from "./routes/liveClass.routes.js";
 
 /* Website Editor routes */
 import websiteHeaderRoutes from "./routes/websiteHeader.routes.js";
@@ -584,6 +585,7 @@ app.use("/api/student-portal", studentPortalRoutes);
 app.use("/api/exam-access-requests", examAccessRoutes);
 app.use("/api/notes", notesRoutes);
 app.use("/api/assignments", assignmentRoutes);
+app.use("/api/live-classes", liveClassRoutes);
 
 
 

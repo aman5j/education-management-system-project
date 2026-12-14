@@ -1,0 +1,734 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  FiCalendar,
+  FiCheckCircle,
+  FiClock,
+  FiEdit2,
+  FiEye,
+  FiLayers,
+  FiPlus,
+  FiRadio,
+  FiRefreshCw,
+  FiRotateCcw,
+  FiSearch,
+  FiSend,
+  FiSlash,
+  FiVideo,
+  FiXCircle,
+} from "react-icons/fi";
+
+import Pagination from "../../../components/common/Pagination";
+import { useAuth } from "../../../context/AuthContext";
+import { getBatches } from "../../../services/batchService";
+import { getCourses } from "../../../services/courseService";
+import {
+  cancelLiveClass,
+  createLiveClass,
+  getLiveClass,
+  getLiveClassFacultyOptions,
+  getLiveClasses,
+  moveLiveClassToDraft,
+  scheduleLiveClass,
+  updateLiveClass,
+} from "../../../services/liveClassService";
+import notification, {
+  getApiErrorMessage,
+} from "../../../utils/notification";
+import { hasPermission } from "../../../utils/permissions";
+import CancelLiveClassModal from "./CancelLiveClassModal";
+import LiveClassFormModal from "./LiveClassFormModal";
+import ViewLiveClassModal from "./ViewLiveClassModal";
+import {
+  DEFAULT_LIVE_CLASS_SUMMARY,
+  DEFAULT_PAGINATION,
+  buildLocalDateBoundsUtc,
+  formatScheduleDateTime,
+  getId,
+  getResponseData,
+  getStatusClassName,
+} from "./liveClassHelpers";
+import "../../../styles/LiveClasses.css";
+
+export default function LiveClasses() {
+  const { user } = useAuth();
+
+  const canCreate = hasPermission(user, "live_classes.create");
+  const canManage = hasPermission(user, "live_classes.manage");
+
+  const [liveClasses, setLiveClasses] = useState([]);
+  const [summary, setSummary] = useState(DEFAULT_LIVE_CLASS_SUMMARY);
+  const [pagination, setPagination] = useState(DEFAULT_PAGINATION);
+
+  const [courses, setCourses] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [facultyOptions, setFacultyOptions] = useState([]);
+  const [canAssignOthers, setCanAssignOthers] = useState(false);
+
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [courseFilter, setCourseFilter] = useState("");
+  const [batchFilter, setBatchFilter] = useState("");
+  const [facultyFilter, setFacultyFilter] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [actionId, setActionId] = useState("");
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingClass, setEditingClass] = useState(null);
+  const [viewingClass, setViewingClass] = useState(null);
+  const [cancellingClass, setCancellingClass] = useState(null);
+
+  const loadReferenceData = useCallback(async () => {
+    try {
+      const [coursesRes, batchesRes, facultyRes] = await Promise.all([
+        getCourses({ page: 1, limit: 100 }),
+        getBatches({ page: 1, limit: 100 }),
+        getLiveClassFacultyOptions(),
+      ]);
+
+      const courseRoot = getResponseData(coursesRes);
+      setCourses(
+        Array.isArray(courseRoot)
+          ? courseRoot
+          : Array.isArray(courseRoot?.courses)
+            ? courseRoot.courses
+            : []
+      );
+
+      const batchRoot = getResponseData(batchesRes);
+      setBatches(Array.isArray(batchRoot?.batches) ? batchRoot.batches : []);
+
+      const facultyRoot = getResponseData(facultyRes);
+      setFacultyOptions(
+        Array.isArray(facultyRoot?.faculty) ? facultyRoot.faculty : []
+      );
+      setCanAssignOthers(Boolean(facultyRoot?.canAssignOthers));
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+    }
+  }, []);
+
+  const loadLiveClasses = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = { page, limit };
+
+      if (debouncedSearch.trim()) {
+        params.search = debouncedSearch.trim();
+      }
+      if (statusFilter) {
+        params.status = statusFilter;
+      }
+      if (courseFilter) {
+        params.course_id = courseFilter;
+      }
+      if (batchFilter) {
+        params.batch_id = batchFilter;
+      }
+      if (facultyFilter) {
+        params.facultyId = facultyFilter;
+      }
+      if (dateFilter) {
+        const bounds = buildLocalDateBoundsUtc(dateFilter);
+        if (bounds) {
+          params.dateFrom = bounds.dateFrom;
+          params.dateTo = bounds.dateTo;
+        }
+      }
+
+      const response = await getLiveClasses(params);
+      const data = getResponseData(response);
+
+      setLiveClasses(
+        Array.isArray(data?.liveClasses) ? data.liveClasses : []
+      );
+      setPagination(data?.pagination || DEFAULT_PAGINATION);
+      setSummary(data?.summary || DEFAULT_LIVE_CLASS_SUMMARY);
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+      setLiveClasses([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    page,
+    limit,
+    debouncedSearch,
+    statusFilter,
+    courseFilter,
+    batchFilter,
+    facultyFilter,
+    dateFilter,
+  ]);
+
+  useEffect(() => {
+    loadReferenceData();
+  }, [loadReferenceData]);
+
+  useEffect(() => {
+    loadLiveClasses();
+  }, [loadLiveClasses]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [
+    debouncedSearch,
+    statusFilter,
+    courseFilter,
+    batchFilter,
+    facultyFilter,
+    dateFilter,
+  ]);
+
+  const filteredBatchOptions = useMemo(() => {
+    if (!courseFilter) return batches;
+    return batches.filter(
+      (batch) => getId(batch.course_id) === String(courseFilter)
+    );
+  }, [batches, courseFilter]);
+
+  const isFiltered = Boolean(
+    search.trim() ||
+      statusFilter ||
+      courseFilter ||
+      batchFilter ||
+      facultyFilter ||
+      dateFilter
+  );
+
+  const clearFilters = () => {
+    setSearch("");
+    setDebouncedSearch("");
+    setStatusFilter("");
+    setCourseFilter("");
+    setBatchFilter("");
+    setFacultyFilter("");
+    setDateFilter("");
+  };
+
+  const handleOpenCreate = () => {
+    setEditingClass(null);
+    setFormOpen(true);
+  };
+
+  const handleOpenEdit = async (item) => {
+    setActionId(item.id);
+    try {
+      const response = await getLiveClass(item.id);
+      const data = getResponseData(response);
+      setEditingClass(data?.liveClass || item);
+      setFormOpen(true);
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+    } finally {
+      setActionId("");
+    }
+  };
+
+  const handleViewClass = async (item) => {
+    setActionId(item.id);
+    try {
+      const response = await getLiveClass(item.id);
+      const data = getResponseData(response);
+      setViewingClass(data?.liveClass || item);
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+    } finally {
+      setActionId("");
+    }
+  };
+
+  const handleFormSubmit = async (payload) => {
+    setSaving(true);
+    try {
+      if (editingClass) {
+        await updateLiveClass(editingClass.id, payload);
+        notification.success("Live class updated successfully.");
+      } else {
+        await createLiveClass(payload);
+        notification.success(
+          payload.status === "Scheduled"
+            ? "Live class scheduled successfully."
+            : "Live class saved as draft."
+        );
+      }
+      setFormOpen(false);
+      setEditingClass(null);
+      await loadLiveClasses();
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleScheduleDraft = async (item) => {
+    setActionId(item.id);
+    try {
+      await scheduleLiveClass(item.id);
+      notification.success("Live class scheduled successfully.");
+      await loadLiveClasses();
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+    } finally {
+      setActionId("");
+    }
+  };
+
+  const handleMoveToDraft = async (item) => {
+    setActionId(item.id);
+    try {
+      await moveLiveClassToDraft(item.id);
+      notification.success("Live class moved back to draft.");
+      await loadLiveClasses();
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+    } finally {
+      setActionId("");
+    }
+  };
+
+  const handleConfirmCancel = async (item, reason) => {
+    setSaving(true);
+    try {
+      await cancelLiveClass(item.id, reason);
+      notification.success("Live class cancelled.");
+      setCancellingClass(null);
+      await loadLiveClasses();
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const summaryCards = [
+    {
+      label: "Total Classes",
+      value: summary.total,
+      filterValue: "",
+      tone: "blue",
+      Icon: FiLayers,
+    },
+    {
+      label: "Upcoming",
+      value: summary.upcoming,
+      filterValue: "Scheduled",
+      tone: "indigo",
+      Icon: FiClock,
+    },
+    {
+      label: "Live",
+      value: summary.live,
+      filterValue: "Live",
+      tone: "green",
+      Icon: FiRadio,
+    },
+    {
+      label: "Completed",
+      value: summary.completed,
+      filterValue: "Completed",
+      tone: "teal",
+      Icon: FiCheckCircle,
+    },
+    {
+      label: "Cancelled",
+      value: summary.cancelled,
+      filterValue: "Cancelled",
+      tone: "red",
+      Icon: FiXCircle,
+    },
+  ];
+
+  return (
+    <div className="lc-page">
+      <div className="page-header">
+        <div>
+          <h1>Live Classes</h1>
+          <p className="page-subtitle">
+            Create, schedule, reschedule, and manage live class sessions by
+            course, batch, and faculty.
+          </p>
+        </div>
+
+        <div className="lc-header-actions">
+          <button
+            type="button"
+            className="lc-btn"
+            onClick={loadLiveClasses}
+            disabled={loading}
+          >
+            <FiRefreshCw className={loading ? "lc-spin" : ""} /> Refresh
+          </button>
+
+          {canCreate && (
+            <button
+              type="button"
+              className="lc-btn lc-primary"
+              onClick={handleOpenCreate}
+            >
+              <FiPlus /> Create Live Class
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="lc-stats">
+        {summaryCards.map(({ label, value, filterValue, tone, Icon }) => {
+          const active = statusFilter === filterValue && (filterValue !== "" || !statusFilter);
+          return (
+            <article
+              key={label}
+              className={`dashboard-stat-card ${
+                statusFilter === filterValue ? "is-active" : ""
+              }`}
+              role="button"
+              tabIndex={0}
+              aria-pressed={active}
+              onClick={() => setStatusFilter(filterValue)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  setStatusFilter(filterValue);
+                }
+              }}
+            >
+              <div className="stat-card-top">
+                <div className={`stat-icon stat-icon-${tone}`}>
+                  <Icon />
+                </div>
+              </div>
+              <div className="stat-card-body">
+                <span className="stat-card-title">{label}</span>
+                <strong className="stat-card-value">{value ?? 0}</strong>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      <div className="common-card">
+        <div className="panel-header" style={{ display: "block" }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 10,
+            }}
+          >
+            <h3>
+              Live Classes ({pagination.total || 0})
+              {summary.draft > 0 ? ` • ${summary.draft} Drafts` : ""}
+            </h3>
+          </div>
+
+          <div className="lc-filters">
+            <div className="lc-filter-control">
+              <FiSearch />
+              <input
+                type="search"
+                placeholder="Search by class title"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                aria-label="Search live classes"
+              />
+            </div>
+
+            <div className="lc-filter-control">
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+                aria-label="Filter by status"
+              >
+                <option value="">All statuses</option>
+                <option value="Draft">Draft</option>
+                <option value="Scheduled">Scheduled (Upcoming)</option>
+                <option value="Live">Live</option>
+                <option value="Completed">Completed</option>
+                <option value="Cancelled">Cancelled</option>
+              </select>
+            </div>
+
+            <div className="lc-filter-control">
+              <select
+                value={courseFilter}
+                onChange={(event) => {
+                  const nextCourse = event.target.value;
+                  setCourseFilter(nextCourse);
+                  setBatchFilter("");
+                }}
+                aria-label="Filter by course"
+              >
+                <option value="">All courses</option>
+                {courses.map((course) => (
+                  <option key={getId(course)} value={getId(course)}>
+                    {course.courseTitle}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lc-filter-control">
+              <select
+                value={batchFilter}
+                onChange={(event) => setBatchFilter(event.target.value)}
+                aria-label="Filter by batch"
+              >
+                <option value="">All batches</option>
+                {filteredBatchOptions.map((batch) => (
+                  <option key={getId(batch)} value={getId(batch)}>
+                    {batch.batch_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lc-filter-control">
+              <select
+                value={facultyFilter}
+                onChange={(event) => setFacultyFilter(event.target.value)}
+                aria-label="Filter by faculty"
+              >
+                <option value="">All faculty</option>
+                {facultyOptions.map((faculty) => (
+                  <option key={faculty.id} value={faculty.id}>
+                    {faculty.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lc-filter-control">
+              <FiCalendar />
+              <input
+                type="date"
+                value={dateFilter}
+                onChange={(event) => setDateFilter(event.target.value)}
+                aria-label="Filter by date"
+              />
+            </div>
+
+            {isFiltered && (
+              <button
+                type="button"
+                className="lc-btn"
+                onClick={clearFilters}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="lc-empty">Loading live classes...</div>
+        ) : liveClasses.length === 0 ? (
+          <div className="lc-empty">
+            <FiVideo />
+            <strong>No live classes found</strong>
+            <span>
+              {isFiltered
+                ? "Try changing or clearing your active filters."
+                : "Click Create Live Class to schedule your first session."}
+            </span>
+          </div>
+        ) : (
+          <div className="common-table-wrapper">
+            <table className="common-table">
+              <thead>
+                <tr>
+                  <th>Class</th>
+                  <th>Course &amp; Subject</th>
+                  <th>Batch</th>
+                  <th>Faculty</th>
+                  <th>Scheduled Time</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {liveClasses.map((item) => {
+                  const busy = actionId === item.id;
+                  const editable = ["Draft", "Scheduled"].includes(item.status);
+
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <strong className="tabletitle">{item.title}</strong>
+                        {item.description && (
+                          <p className="lc-desc">{item.description}</p>
+                        )}
+                      </td>
+
+                      <td>
+                        <strong className="tabletitle">
+                          {item.course?.title || "—"}
+                        </strong>
+                        <small className="lc-sub">
+                          {item.subject?.name || "General course class"}
+                        </small>
+                      </td>
+
+                      <td>
+                        <strong className="tabletitle">
+                          {item.batch?.name || "—"}
+                        </strong>
+                        {item.batch?.status && (
+                          <small className="lc-sub">{item.batch.status}</small>
+                        )}
+                      </td>
+
+                      <td>
+                        <strong className="tabletitle">
+                          {item.faculty?.name || "—"}
+                        </strong>
+                        {item.faculty?.role && (
+                          <small className="lc-sub">{item.faculty.role}</small>
+                        )}
+                      </td>
+
+                      <td>
+                        <div>{formatScheduleDateTime(item.scheduledStartAt)}</div>
+                        <small className="lc-sub">
+                          to {formatScheduleDateTime(item.scheduledEndAt)}
+                        </small>
+                      </td>
+
+                      <td>
+                        <span
+                          className={`lc-status ${getStatusClassName(
+                            item.status
+                          )}`}
+                        >
+                          {item.status}
+                        </span>
+                      </td>
+
+                      <td>
+                        <div className="lc-actions">
+                          <button
+                            type="button"
+                            className="tablebtn"
+                            onClick={() => handleViewClass(item)}
+                            disabled={busy}
+                          >
+                            <FiEye /> View
+                          </button>
+
+                          {canManage && editable && (
+                            <button
+                              type="button"
+                              className="tablebtn accept"
+                              onClick={() => handleOpenEdit(item)}
+                              disabled={busy}
+                            >
+                              <FiEdit2 /> Edit
+                            </button>
+                          )}
+
+                          {canManage && item.status === "Draft" && (
+                            <button
+                              type="button"
+                              className="tablebtn pending"
+                              onClick={() => handleScheduleDraft(item)}
+                              disabled={busy}
+                            >
+                              <FiSend /> Schedule
+                            </button>
+                          )}
+
+                          {canManage && item.status === "Scheduled" && (
+                            <button
+                              type="button"
+                              className="tablebtn"
+                              onClick={() => handleMoveToDraft(item)}
+                              disabled={busy}
+                            >
+                              <FiRotateCcw /> Draft
+                            </button>
+                          )}
+
+                          {canManage && editable && (
+                            <button
+                              type="button"
+                              className="tablebtn cancle"
+                              onClick={() => setCancellingClass(item)}
+                              disabled={busy}
+                            >
+                              <FiSlash /> Cancel
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <Pagination
+          page={page}
+          totalPages={pagination.totalPages || 0}
+          total={pagination.total || 0}
+          itemCount={liveClasses.length}
+          itemLabel="live classes"
+          limit={limit}
+          loading={loading}
+          onPageChange={setPage}
+          onLimitChange={(nextLimit) => {
+            setLimit(nextLimit);
+            setPage(1);
+          }}
+        />
+      </div>
+
+      <LiveClassFormModal
+        open={formOpen}
+        editingClass={editingClass}
+        courses={courses}
+        facultyOptions={facultyOptions}
+        canAssignOthers={canAssignOthers}
+        currentUserId={user?._id || user?.id}
+        saving={saving}
+        onClose={() => {
+          if (!saving) {
+            setFormOpen(false);
+            setEditingClass(null);
+          }
+        }}
+        onSubmit={handleFormSubmit}
+      />
+
+      <ViewLiveClassModal
+        liveClass={viewingClass}
+        onClose={() => setViewingClass(null)}
+      />
+
+      <CancelLiveClassModal
+        liveClass={cancellingClass}
+        saving={saving}
+        onClose={() => {
+          if (!saving) setCancellingClass(null);
+        }}
+        onConfirm={handleConfirmCancel}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,59 @@
+import api from "./api";
+
+export const getLiveClasses = (params = {}) =>
+  api.get("/live-classes", {
+    params,
+    silent: true,
+  });
+
+export const getLiveClassSummary = () =>
+  api.get("/live-classes/summary", {
+    silent: true,
+  });
+
+export const getLiveClassFacultyOptions = () =>
+  api.get("/live-classes/faculty-options", {
+    silent: true,
+  });
+
+export const getLiveClass = (id) =>
+  api.get(`/live-classes/${id}`, {
+    silent: true,
+  });
+
+export const createLiveClass = (payload) =>
+  api.post("/live-classes", payload, {
+    silent: true,
+  });
+
+export const updateLiveClass = (id, payload) =>
+  api.put(`/live-classes/${id}`, payload, {
+    silent: true,
+  });
+
+export const scheduleLiveClass = (id) =>
+  api.patch(
+    `/live-classes/${id}/schedule`,
+    {},
+    {
+      silent: true,
+    }
+  );
+
+export const moveLiveClassToDraft = (id) =>
+  api.patch(
+    `/live-classes/${id}/draft`,
+    {},
+    {
+      silent: true,
+    }
+  );
+
+export const cancelLiveClass = (id, cancellationReason) =>
+  api.patch(
+    `/live-classes/${id}/cancel`,
+    { cancellationReason },
+    {
+      silent: true,
+    }
+  );
