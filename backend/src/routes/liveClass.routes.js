@@ -12,8 +12,11 @@ import {
   getLiveClassById,
   getLiveClassFacultyOptions,
   getLiveClassSummary,
+  getStudentLiveClassById,
+  getStudentLiveClassSummary,
   joinLiveClass,
   listLiveClasses,
+  listStudentLiveClasses,
   moveLiveClassToDraft,
   provisionLiveClassMeeting,
   scheduleLiveClass,
@@ -76,6 +79,20 @@ const requireAnyLiveClassPermission = (...allowedPermissions) => {
 };
 
 router.use(authenticate);
+
+// Student-only read routes (strictly before admin/staff middleware and :id routes).
+router.get(
+  "/student/summary",
+  authorizeRoles("student"),
+  getStudentLiveClassSummary
+);
+router.get("/student", authorizeRoles("student"), listStudentLiveClasses);
+router.get(
+  "/student/:id",
+  authorizeRoles("student"),
+  getStudentLiveClassById
+);
+
 router.use(authorizeRoles("admin", "staff"));
 
 router.get(

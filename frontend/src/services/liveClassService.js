@@ -94,3 +94,19 @@ export const endLiveClass = (id) =>
       silent: true,
     }
   );
+
+export const getStudentLiveClasses = (params = {}) =>
+  api.get("/live-classes/student", {
+    params,
+    silent: true,
+  });
+
+export const getStudentLiveClassSummary = () =>
+  api.get("/live-classes/student/summary", {
+    silent: true,
+  });
+
+export const getStudentLiveClass = (id) =>
+  api.get(`/live-classes/student/${id}`, {
+    silent: true,
+  });

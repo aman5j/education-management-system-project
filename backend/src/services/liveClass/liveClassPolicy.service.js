@@ -408,9 +408,9 @@ export const canUserConductLiveClass = ({ user, liveClass }) =>
     ],
   });
 
-export const assertStudentEligibleForLiveClass = async (
-  { instituteId, user, liveClassId },
-  models = { Student, LiveClass, StudentAdmission }
+const loadValidatedStudentRecord = async (
+  { instituteId, user },
+  models = { Student }
 ) => {
   if (!isValidObjectId(instituteId)) {
     throw new LiveClassPolicyError("Valid instituteId is required.", {
@@ -433,6 +433,13 @@ export const assertStudentEligibleForLiveClass = async (
     });
   }
 
+  if (user.status && user.status !== "active") {
+    throw new LiveClassPolicyError("Your student login account is suspended.", {
+      statusCode: 403,
+      code: "STUDENT_ACCOUNT_SUSPENDED",
+    });
+  }
+
   if (!isValidObjectId(user.studentRecord)) {
     throw new LiveClassPolicyError(
       "Student login account is not linked to a student record.",
@@ -443,21 +450,12 @@ export const assertStudentEligibleForLiveClass = async (
     );
   }
 
-  if (!isValidObjectId(liveClassId)) {
-    throw new LiveClassPolicyError("A valid liveClassId is required.", {
-      statusCode: 400,
-      code: "INVALID_LIVE_CLASS_ID",
-    });
-  }
-
-  const [student, liveClass] = await Promise.all([
-    models.Student.findOne({ _id: user.studentRecord, instituteId })
-      .select("_id status")
-      .lean(),
-    models.LiveClass.findOne({ _id: liveClassId, instituteId })
-      .select("_id course_id batch_id status scheduledStartAt scheduledEndAt")
-      .lean(),
-  ]);
+  const student = await models.Student.findOne({
+    _id: user.studentRecord,
+    instituteId,
+  })
+    .select("_id status")
+    .lean();
 
   if (!student) {
     throw new LiveClassPolicyError("Student record not found for this institute.", {
@@ -472,6 +470,54 @@ export const assertStudentEligibleForLiveClass = async (
       code: "INACTIVE_STUDENT",
     });
   }
+
+  return student;
+};
+
+export const resolveActiveStudentAdmissionPairs = async (
+  { instituteId, user },
+  models = { Student, StudentAdmission }
+) => {
+  const student = await loadValidatedStudentRecord({ instituteId, user }, models);
+
+  const admissions = await models.StudentAdmission.find({
+    instituteId,
+    student_id: student._id,
+    status: "Active",
+  })
+    .select("_id student_id course_id batch_id status")
+    .lean();
+
+  if (!admissions || admissions.length === 0) {
+    throw new LiveClassPolicyError(
+      "An active course and batch admission is required to access Live Classes.",
+      {
+        statusCode: 403,
+        code: "ACTIVE_ADMISSION_REQUIRED",
+      }
+    );
+  }
+
+  return { student, admissions };
+};
+
+export const assertStudentEligibleForLiveClass = async (
+  { instituteId, user, liveClassId },
+  models = { Student, LiveClass, StudentAdmission }
+) => {
+  if (!isValidObjectId(liveClassId)) {
+    throw new LiveClassPolicyError("A valid liveClassId is required.", {
+      statusCode: 400,
+      code: "INVALID_LIVE_CLASS_ID",
+    });
+  }
+
+  const [student, liveClass] = await Promise.all([
+    loadValidatedStudentRecord({ instituteId, user }, models),
+    models.LiveClass.findOne({ _id: liveClassId, instituteId })
+      .select("_id course_id batch_id status scheduledStartAt scheduledEndAt")
+      .lean(),
+  ]);
 
   if (!liveClass) {
     throw new LiveClassPolicyError("Live class not found for this institute.", {

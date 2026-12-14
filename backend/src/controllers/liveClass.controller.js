@@ -6,8 +6,11 @@ import {
   getFacultyOptionsService,
   getLiveClassByIdService,
   getLiveClassSummaryService,
+  getStudentLiveClassByIdService,
+  getStudentLiveClassSummaryService,
   joinLiveClassService,
   listLiveClassesService,
+  listStudentLiveClassesService,
   moveLiveClassToDraftService,
   retryLiveClassProvisioningService,
   scheduleLiveClassService,
@@ -298,6 +301,59 @@ export const endLiveClass = async (req, res, next) => {
       success: true,
       message:
         "Live class marked as completed in EMS. Note: ending the EMS session does not disconnect an ongoing Google Meet call.",
+      data: { liveClass },
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const getStudentLiveClassSummary = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const summary = await getStudentLiveClassSummaryService({
+      instituteId,
+      user: req.user,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { summary },
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const listStudentLiveClasses = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const data = await listStudentLiveClassesService({
+      instituteId,
+      user: req.user,
+      query: req.query,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const getStudentLiveClassById = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const liveClass = await getStudentLiveClassByIdService({
+      instituteId,
+      user: req.user,
+      liveClassId: req.params.id,
+    });
+
+    return res.status(200).json({
+      success: true,
       data: { liveClass },
     });
   } catch (error) {

@@ -44,6 +44,7 @@ import AdminSupport from "./pages/admin/support/AdminSupport";
 
 import NotesManagement from "./pages/admin/notes/NotesManagement";
 import LiveClasses from "./pages/admin/liveClasses/LiveClasses";
+import StudentLiveClasses from "./pages/student/StudentLiveClasses";
 import StudentNotes from "./pages/student/StudentNotes";
 
 
@@ -969,6 +970,7 @@ const App = () => {
         {/* <Route path="courses" element={<StudentCourses />} /> */}
 
         <Route path="courses" element={<StudentCourses />} />
+        <Route path="live-classes" element={<StudentLiveClasses />} />
         <Route
           path="courses/:admissionId"
           element={<StudentCourseDetails />}

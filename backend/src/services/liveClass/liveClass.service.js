@@ -20,11 +20,13 @@ import {
 } from "./googleOAuth.service.js";
 import {
   LiveClassPolicyError,
+  assertStudentEligibleForLiveClass,
   assertValidLiveClassStatusTransition,
   assertWithinLiveClassStartWindow,
   canUserAccessLiveClass,
   canUserConductLiveClass,
   parseUtcScheduleRange,
+  resolveActiveStudentAdmissionPairs,
   validateLiveClassReferences,
 } from "./liveClassPolicy.service.js";
 import {
@@ -1893,4 +1895,264 @@ export const endLiveClassService = async (
   ).lean();
 
   return serializeLiveClass(hydrated);
+};
+
+// ==========================================
+// STUDENT PORTAL READ-ONLY SERVICES (Phase 5)
+// ==========================================
+
+export const STUDENT_VISIBLE_LIVE_CLASS_STATUSES = Object.freeze([
+  "Scheduled",
+  "Live",
+  "Completed",
+]);
+
+const STUDENT_LIVE_CLASS_PROJECTION =
+  "_id title description course_id subject_id batch_id facultyId scheduledStartAt scheduledEndAt actualStartedAt actualEndedAt status provider createdAt updatedAt";
+
+const populateStudentLiveClassQuery = (query, instituteId) =>
+  query
+    .select(STUDENT_LIVE_CLASS_PROJECTION)
+    .populate({
+      path: "course_id",
+      select: "courseTitle courseType",
+      match: { instituteId },
+    })
+    .populate({
+      path: "subject_id",
+      select: "subjectName subjectCode",
+      match: { instituteId },
+    })
+    .populate({
+      path: "batch_id",
+      select: "batch_name status",
+      match: { instituteId },
+    })
+    .populate({
+      path: "facultyId",
+      select: "name role",
+      match: { instituteId },
+    });
+
+export const serializeStudentLiveClass = (item) => {
+  if (!item) return null;
+
+  return {
+    id: String(item._id),
+    title: item.title,
+    description: item.description || "",
+    course: item.course_id
+      ? {
+          id: String(item.course_id._id || item.course_id),
+          title: item.course_id.courseTitle || "",
+          type: item.course_id.courseType || "",
+        }
+      : null,
+    subject: item.subject_id
+      ? {
+          id: String(item.subject_id._id || item.subject_id),
+          name: item.subject_id.subjectName || "",
+          code: item.subject_id.subjectCode || "",
+        }
+      : null,
+    batch: item.batch_id
+      ? {
+          id: String(item.batch_id._id || item.batch_id),
+          name: item.batch_id.batch_name || "",
+          status: item.batch_id.status || "",
+        }
+      : null,
+    faculty: item.facultyId
+      ? {
+          id: String(item.facultyId._id || item.facultyId),
+          name: item.facultyId.name || "",
+          role: item.facultyId.role || "",
+        }
+      : null,
+    scheduledStartAt: item.scheduledStartAt,
+    scheduledEndAt: item.scheduledEndAt,
+    actualStartedAt: item.actualStartedAt || null,
+    actualEndedAt: item.actualEndedAt || null,
+    status: item.status,
+    provider: item.provider,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  };
+};
+
+const buildStudentEligibilityFilter = ({ instituteId, admissions }) => ({
+  instituteId,
+  status: { $in: STUDENT_VISIBLE_LIVE_CLASS_STATUSES },
+  $or: admissions.map((adm) => ({
+    course_id: adm.course_id,
+    batch_id: adm.batch_id,
+  })),
+});
+
+const computeStudentLiveClassSummary = async ({ instituteId, admissions }) => {
+  const baseFilter = buildStudentEligibilityFilter({ instituteId, admissions });
+
+  const grouped = await LiveClass.aggregate([
+    { $match: baseFilter },
+    {
+      $group: {
+        _id: "$status",
+        count: { $sum: 1 },
+      },
+    },
+  ]);
+
+  const counts = new Map(
+    grouped.map((entry) => [entry._id, Number(entry.count) || 0])
+  );
+
+  const live = counts.get("Live") || 0;
+  const upcoming = counts.get("Scheduled") || 0;
+  const completed = counts.get("Completed") || 0;
+
+  return {
+    live,
+    upcoming,
+    completed,
+    total: live + upcoming + completed,
+  };
+};
+
+export const getStudentLiveClassSummaryService = async ({
+  instituteId,
+  user,
+}) => {
+  const { admissions } = await resolveActiveStudentAdmissionPairs({
+    instituteId,
+    user,
+  });
+
+  return computeStudentLiveClassSummary({ instituteId, admissions });
+};
+
+export const listStudentLiveClassesService = async ({
+  instituteId,
+  user,
+  query = {},
+}) => {
+  const { admissions } = await resolveActiveStudentAdmissionPairs({
+    instituteId,
+    user,
+  });
+
+  const {
+    search = "",
+    status = "",
+    date = "",
+    dateFrom = "",
+    dateTo = "",
+    page = 1,
+    limit = 10,
+  } = query;
+
+  const currentPage = Math.max(1, Number(page) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number(limit) || 10));
+  const skip = (currentPage - 1) * pageSize;
+
+  const filter = buildStudentEligibilityFilter({ instituteId, admissions });
+
+  if (status) {
+    if (!STUDENT_VISIBLE_LIVE_CLASS_STATUSES.includes(status)) {
+      throw new LiveClassPolicyError("Invalid student live class status filter.", {
+        statusCode: 400,
+        code: "INVALID_STATUS_FILTER",
+      });
+    }
+    filter.status = status;
+  }
+
+  if (dateFrom || dateTo) {
+    const startBound = dateFrom ? new Date(dateFrom) : null;
+    const endBound = dateTo ? new Date(dateTo) : null;
+
+    if (startBound && Number.isNaN(startBound.getTime())) {
+      throw new LiveClassPolicyError("Invalid dateFrom filter.", {
+        statusCode: 400,
+        code: "INVALID_DATE_FILTER",
+      });
+    }
+
+    if (endBound && Number.isNaN(endBound.getTime())) {
+      throw new LiveClassPolicyError("Invalid dateTo filter.", {
+        statusCode: 400,
+        code: "INVALID_DATE_FILTER",
+      });
+    }
+
+    filter.scheduledStartAt = {};
+    if (startBound) filter.scheduledStartAt.$gte = startBound;
+    if (endBound) filter.scheduledStartAt.$lte = endBound;
+  } else if (date) {
+    const { start, end } = parseDayDateBoundsUtc(date);
+    filter.scheduledStartAt = {
+      $gte: start,
+      $lt: end,
+    };
+  }
+
+  const trimmedSearch = String(search).trim();
+  if (trimmedSearch) {
+    filter.title = {
+      $regex: escapeRegex(trimmedSearch),
+      $options: "i",
+    };
+  }
+
+  const [items, total, summary] = await Promise.all([
+    populateStudentLiveClassQuery(
+      LiveClass.find(filter)
+        .sort({ scheduledStartAt: 1, createdAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(pageSize),
+      instituteId
+    ).lean(),
+    LiveClass.countDocuments(filter),
+    computeStudentLiveClassSummary({ instituteId, admissions }),
+  ]);
+
+  return {
+    liveClasses: items.map(serializeStudentLiveClass),
+    pagination: {
+      total,
+      page: currentPage,
+      limit: pageSize,
+      totalPages: Math.ceil(total / pageSize),
+    },
+    summary,
+  };
+};
+
+export const getStudentLiveClassByIdService = async ({
+  instituteId,
+  user,
+  liveClassId,
+}) => {
+  await assertStudentEligibleForLiveClass({
+    instituteId,
+    user,
+    liveClassId,
+  });
+
+  const liveClass = await populateStudentLiveClassQuery(
+    LiveClass.findOne({
+      _id: liveClassId,
+      instituteId,
+      status: { $in: STUDENT_VISIBLE_LIVE_CLASS_STATUSES },
+    }),
+    instituteId
+  ).lean();
+
+  if (!liveClass) {
+    throw new LiveClassPolicyError("Live class not found.", {
+      statusCode: 404,
+      code: "LIVE_CLASS_NOT_FOUND",
+    });
+  }
+
+  return serializeStudentLiveClass(liveClass);
 };
