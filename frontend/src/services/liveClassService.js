@@ -16,6 +16,11 @@ export const getLiveClassFacultyOptions = () =>
     silent: true,
   });
 
+export const getLiveClassAcademicOptions = () =>
+  api.get("/live-classes/academic-options", {
+    silent: true,
+  });
+
 export const getLiveClass = (id) =>
   api.get(`/live-classes/${id}`, {
     silent: true,

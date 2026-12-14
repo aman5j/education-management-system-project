@@ -17,3 +17,16 @@ export const hasPermission = (user, permission) => {
 
 export const hasAnyPermission = (user, permissions = []) =>
   permissions.some((permission) => hasPermission(user, permission));
+
+export const canAccessPermissionSpec = (permissions = [], requiredPermission) => {
+  if (!requiredPermission) return false;
+  if (Array.isArray(requiredPermission)) {
+    return requiredPermission.some(
+      (permission) =>
+        permissions.includes("*") || permissions.includes(permission)
+    );
+  }
+  return (
+    permissions.includes("*") || permissions.includes(requiredPermission)
+  );
+};

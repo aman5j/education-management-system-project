@@ -7,6 +7,8 @@ import {
 import LiveClass, {
   LIVE_CLASS_STATUSES,
 } from "../../models/LiveClass.js";
+import Batch from "../../models/Batch.js";
+import Course from "../../models/Course.js";
 import User from "../../models/User.js";
 import {
   LiveClassPolicyError,
@@ -344,6 +346,48 @@ export const getFacultyOptionsService = async ({ instituteId, user }) => {
         item.role === "admin"
           ? "Admin"
           : item.assignedRole?.label || "Staff",
+    })),
+  };
+};
+
+export const getAcademicOptionsService = async ({ instituteId }) => {
+  const [courses, batches] = await Promise.all([
+    Course.find({ instituteId })
+      .select("_id courseTitle status subjects")
+      .populate({
+        path: "subjects",
+        select: "_id subjectName subjectCode status",
+        match: { instituteId, status: "Active" },
+      })
+      .sort({ displayOrder: 1, courseTitle: 1 })
+      .lean(),
+    Batch.find({ instituteId })
+      .select("_id course_id batch_name status")
+      .sort({ createdAt: -1 })
+      .lean(),
+  ]);
+
+  return {
+    courses: courses.map((course) => ({
+      id: String(course._id),
+      courseTitle: course.courseTitle || "",
+      status: course.status || "",
+      subjects: Array.isArray(course.subjects)
+        ? course.subjects
+            .filter(Boolean)
+            .map((subject) => ({
+              id: String(subject._id),
+              subjectName: subject.subjectName || "",
+              subjectCode: subject.subjectCode || "",
+              status: subject.status || "",
+            }))
+        : [],
+    })),
+    batches: batches.map((batch) => ({
+      id: String(batch._id),
+      course_id: batch.course_id ? String(batch.course_id) : "",
+      batch_name: batch.batch_name || "",
+      status: batch.status || "",
     })),
   };
 };

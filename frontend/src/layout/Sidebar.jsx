@@ -33,6 +33,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import instituteSettingsService from "../services/instituteSettingsService";
 import { getAssetUrl } from "../utils/assetUrl";
+import { canAccessPermissionSpec } from "../utils/permissions";
 import "./Sidebar.css";
 
 const DEFAULT_INSTITUTE_LOGO = "/Default%20Institute%20logo.png";
@@ -92,7 +93,7 @@ const menuSections = [
   {
     title: "Learning",
     items: [
-      { label: "Live Classes", path: "/admin/live-classes", icon: FiVideo, adminOnly: true },
+      { label: "Live Classes", path: "/admin/live-classes", icon: FiVideo },
       { label: "Notes", path: "/admin/notes", icon: FiBook },
       { label: "Assignments", path: "/admin/assignments", icon: FiEdit3 },
       {
@@ -217,7 +218,7 @@ const PATH_PERMISSION_MAP = {
   "/admin/communication": "settings.manage",
   "/admin/notes": "notes.view",
   "/admin/assignments": "assignments.view",
-  "/admin/live-classes": "live_classes.view",
+  "/admin/live-classes": ["live_classes.view", "live_classes.manage"],
   "/admin/support": "settings.manage",
   "/admin/alert-notices": "settings.manage",
   "/admin/website-editor": "website.view",
@@ -238,10 +239,7 @@ const canAccessPath = (path, permissions) => {
 
   const requiredPermission = PATH_PERMISSION_MAP[path];
 
-  return (
-    Boolean(requiredPermission) &&
-    (permissions.includes("*") || permissions.includes(requiredPermission))
-  );
+  return canAccessPermissionSpec(permissions, requiredPermission);
 };
 
 const toStaffPath = (path) => path?.replace(/^\/admin(?=\/|$)/, "/staff");

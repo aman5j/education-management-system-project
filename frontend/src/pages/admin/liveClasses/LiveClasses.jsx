@@ -19,12 +19,11 @@ import {
 
 import Pagination from "../../../components/common/Pagination";
 import { useAuth } from "../../../context/AuthContext";
-import { getBatches } from "../../../services/batchService";
-import { getCourses } from "../../../services/courseService";
 import {
   cancelLiveClass,
   createLiveClass,
   getLiveClass,
+  getLiveClassAcademicOptions,
   getLiveClassFacultyOptions,
   getLiveClasses,
   moveLiveClassToDraft,
@@ -54,6 +53,7 @@ export default function LiveClasses() {
 
   const canCreate = hasPermission(user, "live_classes.create");
   const canManage = hasPermission(user, "live_classes.manage");
+  const isStaffScopedView = user?.role === "staff" && !canManage;
 
   const [liveClasses, setLiveClasses] = useState([]);
   const [summary, setSummary] = useState(DEFAULT_LIVE_CLASS_SUMMARY);
@@ -86,23 +86,18 @@ export default function LiveClasses() {
 
   const loadReferenceData = useCallback(async () => {
     try {
-      const [coursesRes, batchesRes, facultyRes] = await Promise.all([
-        getCourses({ page: 1, limit: 100 }),
-        getBatches({ page: 1, limit: 100 }),
+      const [academicRes, facultyRes] = await Promise.all([
+        getLiveClassAcademicOptions(),
         getLiveClassFacultyOptions(),
       ]);
 
-      const courseRoot = getResponseData(coursesRes);
+      const academicRoot = getResponseData(academicRes);
       setCourses(
-        Array.isArray(courseRoot)
-          ? courseRoot
-          : Array.isArray(courseRoot?.courses)
-            ? courseRoot.courses
-            : []
+        Array.isArray(academicRoot?.courses) ? academicRoot.courses : []
       );
-
-      const batchRoot = getResponseData(batchesRes);
-      setBatches(Array.isArray(batchRoot?.batches) ? batchRoot.batches : []);
+      setBatches(
+        Array.isArray(academicRoot?.batches) ? academicRoot.batches : []
+      );
 
       const facultyRoot = getResponseData(facultyRes);
       setFacultyOptions(
@@ -131,7 +126,7 @@ export default function LiveClasses() {
       if (batchFilter) {
         params.batch_id = batchFilter;
       }
-      if (facultyFilter) {
+      if (canManage && facultyFilter) {
         params.facultyId = facultyFilter;
       }
       if (dateFilter) {
@@ -163,6 +158,7 @@ export default function LiveClasses() {
     statusFilter,
     courseFilter,
     batchFilter,
+    canManage,
     facultyFilter,
     dateFilter,
   ]);
@@ -205,7 +201,7 @@ export default function LiveClasses() {
       statusFilter ||
       courseFilter ||
       batchFilter ||
-      facultyFilter ||
+      (canManage && facultyFilter) ||
       dateFilter
   );
 
@@ -317,7 +313,7 @@ export default function LiveClasses() {
 
   const summaryCards = [
     {
-      label: "Total Classes",
+      label: isStaffScopedView ? "Assigned Classes" : "Total Classes",
       value: summary.total,
       filterValue: "",
       tone: "blue",
@@ -357,10 +353,11 @@ export default function LiveClasses() {
     <div className="lc-page">
       <div className="page-header">
         <div>
-          <h1>Live Classes</h1>
+          <h1>{isStaffScopedView ? "My Live Classes" : "Live Classes"}</h1>
           <p className="page-subtitle">
-            Create, schedule, reschedule, and manage live class sessions by
-            course, batch, and faculty.
+            {isStaffScopedView
+              ? "View upcoming, live, completed, and cancelled live classes assigned to you."
+              : "Create, schedule, reschedule, and manage live class sessions by course, batch, and faculty."}
           </p>
         </div>
 
@@ -388,13 +385,11 @@ export default function LiveClasses() {
 
       <div className="lc-stats">
         {summaryCards.map(({ label, value, filterValue, tone, Icon }) => {
-          const active = statusFilter === filterValue && (filterValue !== "" || !statusFilter);
+          const active = statusFilter === filterValue;
           return (
             <article
               key={label}
-              className={`dashboard-stat-card ${
-                statusFilter === filterValue ? "is-active" : ""
-              }`}
+              className={`dashboard-stat-card ${active ? "is-active" : ""}`}
               role="button"
               tabIndex={0}
               aria-pressed={active}
@@ -432,13 +427,14 @@ export default function LiveClasses() {
             }}
           >
             <h3>
-              Live Classes ({pagination.total || 0})
+              {isStaffScopedView ? "Assigned Live Classes" : "Live Classes"} (
+              {pagination.total || 0})
               {summary.draft > 0 ? ` • ${summary.draft} Drafts` : ""}
             </h3>
           </div>
 
           <div className="lc-filters">
-            <div className="lc-filter-control">
+            <div className="lc-filter-control lc-filter-search">
               <FiSearch />
               <input
                 type="search"
@@ -498,20 +494,22 @@ export default function LiveClasses() {
               </select>
             </div>
 
-            <div className="lc-filter-control">
-              <select
-                value={facultyFilter}
-                onChange={(event) => setFacultyFilter(event.target.value)}
-                aria-label="Filter by faculty"
-              >
-                <option value="">All faculty</option>
-                {facultyOptions.map((faculty) => (
-                  <option key={faculty.id} value={faculty.id}>
-                    {faculty.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {canManage && (
+              <div className="lc-filter-control">
+                <select
+                  value={facultyFilter}
+                  onChange={(event) => setFacultyFilter(event.target.value)}
+                  aria-label="Filter by faculty"
+                >
+                  <option value="">All faculty</option>
+                  {facultyOptions.map((faculty) => (
+                    <option key={faculty.id} value={faculty.id}>
+                      {faculty.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="lc-filter-control">
               <FiCalendar />
@@ -540,11 +538,19 @@ export default function LiveClasses() {
         ) : liveClasses.length === 0 ? (
           <div className="lc-empty">
             <FiVideo />
-            <strong>No live classes found</strong>
+            <strong>
+              {isStaffScopedView && !isFiltered
+                ? "No live classes assigned to you"
+                : "No live classes found"}
+            </strong>
             <span>
               {isFiltered
                 ? "Try changing or clearing your active filters."
-                : "Click Create Live Class to schedule your first session."}
+                : isStaffScopedView
+                  ? canCreate
+                    ? "You do not have any assigned live classes yet. Click Create Live Class to schedule one for yourself."
+                    : "You do not have any live classes assigned to your account yet."
+                  : "Click Create Live Class to schedule your first session."}
             </span>
           </div>
         ) : (
@@ -703,9 +709,11 @@ export default function LiveClasses() {
         open={formOpen}
         editingClass={editingClass}
         courses={courses}
+        batches={batches}
         facultyOptions={facultyOptions}
         canAssignOthers={canAssignOthers}
         currentUserId={user?._id || user?.id}
+        currentUserName={user?.name}
         saving={saving}
         onClose={() => {
           if (!saving) {

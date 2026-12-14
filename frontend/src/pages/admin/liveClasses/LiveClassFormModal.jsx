@@ -1,12 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FiCalendar, FiSave, FiSend, FiX } from "react-icons/fi";
 
-import { getBatches } from "../../../services/batchService";
-import { getCourse } from "../../../services/courseService";
 import {
   EMPTY_LIVE_CLASS_FORM,
   getId,
-  getResponseData,
   toDateTimeLocal,
 } from "./liveClassHelpers";
 
@@ -14,58 +11,17 @@ export default function LiveClassFormModal({
   open,
   editingClass,
   courses,
+  batches: allBatches = [],
   facultyOptions,
   canAssignOthers,
   currentUserId,
+  currentUserName,
   saving,
   onClose,
   onSubmit,
 }) {
   const [form, setForm] = useState(EMPTY_LIVE_CLASS_FORM);
-  const [subjects, setSubjects] = useState([]);
-  const [batches, setBatches] = useState([]);
-  const [loadingDependencies, setLoadingDependencies] = useState(false);
   const [validationError, setValidationError] = useState("");
-
-  const loadCourseDependencies = async (courseId) => {
-    if (!courseId) {
-      setSubjects([]);
-      setBatches([]);
-      return { loadedSubjects: [], loadedBatches: [] };
-    }
-
-    setLoadingDependencies(true);
-    try {
-      const [courseResponse, batchResponse] = await Promise.all([
-        getCourse(courseId),
-        getBatches({ course_id: courseId, limit: 100 }),
-      ]);
-
-      const courseData = getResponseData(courseResponse);
-      const rawSubjects = Array.isArray(courseData?.subjects)
-        ? courseData.subjects
-        : [];
-      const activeSubjects = rawSubjects.filter(
-        (subject) => !subject.status || subject.status === "Active"
-      );
-
-      const batchData = getResponseData(batchResponse);
-      const batchList = Array.isArray(batchData?.batches)
-        ? batchData.batches
-        : [];
-
-      setSubjects(activeSubjects);
-      setBatches(batchList);
-
-      return { loadedSubjects: activeSubjects, loadedBatches: batchList };
-    } catch {
-      setSubjects([]);
-      setBatches([]);
-      return { loadedSubjects: [], loadedBatches: [] };
-    } finally {
-      setLoadingDependencies(false);
-    }
-  };
 
   useEffect(() => {
     if (!open) return;
@@ -73,18 +29,16 @@ export default function LiveClassFormModal({
     setValidationError("");
 
     if (editingClass) {
-      const courseId = editingClass.course?.id || "";
       setForm({
         title: editingClass.title || "",
         description: editingClass.description || "",
-        course_id: courseId,
+        course_id: editingClass.course?.id || "",
         subject_id: editingClass.subject?.id || "",
         batch_id: editingClass.batch?.id || "",
         facultyId: editingClass.faculty?.id || "",
         scheduledStartAt: toDateTimeLocal(editingClass.scheduledStartAt),
         scheduledEndAt: toDateTimeLocal(editingClass.scheduledEndAt),
       });
-      loadCourseDependencies(courseId);
     } else {
       setForm({
         ...EMPTY_LIVE_CLASS_FORM,
@@ -95,37 +49,55 @@ export default function LiveClassFormModal({
               ? facultyOptions[0].id
               : "",
       });
-      setSubjects([]);
-      setBatches([]);
     }
   }, [open, editingClass, canAssignOthers, currentUserId, facultyOptions]);
 
+  const subjects = useMemo(() => {
+    if (!form.course_id) return [];
+    const selectedCourse = courses.find(
+      (course) => getId(course) === String(form.course_id)
+    );
+    const list = Array.isArray(selectedCourse?.subjects)
+      ? selectedCourse.subjects
+      : [];
+    return list.filter(
+      (subject) => !subject.status || subject.status === "Active"
+    );
+  }, [courses, form.course_id]);
+
+  const batches = useMemo(() => {
+    if (!form.course_id) return [];
+    return allBatches.filter(
+      (batch) => getId(batch.course_id) === String(form.course_id)
+    );
+  }, [allBatches, form.course_id]);
+
   if (!open) return null;
 
-  const handleCourseChange = async (nextCourseId) => {
+  const handleCourseChange = (nextCourseId) => {
     setValidationError("");
-    setForm((prev) => ({
-      ...prev,
-      course_id: nextCourseId,
-      subject_id: "",
-      batch_id: "",
-    }));
 
-    const { loadedSubjects, loadedBatches } =
-      await loadCourseDependencies(nextCourseId);
+    const nextCourse = courses.find(
+      (course) => getId(course) === String(nextCourseId)
+    );
+    const nextSubjects = Array.isArray(nextCourse?.subjects)
+      ? nextCourse.subjects
+      : [];
+    const nextBatches = allBatches.filter(
+      (batch) => getId(batch.course_id) === String(nextCourseId)
+    );
 
     setForm((prev) => {
-      if (prev.course_id !== nextCourseId) return prev;
-
-      const subjectValid = loadedSubjects.some(
+      const subjectValid = nextSubjects.some(
         (subject) => getId(subject) === prev.subject_id
       );
-      const batchValid = loadedBatches.some(
+      const batchValid = nextBatches.some(
         (batch) => getId(batch) === prev.batch_id
       );
 
       return {
         ...prev,
+        course_id: nextCourseId,
         subject_id: subjectValid ? prev.subject_id : "",
         batch_id: batchValid ? prev.batch_id : "",
       };
@@ -135,7 +107,9 @@ export default function LiveClassFormModal({
   const validateAndSubmit = (targetStatus) => {
     const title = form.title.trim();
     if (title.length < 2 || title.length > 200) {
-      setValidationError("Class title must contain between 2 and 200 characters.");
+      setValidationError(
+        "Class title must contain between 2 and 200 characters."
+      );
       return;
     }
 
@@ -145,11 +119,17 @@ export default function LiveClassFormModal({
     }
 
     if (!form.batch_id) {
-      setValidationError("Please select a batch belonging to the selected course.");
+      setValidationError(
+        "Please select a batch belonging to the selected course."
+      );
       return;
     }
 
-    if (!form.facultyId) {
+    const effectiveFacultyId = canAssignOthers
+      ? form.facultyId
+      : String(currentUserId || form.facultyId || "");
+
+    if (!effectiveFacultyId) {
       setValidationError("Please select an assigned faculty member.");
       return;
     }
@@ -168,7 +148,9 @@ export default function LiveClassFormModal({
     }
 
     if (endDate <= startDate) {
-      setValidationError("Scheduled end date/time must be after start date/time.");
+      setValidationError(
+        "Scheduled end date/time must be after start date/time."
+      );
       return;
     }
 
@@ -180,12 +162,15 @@ export default function LiveClassFormModal({
       course_id: form.course_id,
       subject_id: form.subject_id || null,
       batch_id: form.batch_id,
-      facultyId: form.facultyId,
+      facultyId: effectiveFacultyId,
       scheduledStartAt: startDate.toISOString(),
       scheduledEndAt: endDate.toISOString(),
       ...(targetStatus ? { status: targetStatus } : {}),
     });
   };
+
+  const selfFacultyLabel =
+    facultyOptions[0]?.name || currentUserName || "Your Account";
 
   return (
     <div
@@ -210,7 +195,9 @@ export default function LiveClassFormModal({
             <p>
               {editingClass
                 ? "Update class details, assignment, or schedule."
-                : "Save as draft or schedule immediately for the selected batch."}
+                : canAssignOthers
+                  ? "Save as draft or schedule immediately for the selected batch."
+                  : "Classes you create will be assigned to your account."}
             </p>
           </div>
           <button
@@ -287,7 +274,7 @@ export default function LiveClassFormModal({
               <select
                 id="lc-subject"
                 value={form.subject_id}
-                disabled={!form.course_id || loadingDependencies}
+                disabled={!form.course_id}
                 onChange={(event) =>
                   setForm((prev) => ({
                     ...prev,
@@ -298,9 +285,7 @@ export default function LiveClassFormModal({
                 <option value="">
                   {!form.course_id
                     ? "Select course first"
-                    : loadingDependencies
-                      ? "Loading subjects..."
-                      : "All subjects / General"}
+                    : "All subjects / General"}
                 </option>
                 {subjects.map((subject) => (
                   <option key={getId(subject)} value={getId(subject)}>
@@ -320,7 +305,7 @@ export default function LiveClassFormModal({
               <select
                 id="lc-batch"
                 value={form.batch_id}
-                disabled={!form.course_id || loadingDependencies}
+                disabled={!form.course_id}
                 onChange={(event) =>
                   setForm((prev) => ({ ...prev, batch_id: event.target.value }))
                 }
@@ -328,11 +313,9 @@ export default function LiveClassFormModal({
                 <option value="">
                   {!form.course_id
                     ? "Select course first"
-                    : loadingDependencies
-                      ? "Loading batches..."
-                      : batches.length === 0
-                        ? "No batches found for this course"
-                        : "Select batch"}
+                    : batches.length === 0
+                      ? "No batches found for this course"
+                      : "Select batch"}
                 </option>
                 {batches.map((batch) => (
                   <option key={getId(batch)} value={getId(batch)}>
@@ -346,24 +329,32 @@ export default function LiveClassFormModal({
               <label htmlFor="lc-faculty">
                 Assigned Faculty <span>*</span>
               </label>
-              <select
-                id="lc-faculty"
-                value={form.facultyId}
-                disabled={!canAssignOthers && facultyOptions.length <= 1}
-                onChange={(event) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    facultyId: event.target.value,
-                  }))
-                }
-              >
-                <option value="">Select faculty / staff</option>
-                {facultyOptions.map((faculty) => (
-                  <option key={faculty.id} value={faculty.id}>
-                    {faculty.name} ({faculty.roleLabel})
-                  </option>
-                ))}
-              </select>
+              {canAssignOthers ? (
+                <select
+                  id="lc-faculty"
+                  value={form.facultyId}
+                  onChange={(event) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      facultyId: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="">Select faculty / staff</option>
+                  {facultyOptions.map((faculty) => (
+                    <option key={faculty.id} value={faculty.id}>
+                      {faculty.name} ({faculty.roleLabel})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id="lc-faculty"
+                  type="text"
+                  readOnly
+                  value={`${selfFacultyLabel} (Assigned to you)`}
+                />
+              )}
             </div>
           </div>
 
@@ -450,8 +441,7 @@ export default function LiveClassFormModal({
                   disabled={saving}
                   onClick={() => validateAndSubmit("Scheduled")}
                 >
-                  <FiCalendar />{" "}
-                  {saving ? "Scheduling..." : "Save & Schedule"}
+                  <FiCalendar /> {saving ? "Scheduling..." : "Save & Schedule"}
                 </button>
               )}
             </>

@@ -521,7 +521,7 @@ const App = () => {
         <Route
           path="live-classes"
           element={
-            <PermissionRoute permission="live_classes.view">
+            <PermissionRoute anyPermissions={["live_classes.view", "live_classes.manage"]}>
               <LiveClasses />
             </PermissionRoute>
           }
@@ -783,7 +783,7 @@ const App = () => {
         <Route
           path="live-classes"
           element={
-            <PermissionRoute permission="live_classes.view">
+            <PermissionRoute anyPermissions={["live_classes.view", "live_classes.manage"]}>
               <LiveClasses />
             </PermissionRoute>
           }

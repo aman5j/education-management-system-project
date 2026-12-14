@@ -7,6 +7,7 @@ import {
 import {
   cancelLiveClass,
   createLiveClass,
+  getLiveClassAcademicOptions,
   getLiveClassById,
   getLiveClassFacultyOptions,
   getLiveClassSummary,
@@ -90,6 +91,16 @@ router.get(
     PERMISSIONS.LIVE_CLASSES_MANAGE
   ),
   getLiveClassFacultyOptions
+);
+
+router.get(
+  "/academic-options",
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_VIEW,
+    PERMISSIONS.LIVE_CLASSES_CREATE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE
+  ),
+  getLiveClassAcademicOptions
 );
 
 router.get(

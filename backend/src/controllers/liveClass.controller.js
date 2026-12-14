@@ -1,6 +1,7 @@
 import {
   cancelLiveClassService,
   createLiveClassService,
+  getAcademicOptionsService,
   getFacultyOptionsService,
   getLiveClassByIdService,
   getLiveClassSummaryService,
@@ -54,6 +55,20 @@ export const getLiveClassFacultyOptions = async (req, res, next) => {
       instituteId,
       user: req.user,
     });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const getLiveClassAcademicOptions = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const data = await getAcademicOptionsService({ instituteId });
 
     return res.status(200).json({
       success: true,
