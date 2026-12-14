@@ -7,19 +7,26 @@ import {
   getLiveClassSummaryService,
   listLiveClassesService,
   moveLiveClassToDraftService,
+  retryLiveClassProvisioningService,
   scheduleLiveClassService,
   updateLiveClassService,
 } from "../services/liveClass/liveClass.service.js";
+import { GoogleMeetClientError } from "../services/liveClass/googleMeetClient.service.js";
+import { GoogleOAuthError } from "../services/liveClass/googleOAuth.service.js";
 import {
   LiveClassPolicyError,
   requireTrustedInstituteId,
 } from "../services/liveClass/liveClassPolicy.service.js";
 import { LiveClassProviderError } from "../services/liveClass/providerAdapter.js";
+import { TokenCryptoError } from "../services/liveClass/tokenCrypto.service.js";
 
 const handleLiveClassError = (res, error, next) => {
   if (
     error instanceof LiveClassPolicyError ||
-    error instanceof LiveClassProviderError
+    error instanceof LiveClassProviderError ||
+    error instanceof GoogleMeetClientError ||
+    error instanceof GoogleOAuthError ||
+    error instanceof TokenCryptoError
   ) {
     return res.status(error.statusCode || 400).json({
       success: false,
@@ -208,6 +215,26 @@ export const cancelLiveClass = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       message: "Live class cancelled successfully.",
+      data: { liveClass },
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const provisionLiveClassMeeting = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const liveClass = await retryLiveClassProvisioningService({
+      instituteId,
+      user: req.user,
+      liveClassId: req.params.id,
+      confirmOrphanRisk: req.body?.confirmOrphanRisk === true,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Google Meet space provisioned successfully.",
       data: { liveClass },
     });
   } catch (error) {

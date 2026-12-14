@@ -70,6 +70,48 @@ export const getStatusClassName = (status) => {
   }
 };
 
+export const getProvisioningMeta = (item) => {
+  const status = item?.meetingProvisioning?.status || "not_started";
+  switch (status) {
+    case "ready":
+      return {
+        status,
+        label: "Ready",
+        className: "is-ready",
+      };
+    case "pending":
+      return {
+        status,
+        label: "Pending",
+        className: "is-pending",
+      };
+    case "failed":
+      return {
+        status,
+        label: "Failed",
+        className: "is-failed",
+      };
+    case "unknown":
+      return {
+        status,
+        label: "Outcome unknown",
+        className: "is-unknown",
+      };
+    default:
+      return {
+        status: "not_started",
+        label: "Not created",
+        className: "is-not-started",
+      };
+  }
+};
+
+export const formatProviderLabel = (provider) => {
+  if (provider === "google_meet") return "Google Meet";
+  if (provider === "jitsi") return "Jitsi";
+  return provider || "Google Meet";
+};
+
 export const buildLocalDateBoundsUtc = (dateText) => {
   if (!dateText || !/^\d{4}-\d{2}-\d{2}$/.test(dateText)) {
     return null;

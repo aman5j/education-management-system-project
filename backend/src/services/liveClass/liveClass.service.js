@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import mongoose from "mongoose";
 
 import {
@@ -11,13 +12,26 @@ import Batch from "../../models/Batch.js";
 import Course from "../../models/Course.js";
 import User from "../../models/User.js";
 import {
+  GoogleMeetClientError,
+} from "./googleMeetClient.service.js";
+import {
+  GoogleOAuthError,
+  getValidGoogleMeetAccessToken,
+} from "./googleOAuth.service.js";
+import {
   LiveClassPolicyError,
   assertValidLiveClassStatusTransition,
   canUserAccessLiveClass,
   parseUtcScheduleRange,
   validateLiveClassReferences,
 } from "./liveClassPolicy.service.js";
-import { getLiveClassProviderAdapter } from "./providerAdapter.js";
+import {
+  DEFAULT_LIVE_CLASS_PROVIDER,
+  getLiveClassProviderAdapter,
+} from "./providerAdapter.js";
+import { TokenCryptoError } from "./tokenCrypto.service.js";
+
+const PROVISION_LOCK_TTL_MS = 30 * 1000;
 
 const isValidObjectId = (value) =>
   Boolean(value) && mongoose.isValidObjectId(String(value));
@@ -115,6 +129,24 @@ export const serializeLiveClass = (item) => {
     scheduledEndAt: item.scheduledEndAt,
     status: item.status,
     provider: item.provider,
+    meetingProvisioning:
+      item.provider === "google_meet"
+        ? {
+            status: item.googleMeet?.provisioningStatus || "not_started",
+            hasSpace: Boolean(item.googleMeet?.spaceName),
+            accessType: item.googleMeet?.accessType || "",
+            provisionedAt: item.googleMeet?.provisionedAt || null,
+            lastErrorCode: item.googleMeet?.lastErrorCode || "",
+            lastErrorMessage: item.googleMeet?.lastErrorMessage || "",
+          }
+        : {
+            status: item.providerRoomId ? "ready" : "not_started",
+            hasSpace: Boolean(item.providerRoomId),
+            accessType: "",
+            provisionedAt: item.createdAt || null,
+            lastErrorCode: "",
+            lastErrorMessage: "",
+          },
     cancellationReason: item.cancellationReason || "",
     cancelledAt: item.cancelledAt || null,
     createdBy: item.createdBy
@@ -574,11 +606,377 @@ export const getLiveClassByIdService = async ({
   return serializeLiveClass(liveClass);
 };
 
-export const createLiveClassService = async ({
-  instituteId,
-  user,
-  payload = {},
-}) => {
+export const provisionGoogleMeetSpaceForClass = async (
+  {
+    instituteId,
+    liveClassId,
+    user,
+    allowRecovery = false,
+    confirmOrphanRisk = false,
+    accessType,
+    prefetchedAccessToken = "",
+  },
+  { fetchImpl = fetch } = {}
+) => {
+  if (!isValidObjectId(liveClassId)) {
+    throw new LiveClassPolicyError("Invalid live class ID.", {
+      statusCode: 400,
+      code: "INVALID_LIVE_CLASS_ID",
+    });
+  }
+
+  const liveClass = await LiveClass.findOne({ _id: liveClassId, instituteId }).select(
+    "+googleMeet.meetingUri"
+  );
+
+  if (!liveClass) {
+    throw new LiveClassPolicyError("Live class not found.", {
+      statusCode: 404,
+      code: "LIVE_CLASS_NOT_FOUND",
+    });
+  }
+
+  // Legacy Jitsi records do not use Google Meet space provisioning.
+  if (liveClass.provider !== "google_meet") {
+    const hydratedJitsi = await populateLiveClassQuery(
+      LiveClass.findOne({ _id: liveClass._id, instituteId }),
+      instituteId
+    ).lean();
+    return serializeLiveClass(hydratedJitsi);
+  }
+
+  if (liveClass.status !== "Scheduled") {
+    throw new LiveClassPolicyError(
+      "Google Meet spaces can only be provisioned for Scheduled live classes.",
+      {
+        statusCode: 400,
+        code: "PROVISIONING_REQUIRES_SCHEDULED_CLASS",
+      }
+    );
+  }
+
+  if (
+    liveClass.googleMeet?.provisioningStatus === "ready" &&
+    liveClass.googleMeet?.spaceName &&
+    liveClass.googleMeet?.meetingUri
+  ) {
+    const hydratedReady = await populateLiveClassQuery(
+      LiveClass.findOne({ _id: liveClass._id, instituteId }),
+      instituteId
+    ).lean();
+    return serializeLiveClass(hydratedReady);
+  }
+
+  if (liveClass.googleMeet?.provisioningStatus === "unknown") {
+    if (!allowRecovery) {
+      throw new LiveClassPolicyError(
+        "Previous Google Meet space creation had an uncertain outcome. An administrator must run explicit recovery after reviewing for orphaned meeting spaces.",
+        {
+          statusCode: 409,
+          code: "GOOGLE_MEET_PROVISIONING_UNKNOWN",
+        }
+      );
+    }
+
+    if (user?.role !== "admin") {
+      throw new LiveClassPolicyError(
+        "Only an institute administrator can recover an uncertain Google Meet provisioning attempt.",
+        {
+          statusCode: 403,
+          code: "ADMIN_RECOVERY_REQUIRED",
+        }
+      );
+    }
+
+    if (confirmOrphanRisk !== true) {
+      throw new LiveClassPolicyError(
+        "Explicitly confirm orphan space risk (confirmOrphanRisk: true) before recovering an uncertain provisioning attempt.",
+        {
+          statusCode: 400,
+          code: "RECOVERY_CONFIRMATION_REQUIRED",
+        }
+      );
+    }
+  }
+
+  let accessToken = prefetchedAccessToken;
+  if (!accessToken) {
+    try {
+      ({ accessToken } = await getValidGoogleMeetAccessToken(
+        { instituteId },
+        { fetchImpl }
+      ));
+    } catch (error) {
+      if (
+        (error instanceof GoogleOAuthError || error instanceof TokenCryptoError) &&
+        liveClass.googleMeet?.provisioningStatus !== "ready"
+      ) {
+        await LiveClass.findOneAndUpdate(
+          {
+            _id: liveClass._id,
+            instituteId,
+            provider: "google_meet",
+            "googleMeet.spaceName": { $exists: false },
+            "googleMeet.provisioningStatus": { $in: ["not_started", "failed", "unknown"] },
+          },
+          {
+            $set: {
+              "googleMeet.provisioningStatus": "failed",
+              "googleMeet.lastErrorCode": error.code || "GOOGLE_MEET_AUTH_ERROR",
+              "googleMeet.lastErrorMessage": error.message,
+              updatedBy: user._id,
+            },
+          }
+        );
+      }
+      throw error;
+    }
+  }
+
+  const now = new Date();
+  const requestId = `gm_req_${crypto.randomUUID()}`;
+  const lockExpiresAt = new Date(now.getTime() + PROVISION_LOCK_TTL_MS);
+  const allowedStatuses = allowRecovery
+    ? ["not_started", "failed", "unknown"]
+    : ["not_started", "failed"];
+
+  let locked = await LiveClass.findOneAndUpdate(
+    {
+      _id: liveClass._id,
+      instituteId,
+      provider: "google_meet",
+      status: "Scheduled",
+      "googleMeet.spaceName": { $exists: false },
+      $or: [
+        { "googleMeet.provisioningStatus": { $in: allowedStatuses } },
+        { "googleMeet.provisioningStatus": { $exists: false } },
+      ],
+    },
+    {
+      $set: {
+        "googleMeet.provisioningStatus": "pending",
+        "googleMeet.provisionRequestId": requestId,
+        "googleMeet.lockExpiresAt": lockExpiresAt,
+        "googleMeet.lastErrorCode": "",
+        "googleMeet.lastErrorMessage": "",
+        updatedBy: user._id,
+      },
+    },
+    { new: true }
+  ).select("+googleMeet.meetingUri");
+
+  if (!locked) {
+    const latest = await LiveClass.findOne({
+      _id: liveClass._id,
+      instituteId,
+    }).select("+googleMeet.meetingUri");
+
+    if (
+      latest?.googleMeet?.provisioningStatus === "ready" &&
+      latest?.googleMeet?.spaceName &&
+      latest?.googleMeet?.meetingUri
+    ) {
+      const hydratedReady = await populateLiveClassQuery(
+        LiveClass.findOne({ _id: latest._id, instituteId }),
+        instituteId
+      ).lean();
+      return serializeLiveClass(hydratedReady);
+    }
+
+    if (latest?.googleMeet?.provisioningStatus === "unknown") {
+      throw new LiveClassPolicyError(
+        "Previous Google Meet space creation had an uncertain outcome. Explicit administrator recovery is required.",
+        {
+          statusCode: 409,
+          code: "GOOGLE_MEET_PROVISIONING_UNKNOWN",
+        }
+      );
+    }
+
+    if (latest?.googleMeet?.provisioningStatus === "pending") {
+      const lockExpiryMs = latest.googleMeet.lockExpiresAt
+        ? new Date(latest.googleMeet.lockExpiresAt).getTime()
+        : 0;
+
+      if (lockExpiryMs > now.getTime()) {
+        throw new LiveClassPolicyError(
+          "Meeting space creation is already in progress. Please wait and check status.",
+          {
+            statusCode: 409,
+            code: "MEETING_PROVISIONING_IN_PROGRESS",
+          }
+        );
+      }
+
+      // Expired pending lock (e.g., server restarted mid-flight).
+      // Never blindly retry; require explicit admin recovery.
+      if (!allowRecovery) {
+        await LiveClass.findOneAndUpdate(
+          {
+            _id: latest._id,
+            instituteId,
+            "googleMeet.provisioningStatus": "pending",
+            "googleMeet.provisionRequestId":
+              latest.googleMeet.provisionRequestId,
+          },
+          {
+            $set: {
+              "googleMeet.provisioningStatus": "unknown",
+              "googleMeet.lockExpiresAt": null,
+              "googleMeet.lastErrorCode": "GOOGLE_MEET_PROVISIONING_UNKNOWN",
+              "googleMeet.lastErrorMessage":
+                "Previous space creation did not complete before lock expiry. Administrator recovery is required.",
+              updatedBy: user._id,
+            },
+          }
+        );
+
+        throw new LiveClassPolicyError(
+          "Previous space creation did not complete before lock expiry. Explicit administrator recovery is required.",
+          {
+            statusCode: 409,
+            code: "GOOGLE_MEET_PROVISIONING_UNKNOWN",
+          }
+        );
+      }
+
+      if (user?.role !== "admin") {
+        throw new LiveClassPolicyError(
+          "Only an institute administrator can recover an interrupted Google Meet provisioning attempt.",
+          {
+            statusCode: 403,
+            code: "ADMIN_RECOVERY_REQUIRED",
+          }
+        );
+      }
+
+      if (confirmOrphanRisk !== true) {
+        throw new LiveClassPolicyError(
+          "Explicitly confirm orphan space risk (confirmOrphanRisk: true) before recovering an interrupted provisioning attempt.",
+          {
+            statusCode: 400,
+            code: "RECOVERY_CONFIRMATION_REQUIRED",
+          }
+        );
+      }
+
+      locked = await LiveClass.findOneAndUpdate(
+        {
+          _id: latest._id,
+          instituteId,
+          provider: "google_meet",
+          status: "Scheduled",
+          "googleMeet.spaceName": { $exists: false },
+          "googleMeet.provisioningStatus": "pending",
+          "googleMeet.provisionRequestId":
+            latest.googleMeet.provisionRequestId,
+        },
+        {
+          $set: {
+            "googleMeet.provisioningStatus": "pending",
+            "googleMeet.provisionRequestId": requestId,
+            "googleMeet.lockExpiresAt": lockExpiresAt,
+            "googleMeet.lastErrorCode": "",
+            "googleMeet.lastErrorMessage": "",
+            updatedBy: user._id,
+          },
+        },
+        { new: true }
+      ).select("+googleMeet.meetingUri");
+
+      if (!locked) {
+        throw new LiveClassPolicyError(
+          "Meeting space creation is already in progress.",
+          {
+            statusCode: 409,
+            code: "MEETING_PROVISIONING_IN_PROGRESS",
+          }
+        );
+      }
+    } else {
+      throw new LiveClassPolicyError(
+        "Unable to acquire Google Meet provisioning lock.",
+        {
+          statusCode: 409,
+          code: "MEETING_PROVISIONING_LOCK_FAILED",
+        }
+      );
+    }
+  }
+
+  const providerAdapter = getLiveClassProviderAdapter("google_meet");
+
+  try {
+    const space = await providerAdapter.provisionSpace(
+      { accessToken, accessType },
+      { fetchImpl }
+    );
+
+    await LiveClass.findOneAndUpdate(
+      {
+        _id: liveClass._id,
+        instituteId,
+        "googleMeet.provisionRequestId": requestId,
+      },
+      {
+        $set: {
+          "googleMeet.spaceName": space.spaceName,
+          "googleMeet.meetingUri": space.meetingUri,
+          "googleMeet.meetingCode": space.meetingCode || "",
+          "googleMeet.accessType": space.accessType || "",
+          "googleMeet.provisioningStatus": "ready",
+          "googleMeet.provisionedAt": new Date(),
+          "googleMeet.provisionedBy": user._id,
+          "googleMeet.lockExpiresAt": null,
+          "googleMeet.lastErrorCode": "",
+          "googleMeet.lastErrorMessage": "",
+          updatedBy: user._id,
+        },
+      }
+    );
+
+    const hydrated = await populateLiveClassQuery(
+      LiveClass.findOne({ _id: liveClass._id, instituteId }),
+      instituteId
+    ).lean();
+
+    return serializeLiveClass(hydrated);
+  } catch (error) {
+    const isUncertain =
+      error instanceof GoogleMeetClientError &&
+      error.outcomeCertainty === "uncertain";
+
+    await LiveClass.findOneAndUpdate(
+      {
+        _id: liveClass._id,
+        instituteId,
+        "googleMeet.provisionRequestId": requestId,
+      },
+      {
+        $set: {
+          "googleMeet.provisioningStatus": isUncertain ? "unknown" : "failed",
+          "googleMeet.lockExpiresAt": null,
+          "googleMeet.lastErrorCode":
+            error.code ||
+            (isUncertain
+              ? "GOOGLE_MEET_PROVISIONING_UNKNOWN"
+              : "GOOGLE_MEET_PROVISIONING_FAILED"),
+          "googleMeet.lastErrorMessage": String(
+            error.message || "Google Meet provisioning failed."
+          ).slice(0, 500),
+          updatedBy: user._id,
+        },
+      }
+    );
+
+    throw error;
+  }
+};
+
+export const createLiveClassService = async (
+  { instituteId, user, payload = {} },
+  { fetchImpl = fetch } = {}
+) => {
   const { title, description } = normalizeTitleAndDescription(payload);
 
   const requestedStatus =
@@ -618,6 +1016,7 @@ export const createLiveClassService = async ({
     facultyId,
   });
 
+  let prefetchedAccessToken = "";
   if (requestedStatus === "Scheduled") {
     await checkScheduleConflicts({
       instituteId,
@@ -626,9 +1025,16 @@ export const createLiveClassService = async ({
       scheduledStartAt,
       scheduledEndAt,
     });
+
+    // Fail before creating the class if Google Meet is disconnected or revoked.
+    ({ accessToken: prefetchedAccessToken } = await getValidGoogleMeetAccessToken(
+      { instituteId },
+      { fetchImpl }
+    ));
   }
 
-  const providerAdapter = getLiveClassProviderAdapter("jitsi");
+  // Always select the server-side default provider (Google Meet) for new classes.
+  const providerAdapter = getLiveClassProviderAdapter(DEFAULT_LIVE_CLASS_PROVIDER);
   const roomDescriptor = providerAdapter.generateRoomDescriptor({
     instituteId,
     courseId: payload.course_id,
@@ -649,9 +1055,17 @@ export const createLiveClassService = async ({
     provider: roomDescriptor.provider,
     providerRoomId: roomDescriptor.providerRoomId,
     providerMetadata: roomDescriptor.providerMetadata,
+    googleMeet: roomDescriptor.googleMeet,
     createdBy: user._id,
     updatedBy: user._id,
   });
+
+  if (requestedStatus === "Scheduled") {
+    return provisionGoogleMeetSpaceForClass(
+      { instituteId, liveClassId: created._id, user, prefetchedAccessToken },
+      { fetchImpl }
+    );
+  }
 
   const hydrated = await populateLiveClassQuery(
     LiveClass.findOne({ _id: created._id, instituteId }),
@@ -767,6 +1181,7 @@ export const updateLiveClassService = async ({
     facultyId: nextFacultyId,
   });
 
+  let prefetchedAccessToken = "";
   if (nextStatus === "Scheduled") {
     await checkScheduleConflicts({
       instituteId,
@@ -776,7 +1191,19 @@ export const updateLiveClassService = async ({
       scheduledEndAt,
       excludeLiveClassId: liveClass._id,
     });
+
+    if (
+      liveClass.status === "Draft" &&
+      liveClass.provider === "google_meet" &&
+      liveClass.googleMeet?.provisioningStatus !== "ready"
+    ) {
+      ({ accessToken: prefetchedAccessToken } = await getValidGoogleMeetAccessToken(
+        { instituteId }
+      ));
+    }
   }
+
+  const wasDraft = liveClass.status === "Draft";
 
   liveClass.title = title;
   liveClass.description = description;
@@ -791,6 +1218,19 @@ export const updateLiveClassService = async ({
 
   await liveClass.save();
 
+  if (
+    wasDraft &&
+    nextStatus === "Scheduled" &&
+    liveClass.provider === "google_meet"
+  ) {
+    return provisionGoogleMeetSpaceForClass({
+      instituteId,
+      liveClassId: liveClass._id,
+      user,
+      prefetchedAccessToken,
+    });
+  }
+
   const hydrated = await populateLiveClassQuery(
     LiveClass.findOne({ _id: liveClass._id, instituteId }),
     instituteId
@@ -799,11 +1239,10 @@ export const updateLiveClassService = async ({
   return serializeLiveClass(hydrated);
 };
 
-export const scheduleLiveClassService = async ({
-  instituteId,
-  user,
-  liveClassId,
-}) => {
+export const scheduleLiveClassService = async (
+  { instituteId, user, liveClassId },
+  { fetchImpl = fetch } = {}
+) => {
   if (!isValidObjectId(liveClassId)) {
     throw new LiveClassPolicyError("Invalid live class ID.", {
       statusCode: 400,
@@ -834,10 +1273,18 @@ export const scheduleLiveClassService = async ({
   }
 
   if (liveClass.status === "Scheduled") {
-    throw new LiveClassPolicyError("Live class is already scheduled.", {
-      statusCode: 400,
-      code: "LIVE_CLASS_ALREADY_SCHEDULED",
-    });
+    if (liveClass.provider === "google_meet") {
+      return provisionGoogleMeetSpaceForClass(
+        { instituteId, liveClassId: liveClass._id, user },
+        { fetchImpl }
+      );
+    }
+
+    const hydratedExisting = await populateLiveClassQuery(
+      LiveClass.findOne({ _id: liveClass._id, instituteId }),
+      instituteId
+    ).lean();
+    return serializeLiveClass(hydratedExisting);
   }
 
   assertValidLiveClassStatusTransition(liveClass.status, "Scheduled");
@@ -864,9 +1311,27 @@ export const scheduleLiveClassService = async ({
     excludeLiveClassId: liveClass._id,
   });
 
+  let prefetchedAccessToken = "";
+  if (
+    liveClass.provider === "google_meet" &&
+    liveClass.googleMeet?.provisioningStatus !== "ready"
+  ) {
+    ({ accessToken: prefetchedAccessToken } = await getValidGoogleMeetAccessToken(
+      { instituteId },
+      { fetchImpl }
+    ));
+  }
+
   liveClass.status = "Scheduled";
   liveClass.updatedBy = user._id;
   await liveClass.save();
+
+  if (liveClass.provider === "google_meet") {
+    return provisionGoogleMeetSpaceForClass(
+      { instituteId, liveClassId: liveClass._id, user, prefetchedAccessToken },
+      { fetchImpl }
+    );
+  }
 
   const hydrated = await populateLiveClassQuery(
     LiveClass.findOne({ _id: liveClass._id, instituteId }),
@@ -874,6 +1339,57 @@ export const scheduleLiveClassService = async ({
   ).lean();
 
   return serializeLiveClass(hydrated);
+};
+
+export const retryLiveClassProvisioningService = async (
+  { instituteId, user, liveClassId, confirmOrphanRisk = false },
+  { fetchImpl = fetch } = {}
+) => {
+  if (!isValidObjectId(liveClassId)) {
+    throw new LiveClassPolicyError("Invalid live class ID.", {
+      statusCode: 400,
+      code: "INVALID_LIVE_CLASS_ID",
+    });
+  }
+
+  const liveClass = await LiveClass.findOne({ _id: liveClassId, instituteId });
+
+  if (!liveClass) {
+    throw new LiveClassPolicyError("Live class not found.", {
+      statusCode: 404,
+      code: "LIVE_CLASS_NOT_FOUND",
+    });
+  }
+
+  const access = canUserAccessLiveClass({
+    user,
+    liveClass,
+    requiredPermission: PERMISSIONS.LIVE_CLASSES_MANAGE,
+  });
+
+  if (!access.allowed) {
+    throw new LiveClassPolicyError(access.reason, {
+      statusCode: 403,
+      code: "LIVE_CLASS_ACCESS_DENIED",
+    });
+  }
+
+  const needsRecovery =
+    liveClass.googleMeet?.provisioningStatus === "unknown" ||
+    (liveClass.googleMeet?.provisioningStatus === "pending" &&
+      liveClass.googleMeet?.lockExpiresAt &&
+      new Date(liveClass.googleMeet.lockExpiresAt) <= new Date());
+
+  return provisionGoogleMeetSpaceForClass(
+    {
+      instituteId,
+      liveClassId: liveClass._id,
+      user,
+      allowRecovery: needsRecovery,
+      confirmOrphanRisk,
+    },
+    { fetchImpl }
+  );
 };
 
 export const moveLiveClassToDraftService = async ({

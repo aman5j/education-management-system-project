@@ -1,6 +1,9 @@
+import googleMeetProviderAdapter from "./googleMeetProvider.adapter.js";
 import jitsiProviderAdapter, {
   LiveClassProviderError,
 } from "./jitsiProvider.adapter.js";
+
+export const DEFAULT_LIVE_CLASS_PROVIDER = "google_meet";
 
 const REQUIRED_ADAPTER_METHODS = Object.freeze([
   "generateRoomDescriptor",
@@ -57,10 +60,13 @@ export const registerLiveClassProvider = (adapter) => {
   return validated;
 };
 
-// Default Phase 1 provider registration.
+// Register built-in live class providers.
+registerLiveClassProvider(googleMeetProviderAdapter);
 registerLiveClassProvider(jitsiProviderAdapter);
 
-export const getLiveClassProviderAdapter = (providerName = "jitsi") => {
+export const getLiveClassProviderAdapter = (
+  providerName = DEFAULT_LIVE_CLASS_PROVIDER
+) => {
   const normalized = String(providerName || "").trim().toLowerCase();
   const adapter = providerRegistry.get(normalized);
 

@@ -62,3 +62,8 @@ export const cancelLiveClass = (id, cancellationReason) =>
       silent: true,
     }
   );
+
+export const provisionLiveClassMeeting = (id, payload = {}) =>
+  api.post(`/live-classes/${id}/provision-meeting`, payload, {
+    silent: true,
+  });

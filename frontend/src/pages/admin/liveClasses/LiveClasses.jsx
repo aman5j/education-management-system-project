@@ -27,6 +27,7 @@ import {
   getLiveClassFacultyOptions,
   getLiveClasses,
   moveLiveClassToDraft,
+  provisionLiveClassMeeting,
   scheduleLiveClass,
   updateLiveClass,
 } from "../../../services/liveClassService";
@@ -41,8 +42,10 @@ import {
   DEFAULT_LIVE_CLASS_SUMMARY,
   DEFAULT_PAGINATION,
   buildLocalDateBoundsUtc,
+  formatProviderLabel,
   formatScheduleDateTime,
   getId,
+  getProvisioningMeta,
   getResponseData,
   getStatusClassName,
 } from "./liveClassHelpers";
@@ -266,6 +269,7 @@ export default function LiveClasses() {
       await loadLiveClasses();
     } catch (error) {
       notification.error(getApiErrorMessage(error));
+      await loadLiveClasses();
     } finally {
       setSaving(false);
     }
@@ -279,6 +283,39 @@ export default function LiveClasses() {
       await loadLiveClasses();
     } catch (error) {
       notification.error(getApiErrorMessage(error));
+      await loadLiveClasses();
+    } finally {
+      setActionId("");
+    }
+  };
+
+  const handleProvisionMeeting = async (item) => {
+    const provStatus = item?.meetingProvisioning?.status || "not_started";
+    const isUnknown = provStatus === "unknown";
+
+    if (isUnknown) {
+      const confirmed = await notification.confirm({
+        title: "Recover Google Meet Space?",
+        text: "The previous Google Meet creation attempt timed out or ended with an uncertain outcome. Continuing may create a new Google Meet space while leaving an orphaned space in your Google account. Proceed with recovery?",
+        confirmText: "Recover & Create Space",
+        cancelText: "Cancel",
+        icon: "warning",
+      });
+
+      if (!confirmed) return;
+    }
+
+    setActionId(item.id);
+    try {
+      await provisionLiveClassMeeting(
+        item.id,
+        isUnknown ? { confirmOrphanRisk: true } : {}
+      );
+      notification.success("Google Meet space provisioned successfully.");
+      await loadLiveClasses();
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+      await loadLiveClasses();
     } finally {
       setActionId("");
     }
@@ -564,6 +601,7 @@ export default function LiveClasses() {
                   <th>Faculty</th>
                   <th>Scheduled Time</th>
                   <th>Status</th>
+                  <th>Meeting Space</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -571,6 +609,18 @@ export default function LiveClasses() {
                 {liveClasses.map((item) => {
                   const busy = actionId === item.id;
                   const editable = ["Draft", "Scheduled"].includes(item.status);
+                  const provMeta = getProvisioningMeta(item);
+                  const isGoogleMeetScheduled =
+                    item.provider === "google_meet" &&
+                    item.status === "Scheduled";
+                  const canRetryProvision =
+                    canManage &&
+                    isGoogleMeetScheduled &&
+                    ["not_started", "failed"].includes(provMeta.status);
+                  const canRecoverProvision =
+                    user?.role === "admin" &&
+                    isGoogleMeetScheduled &&
+                    provMeta.status === "unknown";
 
                   return (
                     <tr key={item.id}>
@@ -626,6 +676,22 @@ export default function LiveClasses() {
                       </td>
 
                       <td>
+                        <div>
+                          <span
+                            className={`lc-prov-badge ${provMeta.className}`}
+                            title={
+                              item.meetingProvisioning?.lastErrorMessage || ""
+                            }
+                          >
+                            {provMeta.label}
+                          </span>
+                        </div>
+                        <small className="lc-sub">
+                          {formatProviderLabel(item.provider)}
+                        </small>
+                      </td>
+
+                      <td>
                         <div className="lc-actions">
                           <button
                             type="button"
@@ -666,6 +732,28 @@ export default function LiveClasses() {
                               disabled={busy}
                             >
                               <FiRotateCcw /> Draft
+                            </button>
+                          )}
+
+                          {canRetryProvision && (
+                            <button
+                              type="button"
+                              className="tablebtn pending"
+                              onClick={() => handleProvisionMeeting(item)}
+                              disabled={busy}
+                            >
+                              <FiRefreshCw /> Retry Meet
+                            </button>
+                          )}
+
+                          {canRecoverProvision && (
+                            <button
+                              type="button"
+                              className="tablebtn pending"
+                              onClick={() => handleProvisionMeeting(item)}
+                              disabled={busy}
+                            >
+                              <FiRefreshCw /> Recover Meet
                             </button>
                           )}
 

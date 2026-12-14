@@ -1,11 +1,15 @@
 import { FiX } from "react-icons/fi";
 import {
+  formatProviderLabel,
   formatScheduleDateTime,
+  getProvisioningMeta,
   getStatusClassName,
 } from "./liveClassHelpers";
 
 export default function ViewLiveClassModal({ liveClass, onClose }) {
   if (!liveClass) return null;
+
+  const provMeta = getProvisioningMeta(liveClass);
 
   return (
     <div
@@ -90,12 +94,24 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
 
             <div className="lc-detail-item">
               <span>Video Provider</span>
-              <strong style={{ textTransform: "uppercase" }}>
-                {liveClass.provider || "jitsi"}
-              </strong>
+              <strong>{formatProviderLabel(liveClass.provider)}</strong>
             </div>
 
             <div className="lc-detail-item">
+              <span>Meeting Space Status</span>
+              <div>
+                <span className={`lc-prov-badge ${provMeta.className}`}>
+                  {provMeta.label}
+                </span>
+                {liveClass.meetingProvisioning?.lastErrorMessage && (
+                  <p style={{ marginTop: 6, color: "#b42318", fontSize: 12 }}>
+                    {liveClass.meetingProvisioning.lastErrorMessage}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="lc-detail-item is-full">
               <span>Last Updated</span>
               <strong>{formatScheduleDateTime(liveClass.updatedAt)}</strong>
             </div>
@@ -121,8 +137,8 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
           </div>
 
           <div className="lc-phase-note">
-            Live meeting rooms, join tokens, and session start/end controls will
-            be enabled in the Jitsi meeting integration phase.
+            Meeting join links and Start/End session controls are restricted to
+            the authorized conduct and join workflow in the next phase.
           </div>
         </div>
 

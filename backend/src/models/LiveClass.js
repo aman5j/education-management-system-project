@@ -11,7 +11,22 @@ export const LIVE_CLASS_STATUSES = Object.freeze([
   "Cancelled",
 ]);
 
-export const LIVE_CLASS_PROVIDERS = Object.freeze(["jitsi"]);
+export const LIVE_CLASS_PROVIDERS = Object.freeze(["google_meet", "jitsi"]);
+
+export const LIVE_CLASS_PROVISIONING_STATUSES = Object.freeze([
+  "not_started",
+  "pending",
+  "ready",
+  "failed",
+  "unknown",
+]);
+
+export const GOOGLE_MEET_ACCESS_TYPES = Object.freeze([
+  "",
+  "OPEN",
+  "TRUSTED",
+  "RESTRICTED",
+]);
 
 export const ALLOWED_LIVE_CLASS_TRANSITIONS = Object.freeze({
   Draft: ["Scheduled", "Cancelled"],
@@ -32,6 +47,77 @@ export const canTransitionLiveClassStatus = (fromStatus, toStatus) => {
 
 const generateDefaultProviderRoomId = () =>
   `ems_lc_${crypto.randomBytes(16).toString("hex")}`;
+
+const googleMeetMetadataSchema = new Schema(
+  {
+    spaceName: {
+      type: String,
+      trim: true,
+      default: undefined,
+      match: [
+        /^spaces\/[a-zA-Z0-9_-]+$/,
+        "googleMeet.spaceName must match spaces/{space}.",
+      ],
+    },
+    meetingUri: {
+      type: String,
+      trim: true,
+      default: "",
+      select: false,
+    },
+    meetingCode: {
+      type: String,
+      trim: true,
+      maxlength: 128,
+      default: "",
+    },
+    accessType: {
+      type: String,
+      enum: GOOGLE_MEET_ACCESS_TYPES,
+      default: "",
+    },
+    provisioningStatus: {
+      type: String,
+      enum: {
+        values: LIVE_CLASS_PROVISIONING_STATUSES,
+        message: "Invalid googleMeet provisioningStatus: {VALUE}.",
+      },
+      default: "not_started",
+    },
+    provisionRequestId: {
+      type: String,
+      trim: true,
+      maxlength: 160,
+      default: "",
+    },
+    provisionedAt: {
+      type: Date,
+      default: null,
+    },
+    provisionedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    lastErrorCode: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+      default: "",
+    },
+    lastErrorMessage: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: "",
+    },
+    lockExpiresAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  { _id: false }
+);
 
 const liveClassSchema = new Schema(
   {
@@ -139,25 +225,25 @@ const liveClassSchema = new Schema(
         values: LIVE_CLASS_PROVIDERS,
         message: "Unsupported live class provider: {VALUE}.",
       },
-      default: "jitsi",
+      default: "google_meet",
       required: true,
       immutable: true,
     },
 
-    // Opaque, cryptographically random provider room identifier.
-    // Never store signing secrets or public unauthenticated URLs here.
+    // Opaque, cryptographically random provider room identifier (used by Jitsi).
+    // Google Meet records store space identity in googleMeet and leave this null.
     providerRoomId: {
       type: String,
-      required: [true, "providerRoomId is required."],
       trim: true,
       immutable: true,
-      default: generateDefaultProviderRoomId,
-      minlength: [16, "providerRoomId must be at least 16 characters."],
+      default: null,
       maxlength: [160, "providerRoomId cannot exceed 160 characters."],
-      match: [
-        /^[a-zA-Z0-9_-]{16,160}$/,
-        "providerRoomId must contain only alphanumeric, underscore, or hyphen characters.",
-      ],
+    },
+
+    // Google Meet space identity & async provisioning state.
+    googleMeet: {
+      type: googleMeetMetadataSchema,
+      default: undefined,
     },
 
     // Non-secret provider descriptor metadata (e.g. room mode, capabilities).
@@ -197,6 +283,24 @@ liveClassSchema.post("save", function updatePersistedStatus(doc) {
 });
 
 liveClassSchema.pre("validate", function validateScheduleAndLifecycle(next) {
+  if (this.provider === "jitsi") {
+    if (this.isNew && !this.providerRoomId) {
+      this.providerRoomId = generateDefaultProviderRoomId();
+    }
+
+    if (
+      typeof this.providerRoomId !== "string" ||
+      !/^[a-zA-Z0-9_-]{16,160}$/.test(this.providerRoomId)
+    ) {
+      this.invalidate(
+        "providerRoomId",
+        "providerRoomId is required for Jitsi classes and must be 16-160 alphanumeric, underscore, or hyphen characters."
+      );
+    }
+  } else if (this.provider === "google_meet" && !this.googleMeet) {
+    this.googleMeet = { provisioningStatus: "not_started" };
+  }
+
   if (this.scheduledStartAt && this.scheduledEndAt) {
     const startMs = new Date(this.scheduledStartAt).getTime();
     const endMs = new Date(this.scheduledEndAt).getTime();
@@ -236,8 +340,27 @@ liveClassSchema.index(
   { provider: 1, providerRoomId: 1 },
   {
     unique: true,
+    partialFilterExpression: {
+      providerRoomId: { $type: "string" },
+    },
     name: "uniq_live_class_provider_room",
   }
+);
+
+liveClassSchema.index(
+  { instituteId: 1, "googleMeet.spaceName": 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      "googleMeet.spaceName": { $type: "string" },
+    },
+    name: "uniq_live_class_institute_google_meet_space",
+  }
+);
+
+liveClassSchema.index(
+  { instituteId: 1, provider: 1, "googleMeet.provisioningStatus": 1 },
+  { name: "idx_live_class_institute_provider_provisioning" }
 );
 
 liveClassSchema.index(

@@ -32,7 +32,14 @@ process.env.JWT_ACCESS_SECRET = `access-${runId}-${crypto.randomBytes(20).toStri
 process.env.JWT_REFRESH_SECRET = `refresh-${runId}-${crypto.randomBytes(20).toString("hex")}`;
 process.env.JWT_ACCESS_EXPIRES_IN = "15m";
 process.env.JWT_REFRESH_EXPIRES_IN = "1h";
+process.env.GOOGLE_OAUTH_CLIENT_ID = "test-google-client-id.apps.googleusercontent.com";
+process.env.GOOGLE_OAUTH_CLIENT_SECRET = "test-google-client-secret";
+process.env.GOOGLE_OAUTH_REDIRECT_URI = "http://127.0.0.1:5000/api/integrations/google-meet/oauth/callback";
+process.env.GOOGLE_OAUTH_TOKEN_ENCRYPTION_KEY = crypto.randomBytes(32).toString("hex");
 delete process.env.EMS_DEV_INSTITUTE_ID;
+
+const originalFetch = globalThis.fetch;
+let spaceSeq = 0;
 
 let mongoose;
 let server;
@@ -45,6 +52,8 @@ let Course;
 let Batch;
 let Student;
 let LiveClass;
+let GoogleMeetIntegration;
+let encryptToken;
 let PERMISSIONS;
 
 let bundleA;
@@ -271,6 +280,18 @@ const makeInstituteBundle = async (key) => {
     student: await login(institute, studentUser.email, password, "student"),
   };
 
+  const encrypted = encryptToken(`1//refresh-mgmt-${key}`, { instituteId });
+  await GoogleMeetIntegration.create({
+    instituteId,
+    status: "connected",
+    connectedGoogleEmail: `host-${key}@test.invalid`,
+    connectedGoogleSub: `sub-${key}`,
+    grantedScopes: ["https://www.googleapis.com/auth/meetings.space.created"],
+    ...encrypted,
+    connectedBy: adminUser._id,
+    connectedAt: new Date(),
+  });
+
   return {
     institute,
     adminUser,
@@ -302,7 +323,38 @@ before(async () => {
   Batch = (await import("../src/models/Batch.js")).default;
   Student = (await import("../src/models/Student.js")).default;
   LiveClass = (await import("../src/models/LiveClass.js")).default;
+  GoogleMeetIntegration = (await import("../src/models/GoogleMeetIntegration.js")).default;
+  ({ encryptToken } = await import("../src/services/liveClass/tokenCrypto.service.js"));
   ({ PERMISSIONS } = await import("../src/constants/permissions.js"));
+
+  globalThis.fetch = async (url, options) => {
+    const target = String(url);
+    if (target.startsWith("https://oauth2.googleapis.com/token")) {
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify({ access_token: "ya29.mgmt-test-token" });
+        },
+      };
+    }
+    if (target.startsWith("https://meet.googleapis.com/v2/spaces")) {
+      spaceSeq += 1;
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify({
+            name: `spaces/mgmtSpace${spaceSeq}`,
+            meetingUri: `https://meet.google.com/abc-defg-00${spaceSeq}`,
+            meetingCode: `abc-defg-00${spaceSeq}`,
+            config: { accessType: "TRUSTED" },
+          });
+        },
+      };
+    }
+    return originalFetch(url, options);
+  };
 
   await Promise.all([
     LiveClass.syncIndexes(),
@@ -323,6 +375,7 @@ before(async () => {
 });
 
 after(async () => {
+  globalThis.fetch = originalFetch;
   if (server) {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -375,7 +428,7 @@ test("Admin CRUD, draft/schedule/reschedule/cancel, summary, filters, and pagina
   assert.equal(draftRes.status, 201);
   const draftClass = draftRes.data.data.liveClass;
   assert.equal(draftClass.status, "Draft");
-  assert.equal(draftClass.provider, "jitsi");
+  assert.equal(draftClass.provider, "google_meet");
   assert.equal(draftClass.providerRoomId, undefined);
 
   const storedDraft = await LiveClass.findById(draftClass.id).lean();

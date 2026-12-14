@@ -516,7 +516,7 @@ describe("Live Classes Phase 1 — Backend Foundation", () => {
       "Completed",
       "Cancelled",
     ]);
-    assert.deepEqual(LIVE_CLASS_PROVIDERS, ["jitsi"]);
+    assert.deepEqual(LIVE_CLASS_PROVIDERS, ["google_meet", "jitsi"]);
     assert.equal(canTransitionLiveClassStatus("Scheduled", "Live"), true);
     assert.equal(canTransitionLiveClassStatus("Cancelled", "Scheduled"), false);
     assert.deepEqual(ALLOWED_LIVE_CLASS_TRANSITIONS.Completed, []);

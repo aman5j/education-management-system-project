@@ -13,6 +13,7 @@ import {
   getLiveClassSummary,
   listLiveClasses,
   moveLiveClassToDraft,
+  provisionLiveClassMeeting,
   scheduleLiveClass,
   updateLiveClass,
 } from "../controllers/liveClass.controller.js";
@@ -149,6 +150,12 @@ router.patch(
   "/:id/cancel",
   requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
   cancelLiveClass
+);
+
+router.post(
+  "/:id/provision-meeting",
+  requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
+  provisionLiveClassMeeting
 );
 
 export default router;
