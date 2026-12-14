@@ -110,6 +110,14 @@ export const PERMISSIONS = Object.freeze({
   ASSIGNMENTS_EVALUATE: "assignments.evaluate",
   ASSIGNMENTS_RESUBMISSION_MANAGE: "assignments.resubmission.manage",
 
+  // Live Classes Management
+  LIVE_CLASSES_VIEW: "live_classes.view",
+  LIVE_CLASSES_CREATE: "live_classes.create",
+  LIVE_CLASSES_MANAGE: "live_classes.manage",
+  LIVE_CLASSES_CONDUCT: "live_classes.conduct",
+  LIVE_CLASSES_ATTENDANCE_VIEW: "live_classes.attendance.view",
+  LIVE_CLASSES_ATTENDANCE_MANAGE: "live_classes.attendance.manage",
+
 });
 
 export const ALL_PERMISSION_KEYS = Object.freeze(
