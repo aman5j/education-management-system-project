@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { FiImage, FiPlus, FiSearch } from "react-icons/fi";
 import { getDocumentFields } from "../../../../document-studio/registry/documentFieldRegistry";
 import "./DynamicFieldLibrary.css";
+import { IoMdInformationCircle } from "react-icons/io";
 
 const KIND_LABELS = {
   text: "Text",
@@ -67,19 +68,21 @@ const DynamicFieldLibrary = ({
       className="de-dynamic-field-library"
       aria-label="Dynamic field library"
     >
-      <div className="de-dynamic-field-heading">
-        <h2>Dynamic fields</h2>
-        <span title="Total supported fields for this document type">
-          {hasFilters
-            ? `${filteredFields.length} / ${fields.length}`
-            : fields.length}
-        </span>
-      </div>
+     
 
-      <p className="de-dynamic-field-description">
-        Click any field to insert a reusable placeholder. Preview and PDF
-        replace placeholders with live institute data.
-      </p>
+       <div className="ds-flyout-heading">
+                  <h2>Dynamic fields   <span
+                                  className="infoicon"
+                                 title="Click any field to insert a reusable placeholder. Preview and PDF
+        replace placeholders with live institute data."
+                                >
+                                  <IoMdInformationCircle />
+                                </span> </h2>
+                  <span className="ds-count">{hasFilters
+            ? `${filteredFields.length} / ${fields.length}`
+            : fields.length}</span>
+                </div>
+
 
       <div className="de-dynamic-search-wrap">
         <FiSearch className="de-dynamic-search-icon" aria-hidden="true" />

@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -10,29 +9,36 @@ import {
   Rect,
 } from "fabric";
 import {
-  FiArrowLeft,
   FiAlignCenter,
   FiAlignLeft,
   FiAlignRight,
   FiArrowDown,
+  FiArrowLeft,
   FiArrowUp,
   FiBold,
+  FiCheck,
   FiCopy,
   FiDownload,
   FiEye,
   FiEyeOff,
+  FiFileText,
+  FiGrid,
   FiImage,
+  FiLayers,
   FiLock,
   FiMaximize,
   FiMinus,
   FiMove,
+  FiPlus,
   FiRotateCcw,
   FiRotateCw,
   FiSave,
   FiSquare,
+  FiTag,
   FiTrash2,
   FiType,
   FiUnlock,
+  FiUpload,
   FiZoomIn,
   FiZoomOut,
 } from "react-icons/fi";
@@ -80,6 +86,7 @@ import {
   downloadDocumentPdfBlob,
 } from "../../../document-studio/core/documentPdfRenderer";
 import "./DocumentDesignEditor.css";
+// import "./DocumentDesignEditorV2.css";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_HISTORY = 50;
@@ -142,6 +149,27 @@ const DEFAULT_PROPERTIES = {
   angle: 0,
 };
 
+const TEXT_VARIANTS = {
+  heading: { text: "Add a heading", fontSize: 48, fontWeight: "bold", name: "Heading" },
+  subheading: { text: "Add a subheading", fontSize: 30, fontWeight: "600", name: "Subheading" },
+  body: { text: "Add body text", fontSize: 20, fontWeight: "normal", name: "Text" },
+};
+
+const RAIL_ITEMS = [
+  { key: "elements", label: "Elements", Icon: FiPlus },
+  { key: "fields", label: "Fields", Icon: FiTag },
+  { key: "layers", label: "Layers", Icon: FiLayers },
+  { key: "page", label: "Page", Icon: FiFileText },
+  { key: "view", label: "View", Icon: FiGrid },
+];
+
+const PREVIEW_TYPES = [
+  "admissionForm",
+  "paymentReceipt",
+  "studentIdCard",
+  "hallTicket",
+];
+
 const clamp = (value, min, max) =>
   Math.max(min, Math.min(max, Number(value) || min));
 
@@ -174,6 +202,16 @@ const getObjectName = (object, index) => {
   return `Element ${index + 1}`;
 };
 
+const LayerIcon = ({ object }) => {
+  if (typeof object?.text === "string") return <FiType />;
+  if (object instanceof ImagePlaceholder || object instanceof FabricImage) {
+    return <FiImage />;
+  }
+  if (object instanceof Circle) return <span className="ds-circle-icon" />;
+  if (object instanceof Line) return <FiMinus />;
+  return <FiSquare />;
+};
+
 const readFileAsDataUrl = (file) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -181,6 +219,55 @@ const readFileAsDataUrl = (file) =>
     reader.onerror = () => reject(new Error("Unable to read the selected image."));
     reader.readAsDataURL(file);
   });
+
+/* ---------- Small reusable UI pieces ---------- */
+
+const ToolButton = ({ title, active, disabled, onClick, children, className = "" }) => (
+  <button
+    type="button"
+    title={title}
+    aria-label={title}
+    disabled={disabled}
+    onClick={onClick}
+    className={`ds-tool-btn ${active ? "ds-tool-btn-active" : ""} ${className}`}
+  >
+    {children}
+  </button>
+);
+
+const ColorChip = ({ label, value, onChange, disabled }) => (
+  <label
+    className={`ds-color-chip ${disabled ? "ds-color-chip-disabled" : ""}`}
+    title={label}
+  >
+    <span className="ds-color-swatch" style={{ background: value }}>
+      <input
+        type="color"
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </span>
+    <span className="ds-color-label">{label}</span>
+  </label>
+);
+
+const ToggleRow = ({ label, description, checked, onChange, disabled }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    disabled={disabled}
+    className={`ds-toggle-row ${checked ? "ds-toggle-row-on" : ""}`}
+    onClick={() => onChange(!checked)}
+  >
+    <span className="ds-toggle-text">
+      <strong>{label}</strong>
+      {description && <small>{description}</small>}
+    </span>
+    <span className="ds-switch" aria-hidden="true" />
+  </button>
+);
 
 const DocumentDesignEditor = () => {
   const { id } = useParams();
@@ -194,18 +281,9 @@ const DocumentDesignEditor = () => {
   const canvasFrameRef = useRef(null);
   const workspaceScrollRef = useRef(null);
   const autoFittedDesignIdRef = useRef("");
-  const [workspaceSize, setWorkspaceSize] = useState({
-    width: 0,
-    height: 0,
-  });
-  const [frameOffset, setFrameOffset] = useState({
-    left: 0,
-    top: 0,
-  });
-  const [workspaceScroll, setWorkspaceScroll] = useState({
-    left: 0,
-    top: 0,
-  });
+  const [workspaceSize, setWorkspaceSize] = useState({ width: 0, height: 0 });
+  const [frameOffset, setFrameOffset] = useState({ left: 0, top: 0 });
+  const [workspaceScroll, setWorkspaceScroll] = useState({ left: 0, top: 0 });
   const [gridSpacing, setGridSpacing] = useState(DEFAULT_GRID_SPACING);
   const [snapToGridEnabled, setSnapToGridEnabled] = useState(false);
   const canvasRef = useRef(null);
@@ -223,8 +301,7 @@ const DocumentDesignEditor = () => {
   const [exporting, setExporting] = useState(false);
   const [admissionPreviewOpen, setAdmissionPreviewOpen] = useState(false);
   const [paymentPreviewOpen, setPaymentPreviewOpen] = useState(false);
-  const [studentIdCardPreviewOpen, setStudentIdCardPreviewOpen] =
-    useState(false);
+  const [studentIdCardPreviewOpen, setStudentIdCardPreviewOpen] = useState(false);
   const [hallTicketPreviewOpen, setHallTicketPreviewOpen] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -233,7 +310,7 @@ const DocumentDesignEditor = () => {
   const [, setSelectedIndex] = useState(-1);
   const [zoom, setZoom] = useState(0.65);
   const [dirty, setDirty] = useState(false);
-  const [activeTab, setActiveTab] = useState("elements");
+  const [activePanel, setActivePanel] = useState("elements");
   const [layers, setLayers] = useState([]);
   const [historyState, setHistoryState] = useState({
     canUndo: false,
@@ -258,10 +335,7 @@ const DocumentDesignEditor = () => {
   const [bleedSize, setBleedSize] = useState(10);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [snapTolerance, setSnapTolerance] = useState(8);
-  const [alignmentGuides, setAlignmentGuides] = useState({
-    x: [],
-    y: [],
-  });
+  const [alignmentGuides, setAlignmentGuides] = useState({ x: [], y: [] });
   const [properties, setProperties] = useState(DEFAULT_PROPERTIES);
 
   const getPreviewLayoutSnapshot = useCallback(() => {
@@ -298,14 +372,16 @@ const DocumentDesignEditor = () => {
     const objects = canvas.getObjects();
 
     setLayers(
-      objects.map((object, index) => ({
-        id: object.__studioLayerId || `${index}-${object.type || "object"}`,
-        object,
-        index,
-        name: getObjectName(object, index),
-        visible: object.visible !== false,
-        locked: isObjectLocked(object),
-      })).reverse()
+      objects
+        .map((object, index) => ({
+          id: object.__studioLayerId || `${index}-${object.type || "object"}`,
+          object,
+          index,
+          name: getObjectName(object, index),
+          visible: object.visible !== false,
+          locked: isObjectLocked(object),
+        }))
+        .reverse()
     );
   }, []);
 
@@ -350,10 +426,7 @@ const DocumentDesignEditor = () => {
     if (!canvas || restoringRef.current) return;
 
     const snapshot = JSON.stringify(canvas.toObject(CUSTOM_PROPERTIES));
-    const nextHistory = historyRef.current.slice(
-      0,
-      historyIndexRef.current + 1
-    );
+    const nextHistory = historyRef.current.slice(0, historyIndexRef.current + 1);
 
     if (nextHistory[nextHistory.length - 1] === snapshot) return;
 
@@ -371,143 +444,134 @@ const DocumentDesignEditor = () => {
     refreshLayers();
   }, [refreshLayers, updateHistoryState]);
 
-  const selectObject = useCallback((object) => {
-    const canvas = canvasRef.current;
-    if (!canvas || !object) return;
+  const selectObject = useCallback(
+    (object) => {
+      const canvas = canvasRef.current;
+      if (!canvas || !object) return;
+      if (object.studioHidden) return;
 
-    if (object.studioHidden) return;
+      canvas.setActiveObject(object);
+      canvas.requestRenderAll();
+      refreshSelection();
+    },
+    [refreshSelection]
+  );
 
-    canvas.setActiveObject(object);
-    canvas.requestRenderAll();
-    refreshSelection();
-  }, [refreshSelection]);
+  const handleObjectMoving = useCallback(
+    (event) => {
+      const canvas = canvasRef.current;
+      const target = event?.target;
 
+      if (!canvas || !target || isObjectLocked(target)) return;
 
-const handleObjectMoving = useCallback((event) => {
-  const canvas = canvasRef.current;
-  const target = event?.target;
+      if (!snapEnabled && !snapToGridEnabled) {
+        setAlignmentGuides({ x: [], y: [] });
+        return;
+      }
 
-  if (!canvas || !target || isObjectLocked(target)) return;
+      let snapX = null;
+      let snapY = null;
 
-  // Both snapping systems can work independently.
-  if (!snapEnabled && !snapToGridEnabled) {
-    setAlignmentGuides({ x: [], y: [] });
-    return;
-  }
+      if (snapEnabled) {
+        const canvasWidth = canvas.getWidth();
+        const canvasHeight = canvas.getHeight();
+        const targetBounds = target.getBoundingRect();
 
-  let snapX = null;
-  let snapY = null;
+        const targetX = [
+          { value: targetBounds.left },
+          { value: targetBounds.left + targetBounds.width / 2 },
+          { value: targetBounds.left + targetBounds.width },
+        ];
 
-  if (snapEnabled) {
-    const pageWidth = canvas.getWidth();
-    const pageHeight = canvas.getHeight();
-    const targetBounds = target.getBoundingRect();
+        const targetY = [
+          { value: targetBounds.top },
+          { value: targetBounds.top + targetBounds.height / 2 },
+          { value: targetBounds.top + targetBounds.height },
+        ];
 
-    const targetX = [
-      { value: targetBounds.left },
-      { value: targetBounds.left + targetBounds.width / 2 },
-      { value: targetBounds.left + targetBounds.width },
-    ];
+        const otherObjects = canvas
+          .getObjects()
+          .filter(
+            (object) =>
+              object !== target &&
+              object.visible !== false &&
+              !object.studioHidden
+          )
+          .map((object) => object.getBoundingRect());
 
-    const targetY = [
-      { value: targetBounds.top },
-      { value: targetBounds.top + targetBounds.height / 2 },
-      { value: targetBounds.top + targetBounds.height },
-    ];
+        const xCandidates = [
+          { value: 0 },
+          { value: canvasWidth / 2 },
+          { value: canvasWidth },
+          ...otherObjects.flatMap((bounds) => [
+            { value: bounds.left },
+            { value: bounds.left + bounds.width / 2 },
+            { value: bounds.left + bounds.width },
+          ]),
+        ];
 
-    const otherObjects = canvas
-      .getObjects()
-      .filter(
-        (object) =>
-          object !== target &&
-          object.visible !== false &&
-          !object.studioHidden
-      )
-      .map((object) => object.getBoundingRect());
+        const yCandidates = [
+          { value: 0 },
+          { value: canvasHeight / 2 },
+          { value: canvasHeight },
+          ...otherObjects.flatMap((bounds) => [
+            { value: bounds.top },
+            { value: bounds.top + bounds.height / 2 },
+            { value: bounds.top + bounds.height },
+          ]),
+        ];
 
-    const xCandidates = [
-      { value: 0 },
-      { value: pageWidth / 2 },
-      { value: pageWidth },
-      ...otherObjects.flatMap((bounds) => [
-        { value: bounds.left },
-        { value: bounds.left + bounds.width / 2 },
-        { value: bounds.left + bounds.width },
-      ]),
-    ];
+        const findSnap = (targetPoints, candidates) => {
+          let best = null;
 
-    const yCandidates = [
-      { value: 0 },
-      { value: pageHeight / 2 },
-      { value: pageHeight },
-      ...otherObjects.flatMap((bounds) => [
-        { value: bounds.top },
-        { value: bounds.top + bounds.height / 2 },
-        { value: bounds.top + bounds.height },
-      ]),
-    ];
+          targetPoints.forEach((point) => {
+            candidates.forEach((candidate) => {
+              const difference = candidate.value - point.value;
+              const distance = Math.abs(difference);
 
-    const findSnap = (targetPoints, candidates) => {
-      let best = null;
+              if (
+                distance <= snapTolerance &&
+                (!best || distance < best.distance)
+              ) {
+                best = { difference, distance, guide: candidate.value };
+              }
+            });
+          });
 
-      targetPoints.forEach((point) => {
-        candidates.forEach((candidate) => {
-          const difference = candidate.value - point.value;
-          const distance = Math.abs(difference);
+          return best;
+        };
 
-          if (
-            distance <= snapTolerance &&
-            (!best || distance < best.distance)
-          ) {
-            best = {
-              difference,
-              distance,
-              guide: candidate.value,
-            };
-          }
+        snapX = findSnap(targetX, xCandidates);
+        snapY = findSnap(targetY, yCandidates);
+
+        if (snapX) {
+          target.set("left", (target.left || 0) + snapX.difference);
+          target.setCoords();
+        }
+
+        if (snapY) {
+          target.set("top", (target.top || 0) + snapY.difference);
+          target.setCoords();
+        }
+      }
+
+      if (snapToGridEnabled) {
+        target.set({
+          left: snapCoordinateToGrid(target.left || 0, gridSpacing),
+          top: snapCoordinateToGrid(target.top || 0, gridSpacing),
         });
+        target.setCoords();
+      }
+
+      setAlignmentGuides({
+        x: snapX && !snapToGridEnabled ? [snapX.guide] : [],
+        y: snapY && !snapToGridEnabled ? [snapY.guide] : [],
       });
 
-      return best;
-    };
-
-    snapX = findSnap(targetX, xCandidates);
-    snapY = findSnap(targetY, yCandidates);
-
-    if (snapX) {
-      target.set("left", (target.left || 0) + snapX.difference);
-      target.setCoords();
-    }
-
-    if (snapY) {
-      target.set("top", (target.top || 0) + snapY.difference);
-      target.setCoords();
-    }
-  }
-
-  // Grid snapping works independently of smart alignment.
-  if (snapToGridEnabled) {
-    target.set({
-      left: snapCoordinateToGrid(target.left || 0, gridSpacing),
-      top: snapCoordinateToGrid(target.top || 0, gridSpacing),
-    });
-
-    target.setCoords();
-  }
-
-  setAlignmentGuides({
-    x: snapX && !snapToGridEnabled ? [snapX.guide] : [],
-    y: snapY && !snapToGridEnabled ? [snapY.guide] : [],
-  });
-
-  canvas.requestRenderAll();
-}, [
-  snapEnabled,
-  snapTolerance,
-  snapToGridEnabled,
-  gridSpacing,
-]);
-
+      canvas.requestRenderAll();
+    },
+    [snapEnabled, snapTolerance, snapToGridEnabled, gridSpacing]
+  );
 
   // Load the existing institute-scoped generic or certificate design.
   useEffect(() => {
@@ -624,17 +688,14 @@ const handleObjectMoving = useCallback((event) => {
           if (!active) return;
           await canvas.loadFromJSON(savedFabric);
           if (!active) return;
-          canvas.backgroundColor =
-            design.layout?.backgroundColor || "#ffffff";
+          canvas.backgroundColor = design.layout?.backgroundColor || "#ffffff";
           canvas.getObjects().forEach((object) => object.setCoords());
           canvas.renderAll();
         }
 
         if (!active) return;
 
-        historyRef.current = [
-          JSON.stringify(canvas.toObject(CUSTOM_PROPERTIES)),
-        ];
+        historyRef.current = [JSON.stringify(canvas.toObject(CUSTOM_PROPERTIES))];
         historyIndexRef.current = 0;
 
         setDirty(false);
@@ -674,6 +735,7 @@ const handleObjectMoving = useCallback((event) => {
     handleObjectMoving,
   ]);
 
+  // Apply zoom as CSS size only (logical canvas size stays the same).
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !canvasReady) return;
@@ -685,10 +747,7 @@ const handleObjectMoving = useCallback((event) => {
 
     canvas.setZoom(1);
     canvas.setDimensions(
-      {
-        width: `${displayWidth}px`,
-        height: `${displayHeight}px`,
-      },
+      { width: `${displayWidth}px`, height: `${displayHeight}px` },
       { cssOnly: true }
     );
     canvas.requestRenderAll();
@@ -705,10 +764,7 @@ const handleObjectMoving = useCallback((event) => {
         height: element.clientHeight,
       });
       if (frame) {
-        setFrameOffset({
-          left: frame.offsetLeft,
-          top: frame.offsetTop,
-        });
+        setFrameOffset({ left: frame.offsetLeft, top: frame.offsetTop });
       }
     };
 
@@ -723,6 +779,7 @@ const handleObjectMoving = useCallback((event) => {
     return () => observer.disconnect();
   }, [canvasReady, zoom, pageWidth, pageHeight, showRulers]);
 
+  // Auto-fit the page the first time a design opens.
   useEffect(() => {
     if (
       !canvasReady ||
@@ -733,21 +790,19 @@ const handleObjectMoving = useCallback((event) => {
       return;
     }
 
-    if (autoFittedDesignIdRef.current === String(design.id)) {
-      return;
-    }
+    if (autoFittedDesignIdRef.current === String(design.id)) return;
 
     autoFittedDesignIdRef.current = String(design.id);
 
-    const initialZoom = getFitZoom({
-      workspaceWidth: workspaceSize.width,
-      workspaceHeight: workspaceSize.height,
-      pageWidth: Number(pageWidth) || 794,
-      pageHeight: Number(pageHeight) || 1123,
-      padding: 48,
-    });
-
-    setZoom(initialZoom);
+    setZoom(
+      getFitZoom({
+        workspaceWidth: workspaceSize.width,
+        workspaceHeight: workspaceSize.height,
+        pageWidth: Number(pageWidth) || 794,
+        pageHeight: Number(pageHeight) || 1123,
+        padding: 48,
+      })
+    );
   }, [
     canvasReady,
     design?.id,
@@ -776,8 +831,7 @@ const handleObjectMoving = useCallback((event) => {
       evented: true,
     });
 
-    object.__studioLayerId =
-      `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    object.__studioLayerId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     canvas.add(object);
     canvas.setActiveObject(object);
@@ -801,8 +855,7 @@ const handleObjectMoving = useCallback((event) => {
       };
       const box =
         IMAGE_TOKEN_SIZES[field.token] ||
-        EXTRA_IMAGE_TOKEN_SIZES[field.token] ||
-        { width: 160, height: 110 };
+        EXTRA_IMAGE_TOKEN_SIZES[field.token] || { width: 160, height: 110 };
 
       const placeholder = new ImagePlaceholder({
         left: Math.max(0, canvas.getWidth() / 2 - box.width / 2),
@@ -828,7 +881,7 @@ const handleObjectMoving = useCallback((event) => {
       top: Math.max(0, canvas.getHeight() / 2 - 15),
       width: 240,
       fontFamily: "Arial",
-      fontSize: field.kind === "image" ? 15 : 20,
+      fontSize: 20,
       fill: "#3157d5",
       backgroundColor: "#eef2ff",
       padding: 5,
@@ -841,23 +894,26 @@ const handleObjectMoving = useCallback((event) => {
     addObject(fieldObject, field.label);
   };
 
-  const addText = () => {
+  const addText = (variant = "body") => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    const config = TEXT_VARIANTS[variant] || TEXT_VARIANTS.body;
+
     addObject(
-      new IText("Double-click to edit", {
+      new IText(config.text, {
         left: canvas.getWidth() / 2 - 150,
         top: canvas.getHeight() / 2 - 20,
         width: 300,
         fontFamily: "Arial",
-        fontSize: 28,
+        fontSize: config.fontSize,
+        fontWeight: config.fontWeight,
         fill: "#172033",
         textAlign: "center",
         originX: "left",
         originY: "top",
       }),
-      "Text"
+      config.name
     );
   };
 
@@ -906,14 +962,11 @@ const handleObjectMoving = useCallback((event) => {
     const centerY = canvas.getHeight() / 2;
 
     addObject(
-      new Line(
-        [centerX - 120, centerY, centerX + 120, centerY],
-        {
-          stroke: "#334155",
-          strokeWidth: 3,
-          selectable: true,
-        }
-      ),
+      new Line([centerX - 120, centerY, centerX + 120, centerY], {
+        stroke: "#334155",
+        strokeWidth: 3,
+        selectable: true,
+      }),
       "Line"
     );
   };
@@ -952,10 +1005,7 @@ const handleObjectMoving = useCallback((event) => {
         ? pageHeightValue
         : Math.min(320, pageHeightValue * 0.5);
 
-      const scale = Math.min(
-        maxWidth / image.width,
-        maxHeight / image.height
-      );
+      const scale = Math.min(maxWidth / image.width, maxHeight / image.height);
 
       image.set({
         left: asBackground ? 0 : 60,
@@ -967,8 +1017,7 @@ const handleObjectMoving = useCallback((event) => {
         studioName: asBackground ? "Background image" : "Image",
       });
 
-      image.__studioLayerId =
-        `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      image.__studioLayerId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
       canvas.add(image);
 
@@ -998,6 +1047,25 @@ const handleObjectMoving = useCallback((event) => {
     active.setCoords();
     canvas.requestRenderAll();
 
+    refreshSelection();
+    saveHistory();
+  };
+
+  const resizeSelected = (axis, rawValue) => {
+    const canvas = canvasRef.current;
+    const object = canvas?.getActiveObject();
+    if (!canvas || !object || isObjectLocked(object)) return;
+
+    const next = Math.max(1, Number(rawValue) || 1);
+
+    if (axis === "width") {
+      object.set("scaleX", next / Math.max(1, object.width || 1));
+    } else {
+      object.set("scaleY", next / Math.max(1, object.height || 1));
+    }
+
+    object.setCoords();
+    canvas.requestRenderAll();
     refreshSelection();
     saveHistory();
   };
@@ -1040,8 +1108,7 @@ const handleObjectMoving = useCallback((event) => {
         evented: true,
       });
 
-      clone.__studioLayerId =
-        `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      clone.__studioLayerId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
       canvas.add(clone);
       canvas.setActiveObject(clone);
@@ -1116,6 +1183,18 @@ const handleObjectMoving = useCallback((event) => {
     saveHistory();
   };
 
+  const toggleLayerLock = (object) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    applyObjectLockState(object, !isObjectLocked(object));
+    canvas.discardActiveObject();
+    canvas.requestRenderAll();
+    refreshSelection();
+    refreshLayers();
+    saveHistory();
+  };
+
   const selectLayer = (object) => {
     if (!object || object.visible === false || isObjectLocked(object)) return;
     selectObject(object);
@@ -1163,6 +1242,7 @@ const handleObjectMoving = useCallback((event) => {
     const active = canvas?.getActiveObject();
 
     if (!canvas || !active || active.type === "activeSelection") return;
+    if (isObjectLocked(active)) return;
 
     const width = canvas.getWidth();
     const height = canvas.getHeight();
@@ -1170,19 +1250,11 @@ const handleObjectMoving = useCallback((event) => {
     const objectHeight = active.getScaledHeight();
 
     if (alignment === "left") active.set("left", 0);
-    if (alignment === "center") {
-      active.set("left", (width - objectWidth) / 2);
-    }
-    if (alignment === "right") {
-      active.set("left", width - objectWidth);
-    }
+    if (alignment === "center") active.set("left", (width - objectWidth) / 2);
+    if (alignment === "right") active.set("left", width - objectWidth);
     if (alignment === "top") active.set("top", 0);
-    if (alignment === "middle") {
-      active.set("top", (height - objectHeight) / 2);
-    }
-    if (alignment === "bottom") {
-      active.set("top", height - objectHeight);
-    }
+    if (alignment === "middle") active.set("top", (height - objectHeight) / 2);
+    if (alignment === "bottom") active.set("top", height - objectHeight);
 
     active.setCoords();
     canvas.requestRenderAll();
@@ -1206,16 +1278,6 @@ const handleObjectMoving = useCallback((event) => {
 
     const width = clamp(widthValue, MIN_PAGE_SIZE, MAX_PAGE_SIZE);
     const height = clamp(heightValue, MIN_PAGE_SIZE, MAX_PAGE_SIZE);
-
-    if (
-      !Number.isFinite(width) ||
-      !Number.isFinite(height) ||
-      width < MIN_PAGE_SIZE ||
-      height < MIN_PAGE_SIZE
-    ) {
-      setError("Page dimensions must be between 100 and 5000 pixels.");
-      return;
-    }
 
     const oldWidth = canvas.getWidth();
     const oldHeight = canvas.getHeight();
@@ -1257,11 +1319,7 @@ const handleObjectMoving = useCallback((event) => {
 
   const updatePrintMargin = (side, value) => {
     const nextValue = clamp(value, 0, 500);
-
-    setPrintMargins((current) => ({
-      ...current,
-      [side]: nextValue,
-    }));
+    setPrintMargins((current) => ({ ...current, [side]: nextValue }));
   };
 
   const fitDesignToPage = () => {
@@ -1311,36 +1369,24 @@ const handleObjectMoving = useCallback((event) => {
     const liveWidth = scrollElement?.clientWidth || workspaceSize.width;
     const liveHeight = scrollElement?.clientHeight || workspaceSize.height;
 
-    const nextZoom = getFitZoom({
-      workspaceWidth: liveWidth,
-      workspaceHeight: liveHeight,
-      pageWidth: Number(pageWidth),
-      pageHeight: Number(pageHeight),
-      padding: 48,
-    });
-
-    setZoom(nextZoom);
+    setZoom(
+      getFitZoom({
+        workspaceWidth: liveWidth,
+        workspaceHeight: liveHeight,
+        pageWidth: Number(pageWidth),
+        pageHeight: Number(pageHeight),
+        padding: 48,
+      })
+    );
 
     if (scrollElement) {
-      scrollElement.scrollTo({
-        left: 0,
-        top: 0,
-        behavior: "smooth",
-      });
+      scrollElement.scrollTo({ left: 0, top: 0, behavior: "smooth" });
     }
   };
 
-  const zoomIn = () => {
-    setZoom((current) => clampZoom(current + 0.1));
-  };
-
-  const zoomOut = () => {
-    setZoom((current) => clampZoom(current - 0.1));
-  };
-
-  const zoomTo100 = () => {
-    setZoom(1);
-  };
+  const zoomIn = () => setZoom((current) => clampZoom(current + 0.1));
+  const zoomOut = () => setZoom((current) => clampZoom(current - 0.1));
+  const zoomTo100 = () => setZoom(1);
 
   const saveDesign = async () => {
     const canvas = canvasRef.current;
@@ -1365,9 +1411,7 @@ const handleObjectMoving = useCallback((event) => {
         ]).size;
 
         if (certificateSize > 8 * 1024 * 1024) {
-          throw new Error(
-            "The design is larger than 8 MB. Please use smaller images."
-          );
+          throw new Error("The design is larger than 8 MB. Please use smaller images.");
         }
 
         await certificateDesignService.update(id, certificatePayload);
@@ -1380,9 +1424,8 @@ const handleObjectMoving = useCallback((event) => {
         const payload = {
           name: design.name,
           description: design.description || "",
-          orientation: canvas.getWidth() >= canvas.getHeight()
-            ? "landscape"
-            : "portrait",
+          orientation:
+            canvas.getWidth() >= canvas.getHeight() ? "landscape" : "portrait",
           canvas: {
             width: canvas.getWidth(),
             height: canvas.getHeight(),
@@ -1393,9 +1436,7 @@ const handleObjectMoving = useCallback((event) => {
         const serializedSize = new Blob([JSON.stringify(payload)]).size;
 
         if (serializedSize > 8 * 1024 * 1024) {
-          throw new Error(
-            "The design is larger than 8 MB. Please use smaller images."
-          );
+          throw new Error("The design is larger than 8 MB. Please use smaller images.");
         }
 
         await documentDesignService.updateDesign(id, payload);
@@ -1460,9 +1501,10 @@ const handleObjectMoving = useCallback((event) => {
   };
 
   const goBack = () => {
-    if (dirty && !window.confirm(
-      "You have unsaved changes. Leave this editor without saving?"
-    )) {
+    if (
+      dirty &&
+      !window.confirm("You have unsaved changes. Leave this editor without saving?")
+    ) {
       return;
     }
 
@@ -1486,24 +1528,7 @@ const handleObjectMoving = useCallback((event) => {
     saveHistory();
   };
 
-// useEffect(() => {
-//   actionsRef.current = {
-//     saveDesign,
-//     undo,
-//     redo,
-//     deleteSelected,
-//     duplicateSelected,
-//     nudgeSelected,
-//   };
-// }, [
-//   saveDesign,
-//   undo,
-//   redo,
-//   deleteSelected,
-//   duplicateSelected,
-//   nudgeSelected,
-// ]);
-
+  // Always keep the latest handlers available to the keyboard listener.
   useEffect(() => {
     actionsRef.current = {
       saveDesign,
@@ -1540,7 +1565,6 @@ const handleObjectMoving = useCallback((event) => {
       const shortcut = getWorkspaceShortcutAction(event);
 
       if (!shortcut) return;
-
       if (isTyping && !shortcut.allowWhileTyping) return;
 
       const actions = actionsRef.current;
@@ -1550,65 +1574,49 @@ const handleObjectMoving = useCallback((event) => {
           event.preventDefault();
           actions.saveDesign?.();
           break;
-
         case "fitPage":
           event.preventDefault();
           actions.fitPageToWorkspace?.();
           break;
-
         case "zoom100":
           event.preventDefault();
           actions.zoomTo100?.();
           break;
-
         case "zoomIn":
           event.preventDefault();
           actions.zoomIn?.();
           break;
-
         case "zoomOut":
           event.preventDefault();
           actions.zoomOut?.();
           break;
-
         case "undo":
           event.preventDefault();
           actions.undo?.();
           break;
-
         case "redo":
           event.preventDefault();
           actions.redo?.();
           break;
-
         case "duplicate":
           event.preventDefault();
           actions.duplicateSelected?.();
           break;
-
         case "delete":
           event.preventDefault();
           actions.deleteSelected?.();
           break;
-
         case "nudge":
           event.preventDefault();
-          actions.nudgeSelected?.(
-            shortcut.direction,
-            shortcut.distance
-          );
+          actions.nudgeSelected?.(shortcut.direction, shortcut.distance);
           break;
-
         default:
           break;
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
-
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -1623,11 +1631,7 @@ const handleObjectMoving = useCallback((event) => {
   }, [dirty]);
 
   if (loading) {
-    return (
-      <div className="document-editor-state">
-        Loading document design...
-      </div>
-    );
+    return <div className="document-editor-state">Loading document design...</div>;
   }
 
   if (!design) {
@@ -1643,867 +1647,869 @@ const handleObjectMoving = useCallback((event) => {
 
   const selectedIsText = typeof selectedObject?.text === "string";
   const selectedIsLocked = isObjectLocked(selectedObject);
+  const selectedIsImage = selectedObject instanceof FabricImage;
+  const hasSelection = Boolean(selectedObject);
+
+  const previewAvailable =
+    !isCertificateSource && PREVIEW_TYPES.includes(design.documentType);
+
+  const openPreview = () => {
+    if (design.documentType === "admissionForm") setAdmissionPreviewOpen(true);
+    if (design.documentType === "paymentReceipt") setPaymentPreviewOpen(true);
+    if (design.documentType === "studentIdCard") setStudentIdCardPreviewOpen(true);
+    if (design.documentType === "hallTicket") setHallTicketPreviewOpen(true);
+  };
+
+  const overflowCount = layers.filter(({ object }) => {
+    const left = Number(object.left) || 0;
+    const top = Number(object.top) || 0;
+    const width = object.getScaledWidth?.() || 0;
+    const height = object.getScaledHeight?.() || 0;
+
+    return (
+      left < 0 ||
+      top < 0 ||
+      left + width > Number(pageWidth) ||
+      top + height > Number(pageHeight)
+    );
+  }).length;
+
+  const togglePanel = (key) =>
+    setActivePanel((current) => (current === key ? null : key));
+
+  const zoomPercent = Math.round(zoom * 100);
 
   return (
-    <div className="document-editor-page">
-      <header className="document-editor-header">
-        <div className="document-editor-title">
-          <button
-            type="button"
-            className="de-back-button"
-            onClick={goBack}
-            title="Back to Document Studio"
-          >
+    <div className="ds-page">
+      {/* ---------------- Header ---------------- */}
+      <header className="ds-header">
+        <div className="ds-header-left">
+          <ToolButton title="Back to Document Studio" onClick={goBack} className="ds-back-btn">
             <FiArrowLeft />
-          </button>
+          </ToolButton>
 
-          <div>
-            <h1>{design.name}</h1>
-            <p>
-              {design.documentType} ·{" "}
-              {pageWidth} ×{" "}
-              {pageHeight} px
-              {dirty ? " · Unsaved changes" : ""}
-            </p>
+          <div className="ds-title-block">
+            <h1 title={design.name}>{design.name}</h1>
+            <span className="ds-subtitle">
+              {design.documentType} · {pageWidth} × {pageHeight} px
+            </span>
           </div>
+
+          <span className={`ds-status ${dirty ? "ds-status-dirty" : "ds-status-saved"}`}>
+            {dirty ? (
+              "Unsaved changes"
+            ) : (
+              <>
+                <FiCheck /> Saved
+              </>
+            )}
+          </span>
         </div>
 
-        <div className="document-editor-header-actions">
-          {!isCertificateSource && design.documentType === "admissionForm" && (
-            <button
-              type="button"
-              className="de-secondary-button"
-              onClick={() => setAdmissionPreviewOpen(true)}
-              disabled={!canvasReady}
-              title="Preview this Admission Form layout with real institute admission data"
-            >
-              <FiEye />
-              Preview with Data
-            </button>
-          )}
+        <div className="ds-header-center">
+          <ToolButton title="Undo (Ctrl+Z)" onClick={undo} disabled={!historyState.canUndo}>
+            <FiRotateCcw />
+          </ToolButton>
+          <ToolButton title="Redo (Ctrl+Y)" onClick={redo} disabled={!historyState.canRedo}>
+            <FiRotateCw />
+          </ToolButton>
+        </div>
 
-          {!isCertificateSource && design.documentType === "paymentReceipt" && (
+        <div className="ds-header-right">
+          {previewAvailable && (
             <button
               type="button"
-              className="de-secondary-button"
-              onClick={() => setPaymentPreviewOpen(true)}
+              className="ds-btn ds-btn-ghost"
+              onClick={openPreview}
               disabled={!canvasReady}
-              title="Preview this Payment Receipt layout with real verified payment data"
+              title="Preview this layout with real data"
             >
-              <FiEye />
-              Preview with Data
-            </button>
-          )}
-
-          {!isCertificateSource && design.documentType === "studentIdCard" && (
-            <button
-              type="button"
-              className="de-secondary-button"
-              onClick={() => setStudentIdCardPreviewOpen(true)}
-              disabled={!canvasReady}
-              title="Preview this Student ID Card layout with real institute student data"
-            >
-              <FiEye />
-              Preview with Data
-            </button>
-          )}
-
-          {!isCertificateSource && design.documentType === "hallTicket" && (
-            <button
-              type="button"
-              className="de-secondary-button"
-              onClick={() => setHallTicketPreviewOpen(true)}
-              disabled={!canvasReady}
-              title="Preview this Hall Ticket layout with real Active hall ticket data"
-            >
-              <FiEye />
-              Preview with Data
+              <FiEye /> Preview with data
             </button>
           )}
 
           <button
             type="button"
-            className="de-secondary-button"
+            className="ds-btn ds-btn-ghost"
             onClick={downloadPdf}
             disabled={!canvasReady || exporting}
             title={
               isCertificateSource
                 ? "Download certificate layout PDF"
-                : "Export layout/template PDF only (for a filled record, use Preview with Data or download from Admissions/Payments)"
+                : "Export layout/template PDF only"
             }
           >
             <FiDownload />
-            {exporting
-              ? "Preparing PDF..."
-              : isCertificateSource
-                ? "Download PDF"
-                : "Download Template PDF"}
+            {exporting ? "Preparing..." : "Download PDF"}
           </button>
 
           <button
             type="button"
-            className="de-primary-button"
+            className="ds-btn ds-btn-primary"
             onClick={saveDesign}
             disabled={!canvasReady || saving || !dirty}
+            title="Save (Ctrl+S)"
           >
             <FiSave />
-            {saving ? "Saving..." : "Save Design"}
+            {saving ? "Saving..." : "Save"}
           </button>
         </div>
       </header>
 
+      {/* ---------------- Alerts ---------------- */}
       {error && (
-        <div className="de-alert de-alert-error" role="alert">
+        <div className="ds-alert ds-alert-error" role="alert">
           <span>{error}</span>
-          <button type="button" onClick={() => setError("")}>×</button>
+          <button type="button" onClick={() => setError("")} aria-label="Dismiss">×</button>
         </div>
       )}
 
       {success && (
-        <div className="de-alert de-alert-success" role="status">
+        <div className="ds-alert ds-alert-success" role="status">
           <span>{success}</span>
-          <button type="button" onClick={() => setSuccess("")}>×</button>
+          <button type="button" onClick={() => setSuccess("")} aria-label="Dismiss">×</button>
         </div>
       )}
 
-      <div className="document-editor-toolbar">
-        <div className="de-toolbar-group">
-          <button type="button" onClick={undo} disabled={!historyState.canUndo} title="Undo (Ctrl+Z)">
-            <FiRotateCcw /> Undo
-          </button>
-          <button type="button" onClick={redo} disabled={!historyState.canRedo} title="Redo (Ctrl+Y)">
-            <FiRotateCw /> Redo
-          </button>
-          <span className="de-toolbar-separator" />
-          <button type="button" onClick={duplicateSelected} disabled={!selectedObject || selectedIsLocked} title="Duplicate (Ctrl+D)">
-            <FiCopy /> Duplicate
-          </button>
-          <button type="button" onClick={deleteSelected} disabled={!selectedObject || selectedIsLocked} title="Delete">
-            <FiTrash2 /> Delete
-          </button>
-        </div>
+      {/* ---------------- Context toolbar ---------------- */}
+      <div className="ds-context-bar">
+        {!hasSelection ? (
+          <>
+            <span className="ds-context-hint">
+              Click any element on the page to edit it, or add something from the left panel.
+            </span>
+            <span className="ds-context-spacer" />
+            <ColorChip
+              label="Page color"
+              value={toHexColor(pageColor)}
+              onChange={applyPageColor}
+            />
+          </>
+        ) : (
+          <>
+            <div className="ds-selected-name" title={selectedObject.studioName}>
+              {selectedObject.studioName || "Selection"}
+              {selectedIsLocked && <FiLock className="ds-lock-badge" />}
+            </div>
 
-        <div className="de-toolbar-group">
-          <button type="button" onClick={() => alignSelected("left")} disabled={!selectedObject} title="Align left">
-            <FiAlignLeft />
-          </button>
-          <button type="button" onClick={() => alignSelected("center")} disabled={!selectedObject} title="Center horizontally">
-            <FiAlignCenter />
-          </button>
-          <button type="button" onClick={() => alignSelected("right")} disabled={!selectedObject} title="Align right">
-            <FiAlignRight />
-          </button>
-          <button type="button" onClick={() => alignSelected("middle")} disabled={!selectedObject} title="Center vertically">
-            <FiMove />
-          </button>
-          <span className="de-toolbar-separator" />
-          <button type="button" onClick={() => moveLayer("front")} disabled={!selectedObject} title="Bring to front">
-            <FiArrowUp />
-          </button>
-          <button type="button" onClick={() => moveLayer("back")} disabled={!selectedObject} title="Send to back">
-            <FiArrowDown />
-          </button>
-        </div>
+            <span className="ds-sep" />
 
-        <div className="de-toolbar-group de-zoom-toolbar">
-          <button type="button" onClick={zoomOut} title="Zoom out">
-            <FiZoomOut />
-          </button>
-
-          <span>{Math.round(zoom * 100)}%</span>
-
-          <button type="button" onClick={zoomIn} title="Zoom in">
-            <FiZoomIn />
-          </button>
-
-          <select
-            aria-label="Custom zoom"
-            value={Math.round(zoom * 100)}
-            onChange={(event) => setZoom(clampZoom(Number(event.target.value) / 100))}
-          >
-            {[25, 50, 75, 100, 125, 150, 175, 200].map((value) => (
-              <option key={value} value={value}>
-                {value}%
-              </option>
-            ))}
-          </select>
-
-          <button type="button" onClick={fitPageToWorkspace}>
-            Fit page
-          </button>
-
-          <button type="button" onClick={zoomTo100}>
-            100%
-          </button>
-        </div>
-      </div>
-
-      <div className="document-editor-workspace">
-        <aside className="de-tool-panel">
-          <div className="de-tabs" role="tablist" aria-label="Editor tools">
-            {[
-              ["elements", "Elements"],
-              ["layers", "Layers"],
-              ["page", "Page"],
-            ].map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === key}
-                className={activeTab === key ? "de-tab de-tab-active" : "de-tab"}
-                onClick={() => setActiveTab(key)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {activeTab === "elements" && (
-            <div className="de-panel-content">
-              <h2>Add elements</h2>
-              <button type="button" onClick={addText} disabled={!canvasReady}>
-                <FiType /> Add Text
-              </button>
-              <button type="button" onClick={addRectangle} disabled={!canvasReady}>
-                <FiSquare /> Rectangle
-              </button>
-              <button type="button" onClick={addCircle} disabled={!canvasReady}>
-                <span className="de-circle-icon" /> Circle
-              </button>
-              <button type="button" onClick={addLine} disabled={!canvasReady}>
-                <FiMinus /> Line
-              </button>
-              <button type="button" onClick={() => imageInputRef.current?.click()} disabled={!canvasReady}>
-                <FiImage /> Add Image
-              </button>
-              <button type="button" onClick={() => backgroundInputRef.current?.click()} disabled={!canvasReady}>
-                <FiImage /> Background Image
-              </button>
-
-              <DynamicFieldLibrary
-                documentType={design?.documentType}
-                onAddField={addDynamicField}
-                disabled={!canvasReady}
-              />
-
-              <input
-                ref={imageInputRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(event) => addImageFromFile(event, false)}
-              />
-              <input
-                ref={backgroundInputRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(event) => addImageFromFile(event, true)}
-              />
-
-              <div className="de-panel-divider" />
-
-              <h2>History</h2>
-              <button type="button" onClick={undo} disabled={!historyState.canUndo}>
-                <FiRotateCcw /> Undo
-              </button>
-              <button type="button" onClick={redo} disabled={!historyState.canRedo}>
-                <FiRotateCw /> Redo
-              </button>
-
-              <div className="de-panel-divider" />
-
-              <h2>Canvas view</h2>
-              <label className="de-check-row">
-                <input type="checkbox" checked={showGrid} onChange={(event) => setShowGrid(event.target.checked)} />
-                Show grid
-              </label>
-
-              <label>
-                Grid spacing
+            {selectedIsText && (
+              <>
                 <select
-                  value={gridSpacing}
-                  onChange={(event) => setGridSpacing(Number(event.target.value))}
+                  className="ds-select ds-font-select"
+                  value={properties.fontFamily}
+                  disabled={selectedIsLocked}
+                  onChange={(event) => updateProperty("fontFamily", event.target.value)}
+                  title="Font"
                 >
-                  {GRID_SPACINGS.map((spacing) => (
-                    <option key={spacing} value={spacing}>
-                      {spacing} px
-                    </option>
+                  {!FONT_FAMILIES.includes(properties.fontFamily) &&
+                    properties.fontFamily && (
+                      <option value={properties.fontFamily}>{properties.fontFamily}</option>
+                    )}
+                  {FONT_FAMILIES.map((font) => (
+                    <option key={font} value={font}>{font}</option>
                   ))}
                 </select>
-              </label>
 
-              <label className="de-check-row">
-                <input
-                  type="checkbox"
-                  checked={snapToGridEnabled}
-                  onChange={(event) => setSnapToGridEnabled(event.target.checked)}
+                <div className="ds-stepper">
+                  <button
+                    type="button"
+                    disabled={selectedIsLocked}
+                    onClick={() =>
+                      updateProperty("fontSize", clamp(properties.fontSize - 2, 8, 300))
+                    }
+                    title="Smaller"
+                  >
+                    <FiMinus />
+                  </button>
+                  <input
+                    type="number"
+                    min="8"
+                    max="300"
+                    value={properties.fontSize}
+                    disabled={selectedIsLocked}
+                    onChange={(event) =>
+                      updateProperty("fontSize", clamp(event.target.value, 8, 300))
+                    }
+                    title="Font size"
+                  />
+                  <button
+                    type="button"
+                    disabled={selectedIsLocked}
+                    onClick={() =>
+                      updateProperty("fontSize", clamp(properties.fontSize + 2, 8, 300))
+                    }
+                    title="Larger"
+                  >
+                    <FiPlus />
+                  </button>
+                </div>
+
+                <span className="ds-sep" />
+
+                <ToolButton
+                  title="Bold"
+                  active={properties.fontWeight === "bold"}
+                  disabled={selectedIsLocked}
+                  onClick={() =>
+                    updateProperty(
+                      "fontWeight",
+                      properties.fontWeight === "bold" ? "normal" : "bold"
+                    )
+                  }
+                >
+                  <FiBold />
+                </ToolButton>
+                <ToolButton
+                  title="Italic"
+                  active={properties.fontStyle === "italic"}
+                  disabled={selectedIsLocked}
+                  onClick={() =>
+                    updateProperty(
+                      "fontStyle",
+                      properties.fontStyle === "italic" ? "normal" : "italic"
+                    )
+                  }
+                >
+                  <span className="ds-italic-letter">I</span>
+                </ToolButton>
+                <ToolButton
+                  title="Underline"
+                  active={properties.underline}
+                  disabled={selectedIsLocked}
+                  onClick={() => updateProperty("underline", !properties.underline)}
+                >
+                  <span className="ds-underline-letter">U</span>
+                </ToolButton>
+
+                <span className="ds-sep" />
+
+                <ToolButton
+                  title="Text left"
+                  active={properties.textAlign === "left"}
+                  disabled={selectedIsLocked}
+                  onClick={() => updateProperty("textAlign", "left")}
+                >
+                  <FiAlignLeft />
+                </ToolButton>
+                <ToolButton
+                  title="Text center"
+                  active={properties.textAlign === "center"}
+                  disabled={selectedIsLocked}
+                  onClick={() => updateProperty("textAlign", "center")}
+                >
+                  <FiAlignCenter />
+                </ToolButton>
+                <ToolButton
+                  title="Text right"
+                  active={properties.textAlign === "right"}
+                  disabled={selectedIsLocked}
+                  onClick={() => updateProperty("textAlign", "right")}
+                >
+                  <FiAlignRight />
+                </ToolButton>
+
+                <span className="ds-sep" />
+              </>
+            )}
+
+            {!selectedIsImage && (
+              <>
+                <ColorChip
+                  label={selectedIsText ? "Text color" : "Fill"}
+                  value={toHexColor(properties.fill, "#172033")}
+                  disabled={selectedIsLocked}
+                  onChange={(value) => updateProperty("fill", value)}
                 />
-                Snap to grid
-              </label>
-              <label className="de-check-row">
-                <input type="checkbox" checked={showRulers} onChange={(event) => setShowRulers(event.target.checked)} />
-                Show rulers
-              </label>
-              
-              <label className="de-check-row">
-                <input
-                  type="checkbox"
+                <ColorChip
+                  label="Border"
+                  value={toHexColor(properties.stroke, "#000000")}
+                  disabled={selectedIsLocked}
+                  onChange={(value) => updateProperty("stroke", value)}
+                />
+                <span className="ds-sep" />
+              </>
+            )}
+
+            <ToolButton title="Center on page (horizontal)" disabled={selectedIsLocked} onClick={() => alignSelected("center")}>
+              <FiMove />
+            </ToolButton>
+            <ToolButton title="Bring to front" onClick={() => moveLayer("front")}>
+              <FiArrowUp />
+            </ToolButton>
+            <ToolButton title="Send to back" onClick={() => moveLayer("back")}>
+              <FiArrowDown />
+            </ToolButton>
+
+            <span className="ds-sep" />
+
+            <ToolButton
+              title={selectedIsLocked ? "Unlock" : "Lock"}
+              active={selectedIsLocked}
+              onClick={toggleLock}
+            >
+              {selectedIsLocked ? <FiUnlock /> : <FiLock />}
+            </ToolButton>
+            <ToolButton title="Duplicate (Ctrl+D)" disabled={selectedIsLocked} onClick={duplicateSelected}>
+              <FiCopy />
+            </ToolButton>
+            <ToolButton
+              title="Delete"
+              disabled={selectedIsLocked}
+              onClick={deleteSelected}
+              className="ds-tool-btn-danger"
+            >
+              <FiTrash2 />
+            </ToolButton>
+          </>
+        )}
+      </div>
+
+      {/* ---------------- Body ---------------- */}
+      <div className="ds-body">
+        {/* Left icon rail */}
+        <nav className="ds-rail" aria-label="Editor tools">
+          {RAIL_ITEMS.map(({ key, label, Icon }) => (
+            <button
+              key={key}
+              type="button"
+              className={`ds-rail-btn ${activePanel === key ? "ds-rail-btn-active" : ""}`}
+              onClick={() => togglePanel(key)}
+              aria-pressed={activePanel === key}
+            >
+              <Icon />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+
+        {/* Left flyout panel */}
+        {activePanel && (
+          <aside className="ds-flyout">
+            {activePanel === "elements" && (
+              <div className="ds-flyout-scroll">
+                <h2>Text</h2>
+                <div className="ds-stack">
+                  <button type="button" className="ds-text-tile ds-text-heading" disabled={!canvasReady} onClick={() => addText("heading")}>
+                    Add a heading
+                  </button>
+                  <button type="button" className="ds-text-tile ds-text-sub" disabled={!canvasReady} onClick={() => addText("subheading")}>
+                    Add a subheading
+                  </button>
+                  <button type="button" className="ds-text-tile ds-text-body" disabled={!canvasReady} onClick={() => addText("body")}>
+                    Add body text
+                  </button>
+                </div>
+
+                <h2>Shapes</h2>
+                <div className="ds-tile-grid">
+                  <button type="button" className="ds-tile" disabled={!canvasReady} onClick={addRectangle}>
+                    <FiSquare />
+                    <span>Rectangle</span>
+                  </button>
+                  <button type="button" className="ds-tile" disabled={!canvasReady} onClick={addCircle}>
+                    <span className="ds-circle-icon ds-circle-icon-lg" />
+                    <span>Circle</span>
+                  </button>
+                  <button type="button" className="ds-tile" disabled={!canvasReady} onClick={addLine}>
+                    <FiMinus />
+                    <span>Line</span>
+                  </button>
+                </div>
+
+                <h2>Images</h2>
+                <div className="ds-tile-grid">
+                  <button type="button" className="ds-tile" disabled={!canvasReady} onClick={() => imageInputRef.current?.click()}>
+                    <FiUpload />
+                    <span>Upload image</span>
+                  </button>
+                  <button type="button" className="ds-tile" disabled={!canvasReady} onClick={() => backgroundInputRef.current?.click()}>
+                    <FiImage />
+                    <span>Set background</span>
+                  </button>
+                </div>
+
+                <p className="ds-help">
+                  Need student name, course, date or QR code? Open the <strong>Fields</strong> tab.
+                </p>
+              </div>
+            )}
+
+            {activePanel === "fields" && (
+              <div className="ds-flyout-scroll">
+                {/* <div className="ds-fields-hero">
+                  <span className="ds-fields-hero-icon"><FiTag /></span>
+                  <div>
+                    <strong>Dynamic fields</strong>
+                    <p>
+                      Click a field to drop it on the page, then drag it into place.
+                      Real data fills it when the document is generated.
+                    </p>
+                  </div>
+                </div> */}
+
+                <div className="ds-fields-wrap">
+                  <DynamicFieldLibrary
+                    documentType={design?.documentType}
+                    onAddField={addDynamicField}
+                    disabled={!canvasReady}
+                  />
+                </div>
+              </div>
+            )}
+
+            {activePanel === "layers" && (
+              <div className="ds-flyout-scroll">
+                <div className="ds-flyout-heading">
+                  <h2>Layers</h2>
+                  <span className="ds-count">{layers.length}</span>
+                </div>
+
+                {!layers.length ? (
+                  <p className="ds-help">Nothing here yet. Add an element to see it as a layer.</p>
+                ) : (
+                  <div className="ds-layer-list">
+                    {layers.map((layer) => (
+                      <div
+                        key={layer.id}
+                        className={`ds-layer ${selectedObject === layer.object ? "ds-layer-selected" : ""} ${layer.visible ? "" : "ds-layer-hidden"}`}
+                      >
+                        <button
+                          type="button"
+                          className="ds-layer-main"
+                          onClick={() => selectLayer(layer.object)}
+                          title={layer.name}
+                        >
+                          <LayerIcon object={layer.object} />
+                          <span>{layer.name}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ds-layer-icon"
+                          onClick={() => toggleLayerVisibility(layer.object)}
+                          title={layer.visible ? "Hide" : "Show"}
+                        >
+                          {layer.visible ? <FiEye /> : <FiEyeOff />}
+                        </button>
+                        <button
+                          type="button"
+                          className="ds-layer-icon"
+                          onClick={() => toggleLayerLock(layer.object)}
+                          title={layer.locked ? "Unlock" : "Lock"}
+                        >
+                          {layer.locked ? <FiLock /> : <FiUnlock />}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <h2>Arrange selected</h2>
+                <div className="ds-btn-grid">
+                  <button type="button" className="ds-small-btn" disabled={!hasSelection} onClick={() => moveLayer("front")}>
+                    <FiArrowUp /> To front
+                  </button>
+                  <button type="button" className="ds-small-btn" disabled={!hasSelection} onClick={() => moveLayer("forward")}>
+                    <FiArrowUp /> Forward
+                  </button>
+                  <button type="button" className="ds-small-btn" disabled={!hasSelection} onClick={() => moveLayer("backward")}>
+                    <FiArrowDown /> Backward
+                  </button>
+                  <button type="button" className="ds-small-btn" disabled={!hasSelection} onClick={() => moveLayer("back")}>
+                    <FiArrowDown /> To back
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activePanel === "page" && (
+              <div className="ds-flyout-scroll">
+                <h2>Page size</h2>
+                <label className="ds-field">
+                  <span>Preset</span>
+                  <select
+                    className="ds-select"
+                    defaultValue=""
+                    onChange={(event) => {
+                      if (event.target.value) applyPreset(event.target.value);
+                      event.target.value = "";
+                    }}
+                  >
+                    <option value="" disabled>Select a page size</option>
+                    {PAGE_PRESETS.map((preset) => (
+                      <option key={preset.key} value={preset.key}>{preset.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="ds-two">
+                  <label className="ds-field">
+                    <span>Width (px)</span>
+                    <input
+                      className="ds-input"
+                      type="number"
+                      min="100"
+                      max="5000"
+                      value={pageWidth}
+                      onChange={(event) => setPageWidth(event.target.value)}
+                    />
+                  </label>
+                  <label className="ds-field">
+                    <span>Height (px)</span>
+                    <input
+                      className="ds-input"
+                      type="number"
+                      min="100"
+                      max="5000"
+                      value={pageHeight}
+                      onChange={(event) => setPageHeight(event.target.value)}
+                    />
+                  </label>
+                </div>
+
+                <button type="button" className="ds-wide-btn" onClick={() => applyPageSize(pageWidth, pageHeight)}>
+                  Apply size
+                </button>
+
+                <div className="ds-toggle-gap" />
+
+                <ToggleRow
+                  label="Scale elements on resize"
+                  description="Resize page contents along with the page"
+                  checked={scaleOnResize}
+                  onChange={setScaleOnResize}
+                />
+
+                <button type="button" className="ds-wide-btn" onClick={fitDesignToPage}>
+                  <FiMaximize /> Fit design to page
+                </button>
+
+                <h2>Background</h2>
+                <ColorChip label="Page color" value={toHexColor(pageColor)} onChange={applyPageColor} />
+
+                <h2>Print guides</h2>
+
+                <ToggleRow
+                  label="Safe print area"
+                  description="Dashed margin that stays inside the page"
+                  checked={showSafeArea}
+                  onChange={setShowSafeArea}
+                />
+                <ToggleRow
+                  label="Bleed boundary"
+                  description="Extra area printers trim after cutting"
+                  checked={showBleed}
+                  onChange={setShowBleed}
+                />
+
+                <div className="ds-margin-grid">
+                  {["top", "right", "bottom", "left"].map((side) => (
+                    <label className="ds-field" key={side}>
+                      <span>{side.charAt(0).toUpperCase() + side.slice(1)} margin</span>
+                      <input
+                        className="ds-input"
+                        type="number"
+                        min="0"
+                        max="500"
+                        value={printMargins[side]}
+                        onChange={(event) => updatePrintMargin(side, event.target.value)}
+                      />
+                    </label>
+                  ))}
+                </div>
+
+                <label className="ds-field">
+                  <span>Bleed size (px)</span>
+                  <input
+                    className="ds-input"
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={bleedSize}
+                    onChange={(event) => setBleedSize(clamp(event.target.value, 0, 100))}
+                  />
+                </label>
+
+                {overflowCount > 0 ? (
+                  <p className="ds-warning">
+                    {overflowCount} element(s) may extend outside the page. Check position and size before exporting.
+                  </p>
+                ) : (
+                  <p className="ds-ok">No obvious page overflow detected.</p>
+                )}
+
+                <p className="ds-help">
+                  Guides are only visual aids. They are not saved in the layout or PDF.
+                </p>
+              </div>
+            )}
+
+            {activePanel === "view" && (
+              <div className="ds-flyout-scroll">
+                <h2>Canvas helpers</h2>
+
+                <ToggleRow
+                  label="Show grid"
+                  description="Display guide lines over the page"
+                  checked={showGrid}
+                  onChange={setShowGrid}
+                />
+                <ToggleRow
+                  label="Snap to grid"
+                  description="Elements jump to the nearest grid line"
+                  checked={snapToGridEnabled}
+                  onChange={setSnapToGridEnabled}
+                />
+
+                {(showGrid || snapToGridEnabled) && (
+                  <div className="ds-subcard">
+                    <span className="ds-subcard-label">Grid size (px)</span>
+                    <div className="ds-segmented">
+                      {GRID_SPACINGS.map((spacing) => (
+                        <button
+                          key={spacing}
+                          type="button"
+                          className={gridSpacing === spacing ? "ds-segment-active" : ""}
+                          onClick={() => setGridSpacing(spacing)}
+                        >
+                          {spacing}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <ToggleRow
+                  label="Show rulers"
+                  description="Pixel rulers on top and left of the page"
+                  checked={showRulers}
+                  onChange={setShowRulers}
+                />
+
+                <h2>Smart guides</h2>
+
+                <ToggleRow
+                  label="Smart snapping"
+                  description="Align with page center and other elements"
                   checked={snapEnabled}
-                  onChange={(event) => {
-                    setSnapEnabled(event.target.checked);
+                  onChange={(value) => {
+                    setSnapEnabled(value);
                     setAlignmentGuides({ x: [], y: [] });
                   }}
                 />
-                Smart snapping
-              </label>
 
-              <label className="de-snap-tolerance">
-                Snap tolerance: {snapTolerance} px
-                <input
-                  type="range"
-                  min="2"
-                  max="20"
-                  step="1"
-                  value={snapTolerance}
-                  onChange={(event) => setSnapTolerance(Number(event.target.value))}
-                />
-              </label>
-
-              <p className="de-help-text">
-                Grid, rulers and snap controls are workspace settings. Smart snapping guides will be added in the next refinement.
-              </p>
-            </div>
-          )}
-
-          {activeTab === "layers" && (
-            <div className="de-panel-content">
-              <div className="de-layer-heading">
-                <h2>Layers</h2>
-                <span>{layers.length}</span>
-              </div>
-
-              {!layers.length ? (
-                <p className="de-help-text">Add an element to see it here.</p>
-              ) : (
-                <div className="de-layer-list">
-                  {layers.map((layer) => (
-                    <div
-                      key={layer.id}
-                      className={`de-layer-item ${selectedObject === layer.object ? "de-layer-selected" : ""}`}
-                    >
-                      <button
-                        type="button"
-                        className="de-layer-select"
-                        onClick={() => selectLayer(layer.object)}
-                        title={layer.name}
-                      >
-                        <span>{layer.name}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="de-layer-icon-button"
-                        onClick={() => toggleLayerVisibility(layer.object)}
-                        title={layer.visible ? "Hide layer" : "Show layer"}
-                      >
-                        {layer.visible ? <FiEye /> : <FiEyeOff />}
-                      </button>
-                      <button
-                        type="button"
-                        className="de-layer-icon-button"
-                        onClick={() => {
-                          const canvas = canvasRef.current;
-                          if (!canvas) return;
-                          applyObjectLockState(
-                            layer.object,
-                            !isObjectLocked(layer.object)
-                          );
-                          canvas.discardActiveObject();
-                          canvas.requestRenderAll();
-                          refreshLayers();
-                          saveHistory();
-                        }}
-                        title={layer.locked ? "Unlock layer" : "Lock layer"}
-                      >
-                        {layer.locked ? <FiLock /> : <FiUnlock />}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="de-panel-divider" />
-              <h2>Arrange selected</h2>
-              <button type="button" onClick={() => moveLayer("front")} disabled={!selectedObject}>
-                <FiArrowUp /> Bring to front
-              </button>
-              <button type="button" onClick={() => moveLayer("forward")} disabled={!selectedObject}>
-                <FiArrowUp /> Bring forward
-              </button>
-              <button type="button" onClick={() => moveLayer("backward")} disabled={!selectedObject}>
-                <FiArrowDown /> Send backward
-              </button>
-              <button type="button" onClick={() => moveLayer("back")} disabled={!selectedObject}>
-                <FiArrowDown /> Send to back
-              </button>
-            </div>
-          )}
-
-          {activeTab === "page" && (
-            <div className="de-panel-content">
-              <h2>Page setup</h2>
-              <label>
-                Page preset
-                <select
-                  defaultValue=""
-                  onChange={(event) => {
-                    if (event.target.value) applyPreset(event.target.value);
-                    event.target.value = "";
-                  }}
-                >
-                  <option value="" disabled>Select a page size</option>
-                  {PAGE_PRESETS.map((preset) => (
-                    <option key={preset.key} value={preset.key}>{preset.label}</option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="de-two-fields">
-                <label>
-                  Width (px)
-                  <input
-                    type="number"
-                    min="100"
-                    max="5000"
-                    value={pageWidth}
-                    onChange={(event) => setPageWidth(event.target.value)}
-                  />
-                </label>
-                <label>
-                  Height (px)
-                  <input
-                    type="number"
-                    min="100"
-                    max="5000"
-                    value={pageHeight}
-                    onChange={(event) => setPageHeight(event.target.value)}
-                  />
-                </label>
-              </div>
-
-              <button
-                type="button"
-                className="de-wide-button"
-                onClick={() => applyPageSize(pageWidth, pageHeight)}
-              >
-                Apply custom size
-              </button>
-
-              <label className="de-check-row">
-                <input type="checkbox" checked={scaleOnResize} onChange={(event) => setScaleOnResize(event.target.checked)} />
-                Scale elements when resizing
-              </label>
-
-              <label>
-                Page background
-                <input
-                  type="color"
-                  value={pageColor}
-                  onChange={(event) => applyPageColor(event.target.value)}
-                />
-              </label>
-
-              <button type="button" className="de-wide-button" onClick={fitDesignToPage}>
-                <FiMaximize /> Fit design to page
-              </button>
-
-              <div className="de-panel-divider" />
-
-              <h2>Print layout guides</h2>
-
-              <label className="de-check-row">
-                <input
-                  type="checkbox"
-                  checked={showSafeArea}
-                  onChange={(event) => setShowSafeArea(event.target.checked)}
-                />
-                Show safe print area
-              </label>
-
-              <label className="de-check-row">
-                <input
-                  type="checkbox"
-                  checked={showBleed}
-                  onChange={(event) => setShowBleed(event.target.checked)}
-                />
-                Show bleed boundary
-              </label>
-
-              <h2>Safe margins (px)</h2>
-
-              <div className="de-margin-grid">
-                {["top", "right", "bottom", "left"].map((side) => (
-                  <label key={side}>
-                    {side.charAt(0).toUpperCase() + side.slice(1)}
+                {snapEnabled && (
+                  <div className="ds-subcard">
+                    <span className="ds-subcard-label">
+                      Snap distance <b>{snapTolerance} px</b>
+                    </span>
                     <input
-                      type="number"
-                      min="0"
-                      max="500"
-                      value={printMargins[side]}
-                      onChange={(event) =>
-                        updatePrintMargin(side, event.target.value)
-                      }
+                      type="range"
+                      min="2"
+                      max="20"
+                      step="1"
+                      value={snapTolerance}
+                      onChange={(event) => setSnapTolerance(Number(event.target.value))}
                     />
-                  </label>
-                ))}
+                  </div>
+                )}
               </div>
+            )}
+          </aside>
+        )}
 
-              {(() => {
-                const overflowCount = layers.filter(({ object }) => {
-                  const left = Number(object.left) || 0;
-                  const top = Number(object.top) || 0;
-                  const width = object.getScaledWidth?.() || 0;
-                  const height = object.getScaledHeight?.() || 0;
-
-                  return (
-                    left < 0 ||
-                    top < 0 ||
-                    left + width > Number(pageWidth) ||
-                    top + height > Number(pageHeight)
-                  );
-                }).length;
-
-                return overflowCount > 0 ? (
-                  <p className="de-print-warning">
-                    {overflowCount} element(s) may extend outside the page boundary.
-                    Check their position and size before exporting.
-                  </p>
-                ) : (
-                  <p className="de-print-info">
-                    No obvious page overflow detected.
-                  </p>
-                );
-              })()}
-
-              <label>
-                Bleed size (px)
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={bleedSize}
-                  onChange={(event) =>
-                    setBleedSize(clamp(event.target.value, 0, 100))
-                  }
-                />
-              </label>
-
-              <div className="de-print-guide-legend">
-                <span>
-                  <i className="de-print-guide-swatch de-print-guide-swatch-safe" />
-                  Safe area
-                </span>
-                <span>
-                  <i className="de-print-guide-swatch de-print-guide-swatch-bleed" />
-                  Bleed boundary
-                </span>
-              </div>
-
-              <p className="de-help-text">
-                These are visual design guides only. They are not included in saved
-                layouts or exported PDFs. Confirm actual print bleed requirements
-                with your printer.
-              </p>
-
-              <p className="de-help-text">
-                The page dimensions are saved with the design. PDF export uses the page dimensions.
-              </p>
-            </div>
-          )}
-        </aside>
-
-        <main className="de-canvas-area">
-        <div
-            className={`de-canvas-stage ${
-            showRulers ? "de-canvas-stage-with-rulers" : ""
-            }`}
-        >
+        {/* Canvas area */}
+        <main className="ds-canvas-area">
+          <div className={`de-canvas-stage ${showRulers ? "de-canvas-stage-with-rulers" : ""}`}>
             {showRulers && (
-            <>
+              <>
                 <div className="de-ruler-corner">PX</div>
 
                 <DocumentRulers
-                orientation="horizontal"
-                length={Number(pageWidth)}
-                zoom={zoom}
-                scrollOffset={workspaceScroll.left - frameOffset.left}
+                  orientation="horizontal"
+                  length={Number(pageWidth)}
+                  zoom={zoom}
+                  scrollOffset={workspaceScroll.left - frameOffset.left}
                 />
 
                 <DocumentRulers
-                orientation="vertical"
-                length={Number(pageHeight)}
-                zoom={zoom}
-                scrollOffset={workspaceScroll.top - frameOffset.top}
+                  orientation="vertical"
+                  length={Number(pageHeight)}
+                  zoom={zoom}
+                  scrollOffset={workspaceScroll.top - frameOffset.top}
                 />
-            </>
+              </>
             )}
 
             <div
-            ref={workspaceScrollRef}
-            className="de-canvas-scroll"
-            onScroll={handleWorkspaceScroll}
+              ref={workspaceScrollRef}
+              className="de-canvas-scroll"
+              onScroll={handleWorkspaceScroll}
             >
-            <div ref={canvasFrameRef} className="de-canvas-frame">
+              <div ref={canvasFrameRef} className="de-canvas-frame">
                 <canvas ref={canvasElementRef} />
 
                 <WorkspaceGrid
-                    visible={showGrid}
-                    spacing={gridSpacing}
-                    zoom={zoom}
-                    offsetX={0}
-                    offsetY={0}
+                  visible={showGrid}
+                  spacing={gridSpacing}
+                  zoom={zoom}
+                  offsetX={0}
+                  offsetY={0}
                 />
 
                 <SmartAlignmentGuides
-                    guides={alignmentGuides}
-                    pageWidth={Number(pageWidth)}
-                    pageHeight={Number(pageHeight)}
+                  guides={alignmentGuides}
+                  pageWidth={Number(pageWidth)}
+                  pageHeight={Number(pageHeight)}
                 />
 
                 <PrintLayoutGuides
-                    pageWidth={Number(pageWidth)}
-                    pageHeight={Number(pageHeight)}
-                    zoom={zoom}
-                    margins={printMargins}
-                    bleed={bleedSize}
-                    showSafeArea={showSafeArea}
-                    showBleed={showBleed}
+                  pageWidth={Number(pageWidth)}
+                  pageHeight={Number(pageHeight)}
+                  zoom={zoom}
+                  margins={printMargins}
+                  bleed={bleedSize}
+                  showSafeArea={showSafeArea}
+                  showBleed={showBleed}
                 />
+              </div>
             </div>
-            </div>
-        </div>
+          </div>
 
-        <div className="de-canvas-statusbar">
-            <span>
-            {pageWidth} × {pageHeight} px
+          {/* Bottom bar */}
+          <div className="ds-bottom-bar">
+            <span
+              className="ds-shortcuts"
+              title="Ctrl+S Save · Ctrl+Z Undo · Ctrl+Y Redo · Ctrl+D Duplicate · Delete Remove · Ctrl+0 Fit page · Ctrl+1 100% · +/- Zoom · Arrow keys Move · Shift+Arrow 10px"
+            >
+              Keyboard shortcuts
             </span>
 
-            <span>
-            Zoom: {Math.round(zoom * 100)}%
-            </span>
+            <span className="ds-context-spacer" />
 
-            <span>
-              Ctrl + S: Save · Ctrl + Z: Undo · Ctrl + Y: Redo ·
-              Ctrl + D: Duplicate · Delete: Remove ·
-              Ctrl + 0 / Home: Fit page · Ctrl + 1: 100% ·
-              + / -: Zoom · Arrow keys: Move · Shift + Arrow: 10 px
-            </span>
-        </div>
+            <ToolButton title="Zoom out" onClick={zoomOut}>
+              <FiZoomOut />
+            </ToolButton>
+
+            <input
+              className="ds-zoom-slider"
+              type="range"
+              min="25"
+              max="200"
+              step="5"
+              value={Math.min(200, Math.max(25, zoomPercent))}
+              onChange={(event) => setZoom(clampZoom(Number(event.target.value) / 100))}
+              aria-label="Zoom"
+            />
+
+            <ToolButton title="Zoom in" onClick={zoomIn}>
+              <FiZoomIn />
+            </ToolButton>
+
+            <span className="ds-zoom-value">{zoomPercent}%</span>
+
+            <button type="button" className="ds-small-btn" onClick={fitPageToWorkspace}>
+              Fit page
+            </button>
+            <button type="button" className="ds-small-btn" onClick={zoomTo100}>
+              100%
+            </button>
+          </div>
         </main>
 
-        <aside className="de-properties-panel">
-          <h2>Properties</h2>
+        {/* Right properties panel (only when something is selected) */}
+        {hasSelection && (
+          <aside className="ds-props">
+            <h2>Position &amp; size</h2>
 
-          {!selectedObject ? (
-            <p className="de-properties-empty">
-              Select an element on the page to edit its properties.
-            </p>
-          ) : (
-            <>
-              <div className="de-selected-object-heading">
-                <strong>{selectedObject.studioName || "Selected element"}</strong>
-                {selectedIsLocked && <span>Locked</span>}
-              </div>
-
-              {selectedIsText && (
-                <>
-                  <label>
-                    Text content
-                    <textarea
-                      rows={3}
-                      value={properties.text}
-                      disabled={selectedIsLocked}
-                      onChange={(event) => updateProperty("text", event.target.value)}
-                    />
-                  </label>
-
-                  <label>
-                    Font family
-                    <select
-                      value={properties.fontFamily}
-                      disabled={selectedIsLocked}
-                      onChange={(event) => updateProperty("fontFamily", event.target.value)}
-                    >
-                      {!FONT_FAMILIES.includes(properties.fontFamily) &&
-                        properties.fontFamily && (
-                          <option value={properties.fontFamily}>
-                            {properties.fontFamily}
-                          </option>
-                        )}
-                      {FONT_FAMILIES.map((font) => (
-                        <option key={font} value={font}>{font}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label>
-                    Font size
-                    <input
-                      type="number"
-                      min="8"
-                      max="300"
-                      value={properties.fontSize}
-                      disabled={selectedIsLocked}
-                      onChange={(event) => updateProperty("fontSize", clamp(event.target.value, 8, 300))}
-                    />
-                  </label>
-
-                  <div className="de-format-buttons">
-                    <button
-                      type="button"
-                      className={properties.fontWeight === "bold" ? "de-format-active" : ""}
-                      disabled={selectedIsLocked}
-                      onClick={() => updateProperty("fontWeight", properties.fontWeight === "bold" ? "normal" : "bold")}
-                      title="Bold"
-                    >
-                      <FiBold />
-                    </button>
-                    <button
-                      type="button"
-                      className={properties.fontStyle === "italic" ? "de-format-active" : ""}
-                      disabled={selectedIsLocked}
-                      onClick={() => updateProperty("fontStyle", properties.fontStyle === "italic" ? "normal" : "italic")}
-                      title="Italic"
-                    >
-                      <span className="de-italic-letter">I</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={properties.underline ? "de-format-active" : ""}
-                      disabled={selectedIsLocked}
-                      onClick={() => updateProperty("underline", !properties.underline)}
-                      title="Underline"
-                    >
-                      <span className="de-underlined-letter">U</span>
-                    </button>
-                  </div>
-
-                  <label>
-                    Text alignment
-                    <select
-                      value={properties.textAlign}
-                      disabled={selectedIsLocked}
-                      onChange={(event) => updateProperty("textAlign", event.target.value)}
-                    >
-                      <option value="left">Left</option>
-                      <option value="center">Center</option>
-                      <option value="right">Right</option>
-                      <option value="justify">Justify</option>
-                    </select>
-                  </label>
-                </>
-              )}
-
-              <div className="de-two-fields">
-                <label>
-                  X position
-                  <input
-                    type="number"
-                    value={properties.left}
-                    disabled={selectedIsLocked}
-                    onChange={(event) => updateProperty("left", Number(event.target.value))}
-                  />
-                </label>
-                <label>
-                  Y position
-                  <input
-                    type="number"
-                    value={properties.top}
-                    disabled={selectedIsLocked}
-                    onChange={(event) => updateProperty("top", Number(event.target.value))}
-                  />
-                </label>
-              </div>
-
-              <div className="de-two-fields">
-                <label>
-                  Width
-                  <input
-                    type="number"
-                    min="1"
-                    value={properties.width}
-                    disabled={selectedIsLocked}
-                    onChange={(event) => {
-                      const object = canvasRef.current?.getActiveObject();
-                      if (!object) return;
-                      const nextWidth = Math.max(1, Number(event.target.value) || 1);
-                      const scale = nextWidth / Math.max(1, object.width || 1);
-                      object.set("scaleX", scale);
-                      object.setCoords();
-                      canvasRef.current.requestRenderAll();
-                      refreshSelection();
-                      saveHistory();
-                    }}
-                  />
-                </label>
-                <label>
-                  Height
-                  <input
-                    type="number"
-                    min="1"
-                    value={properties.height}
-                    disabled={selectedIsLocked}
-                    onChange={(event) => {
-                      const object = canvasRef.current?.getActiveObject();
-                      if (!object) return;
-                      const nextHeight = Math.max(1, Number(event.target.value) || 1);
-                      const scale = nextHeight / Math.max(1, object.height || 1);
-                      object.set("scaleY", scale);
-                      object.setCoords();
-                      canvasRef.current.requestRenderAll();
-                      refreshSelection();
-                      saveHistory();
-                    }}
-                  />
-                </label>
-              </div>
-
-              <label>
-                Rotation (degrees)
+            <div className="ds-two">
+              <label className="ds-field">
+                <span>X</span>
                 <input
+                  className="ds-input"
                   type="number"
-                  min="-360"
-                  max="360"
-                  value={properties.angle}
+                  value={properties.left}
                   disabled={selectedIsLocked}
-                  onChange={(event) => updateProperty("angle", Number(event.target.value) || 0)}
+                  onChange={(event) => updateProperty("left", Number(event.target.value))}
                 />
               </label>
-
-              <label>
-                Fill color
+              <label className="ds-field">
+                <span>Y</span>
                 <input
-                  type="color"
-                  value={/^#[0-9a-f]{6}$/i.test(properties.fill) ? properties.fill : "#172033"}
+                  className="ds-input"
+                  type="number"
+                  value={properties.top}
                   disabled={selectedIsLocked}
-                  onChange={(event) => updateProperty("fill", event.target.value)}
+                  onChange={(event) => updateProperty("top", Number(event.target.value))}
                 />
               </label>
-
-              <label>
-                Border color
+              <label className="ds-field">
+                <span>Width</span>
                 <input
-                  type="color"
-                  value={/^#[0-9a-f]{6}$/i.test(properties.stroke) ? properties.stroke : "#000000"}
+                  className="ds-input"
+                  type="number"
+                  min="1"
+                  value={properties.width}
                   disabled={selectedIsLocked}
-                  onChange={(event) => updateProperty("stroke", event.target.value)}
+                  onChange={(event) => resizeSelected("width", event.target.value)}
                 />
               </label>
-
-              <label>
-                Border width
+              <label className="ds-field">
+                <span>Height</span>
                 <input
+                  className="ds-input"
+                  type="number"
+                  min="1"
+                  value={properties.height}
+                  disabled={selectedIsLocked}
+                  onChange={(event) => resizeSelected("height", event.target.value)}
+                />
+              </label>
+            </div>
+
+            <label className="ds-field">
+              <span>Rotation (°)</span>
+              <input
+                className="ds-input"
+                type="number"
+                min="-360"
+                max="360"
+                value={properties.angle}
+                disabled={selectedIsLocked}
+                onChange={(event) => updateProperty("angle", Number(event.target.value) || 0)}
+              />
+            </label>
+
+            <h2>Align to page</h2>
+            <div className="ds-align-row">
+              <ToolButton title="Align left" disabled={selectedIsLocked} onClick={() => alignSelected("left")}><FiAlignLeft /></ToolButton>
+              <ToolButton title="Center horizontally" disabled={selectedIsLocked} onClick={() => alignSelected("center")}><FiAlignCenter /></ToolButton>
+              <ToolButton title="Align right" disabled={selectedIsLocked} onClick={() => alignSelected("right")}><FiAlignRight /></ToolButton>
+              <ToolButton title="Align top" disabled={selectedIsLocked} onClick={() => alignSelected("top")}><FiArrowUp /></ToolButton>
+              <ToolButton title="Center vertically" disabled={selectedIsLocked} onClick={() => alignSelected("middle")}><FiMove /></ToolButton>
+              <ToolButton title="Align bottom" disabled={selectedIsLocked} onClick={() => alignSelected("bottom")}><FiArrowDown /></ToolButton>
+            </div>
+
+            <h2>Appearance</h2>
+            <label className="ds-field">
+              <span>Opacity ({Math.round(properties.opacity * 100)}%)</span>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={properties.opacity}
+                disabled={selectedIsLocked}
+                onChange={(event) => updateProperty("opacity", Number(event.target.value))}
+              />
+            </label>
+
+            {!selectedIsImage && (
+              <label className="ds-field">
+                <span>Border width</span>
+                <input
+                  className="ds-input"
                   type="number"
                   min="0"
                   max="50"
@@ -2512,40 +2518,44 @@ const handleObjectMoving = useCallback((event) => {
                   onChange={(event) => updateProperty("strokeWidth", clamp(event.target.value, 0, 50))}
                 />
               </label>
+            )}
 
-              <label>
-                Opacity ({Math.round(properties.opacity * 100)}%)
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={properties.opacity}
-                  disabled={selectedIsLocked}
-                  onChange={(event) => updateProperty("opacity", Number(event.target.value))}
-                />
-              </label>
+            {selectedIsText && (
+              <>
+                <h2>Text</h2>
+                <label className="ds-field">
+                  <textarea
+                    className="ds-input ds-textarea"
+                    rows={3}
+                    value={properties.text}
+                    disabled={selectedIsLocked}
+                    onChange={(event) => updateProperty("text", event.target.value)}
+                  />
+                </label>
+              </>
+            )}
 
-              <div className="de-property-actions">
-                <button type="button" onClick={toggleLock}>
-                  {selectedIsLocked ? <FiUnlock /> : <FiLock />}
-                  {selectedIsLocked ? "Unlock" : "Lock"}
-                </button>
-                <button type="button" onClick={duplicateSelected} disabled={selectedIsLocked}>
-                  <FiCopy /> Duplicate
-                </button>
-                <button type="button" className="de-delete-button" onClick={deleteSelected} disabled={selectedIsLocked}>
-                  <FiTrash2 /> Delete
-                </button>
-              </div>
-
-              <p className="de-help-text">
-                Select a layer to edit it. Locked layers cannot be moved or changed until unlocked.
-              </p>
-            </>
-          )}
-        </aside>
+            {selectedIsLocked && (
+              <p className="ds-help">This element is locked. Click the lock icon in the top bar to edit it.</p>
+            )}
+          </aside>
+        )}
       </div>
+
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(event) => addImageFromFile(event, false)}
+      />
+      <input
+        ref={backgroundInputRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(event) => addImageFromFile(event, true)}
+      />
 
       {!isCertificateSource && design.documentType === "admissionForm" && (
         <AdmissionFormPreviewModal

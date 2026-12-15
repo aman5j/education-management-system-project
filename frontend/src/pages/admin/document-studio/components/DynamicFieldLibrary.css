@@ -1,8 +1,4 @@
-.de-dynamic-field-library {
-  margin: 16px 0 6px;
-  padding-top: 14px;
-  border-top: 1px solid #e9edf2;
-}
+
 
 .de-dynamic-field-heading {
   display: flex;
@@ -11,7 +7,10 @@
   gap: 8px;
   margin-bottom: 6px;
 }
-
+.de-dynamic-field-library .ds-fields-wrap input[type="search"]{
+  padding-left: 25px;
+  border-radius: 7px !important;
+}
 .de-dynamic-field-heading h2 {
   margin: 0;
   color: #263348;
@@ -51,10 +50,12 @@
   left: 9px;
   transform: translateY(-50%);
   color: #94a3b8;
-  font-size: 12px;
+  font-size: 15px;
   pointer-events: none;
 }
-
+.de-dynamic-search-wrap input{
+  padding-left: 30px !important;
+}
 .de-dynamic-search-wrap input {
   box-sizing: border-box;
   width: 100%;
@@ -69,33 +70,36 @@
 
 .de-dynamic-field-categories {
   display: flex;
-  flex-wrap: wrap;
   gap: 5px;
   margin-bottom: 10px;
+  overflow-x: auto;
 }
 
-.de-dynamic-category {
-  padding: 4px 8px;
-  color: #64748b;
-  background: #f5f7fa;
-  border: 1px solid #e5eaf0;
-  border-radius: 20px;
-  font-size: 10px;
-  font-weight: 600;
-  cursor: pointer;
+.ds-page .de-dynamic-category {
+padding: 6px 15px;
+    color: #64748b;
+    background: #f5f7fa;
+    border: 1px solid #e5eaf0;
+    border-radius: 6px;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
 }
 
-.de-dynamic-category:hover {
+/* .de-dynamic-category:hover {
   border-color: #cbd5e1;
   color: #334155;
-}
+} */
 
 .de-dynamic-category.active {
-  color: #244bc2;
-  background: #edf2ff;
-  border-color: #bdccff;
+  color: var(--ds-accent);
+  background: var(--ds-accent-soft);
+  border-color: #d6d1ff;
 }
-
+ .ds-fields-wrap h2 {
+  border: none !important;
+}
 .de-dynamic-field-list {
   display: flex;
   flex-direction: column;
@@ -170,12 +174,14 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 9px;
   overflow-wrap: anywhere;
+  display: none;
 }
 
 .de-dynamic-field-meta {
   color: #8792a2;
-  font-size: 9px;
-  line-height: 1.35;
+    font-size: 9px;
+    line-height: 1.35;
+    font-weight: 400;
 }
 
 .de-dynamic-field-side {
