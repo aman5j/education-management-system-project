@@ -15,6 +15,18 @@ const alertNoticeSchema = new mongoose.Schema(
       required: true,
     },
 
+    imagePublicId: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+
+    imageStorageProvider: {
+      type: String,
+      enum: ["cloudinary", "local", null],
+      default: null,
+    },
+
     status: {
       type: String,
       enum: ["Active", "Inactive"],

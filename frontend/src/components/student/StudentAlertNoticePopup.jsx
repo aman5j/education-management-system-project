@@ -14,7 +14,7 @@ export default function StudentAlertNoticePopup() {
   const [notices, setNotices] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedImageKey, setFailedImageKey] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -44,10 +44,6 @@ export default function StudentAlertNoticePopup() {
     };
   }, []);
 
-  useEffect(() => {
-    setImageFailed(false);
-  }, [currentIndex]);
-
   // Close only for the current page session.
   // Do not save dismissal in the database.
   const handleClose = () => {
@@ -61,6 +57,8 @@ export default function StudentAlertNoticePopup() {
   }
 
   const imageUrl = getAssetUrl(currentNotice.image);
+  const currentImageKey = `${currentNotice._id || currentIndex}:${imageUrl}`;
+  const imageFailed = !imageUrl || failedImageKey === currentImageKey;
 
   return (
     <div
@@ -100,7 +98,7 @@ export default function StudentAlertNoticePopup() {
             className="student-alert-image"
             src={imageUrl}
             alt={currentNotice.title}
-            onError={() => setImageFailed(true)}
+            onError={() => setFailedImageKey(currentImageKey)}
           />
         )}
 

@@ -1,42 +1,42 @@
+const env = import.meta.env || {};
 
-// const API_BASE_URL =
-//   import.meta.env.VITE_API_URL ||
-//   import.meta.env.VITE_API_BASE_URL ||
-//   "http://localhost:5000/api";
+export const resolveApiServerUrl = ({
+  apiUrl = env.VITE_API_URL,
+  apiBaseUrl = env.VITE_API_BASE_URL,
+  isDev = Boolean(env.DEV),
+} = {}) => {
+  const rawBaseUrl = (
+    apiUrl ||
+    apiBaseUrl ||
+    (isDev ? "http://localhost:5000/api" : "/api")
+  ).replace(/\/+$/, "");
 
-// const SERVER_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, "");
+  return rawBaseUrl.replace(/\/api$/i, "");
+};
 
-// export const getAssetUrl = (filePath) => {
-//   if (!filePath) return "";
+export const API_SERVER_URL = resolveApiServerUrl();
 
-//   if (
-//     /^(https?:\/\/|blob:|data:)/i.test(filePath)
-//   ) {
-//     return filePath;
-//   }
-
-//   return `${SERVER_BASE_URL}/${String(filePath).replace(/^\/+/, "")}`;
-// };
-
-
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_URL ||
-  import.meta.env.VITE_API_BASE_URL ||
-  "http://localhost:5000/api"
-).replace(/\/+$/, "");
-
-export const API_SERVER_URL = API_BASE_URL.replace(/\/api$/i, "");
-
-export const getAssetUrl = (filePath) => {
+export const resolveAssetUrl = (
+  filePath,
+  serverBaseUrl = API_SERVER_URL
+) => {
   if (!filePath || typeof filePath !== "string") return "";
 
   const path = filePath.trim();
+  if (!path) return "";
 
   if (/^(https?:\/\/|blob:|data:)/i.test(path)) {
     return path;
   }
 
+  const normalizedBase = String(serverBaseUrl || "").replace(/\/+$/, "");
+  const normalizedPath = path.replace(/^\/+/, "");
+
   // Handles both /uploads/... and /api/... paths.
-  return `${API_SERVER_URL}/${path.replace(/^\/+/, "")}`;
+  return normalizedBase
+    ? `${normalizedBase}/${normalizedPath}`
+    : `/${normalizedPath}`;
 };
+
+export const getAssetUrl = (filePath) =>
+  resolveAssetUrl(filePath, API_SERVER_URL);
