@@ -274,9 +274,49 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   padding-top: 10px;
   border-top: 1px solid #ebf0f7;
+}
+
+.slc-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slc-btn-join {
+  border-color: #1d4ed8;
+  background: #2563eb;
+  color: #fff;
+}
+
+.slc-btn-join:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.slc-popup-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid #fedf89;
+  border-radius: 12px;
+  background: #fffaeb;
+  color: #93370d;
+  font-size: 13.5px;
+}
+
+.slc-popup-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .slc-phase-note {

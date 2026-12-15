@@ -9,6 +9,7 @@ import {
   getStudentLiveClassByIdService,
   getStudentLiveClassSummaryService,
   joinLiveClassService,
+  joinStudentLiveClassService,
   listLiveClassesService,
   listStudentLiveClassesService,
   moveLiveClassToDraftService,
@@ -355,6 +356,25 @@ export const getStudentLiveClassById = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       data: { liveClass },
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const joinStudentLiveClass = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const data = await joinStudentLiveClassService({
+      instituteId,
+      user: req.user,
+      liveClassId: req.params.id,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Meeting link ready.",
+      data,
     });
   } catch (error) {
     return handleLiveClassError(res, error, next);

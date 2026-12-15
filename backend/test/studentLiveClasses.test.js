@@ -751,3 +751,360 @@ test("1-14. Student eligibility, multi-admission visibility, hidden drafts/cance
   );
   assert.equal(studentOnFacultyRoute.status, 403);
 });
+
+test("Phase 6: Student Google Meet join authorization, status/provider guards, URI validation, and isolation", async () => {
+  const now = Date.now();
+  const makeGoogleMeetFields = (suffix, overrides = {}) => ({
+    spaceName: `spaces/studentJoinSpace${suffix}`,
+    meetingUri: `https://meet.google.com/joi-nstu-00${suffix}`,
+    meetingCode: `joi-nstu-00${suffix}`,
+    accessType: "TRUSTED",
+    provisioningStatus: "ready",
+    provisionRequestId: `gm_req_join_secret_${suffix}`,
+    provisionedAt: new Date(),
+    ...overrides,
+  });
+
+  const [
+    liveMeetClass,
+    scheduledMeetClass,
+    completedMeetClass,
+    cancelledMeetClass,
+    draftMeetClass,
+    otherBatchLiveClass,
+    liveJitsiClass,
+    unprovisionedLiveClass,
+    invalidUriLiveClass,
+    emptyUriLiveClass,
+    instBLiveClass,
+  ] = await Promise.all([
+    LiveClass.create({
+      instituteId: instA.institute._id,
+      title: "Phase 6 Live Joinable Class",
+      course_id: instA.course1._id,
+      subject_id: instA.subject._id,
+      batch_id: instA.batch1._id,
+      facultyId: instA.facultyUser._id,
+      scheduledStartAt: new Date(now - 5 * 60 * 1000),
+      scheduledEndAt: new Date(now + 55 * 60 * 1000),
+      actualStartedAt: new Date(now - 4 * 60 * 1000),
+      status: "Live",
+      provider: "google_meet",
+      googleMeet: makeGoogleMeetFields("1"),
+      createdBy: instA.adminUser._id,
+    }),
+    LiveClass.create({
+      instituteId: instA.institute._id,
+      title: "Phase 6 Scheduled Class",
+      course_id: instA.course1._id,
+      batch_id: instA.batch1._id,
+      facultyId: instA.facultyUser._id,
+      scheduledStartAt: new Date(now + 2 * 60 * 60 * 1000),
+      scheduledEndAt: new Date(now + 3 * 60 * 60 * 1000),
+      status: "Scheduled",
+      provider: "google_meet",
+      googleMeet: makeGoogleMeetFields("2"),
+      createdBy: instA.adminUser._id,
+    }),
+    LiveClass.create({
+      instituteId: instA.institute._id,
+      title: "Phase 6 Completed Class",
+      course_id: instA.course1._id,
+      batch_id: instA.batch1._id,
+      facultyId: instA.facultyUser._id,
+      scheduledStartAt: new Date(now - 3 * 60 * 60 * 1000),
+      scheduledEndAt: new Date(now - 2 * 60 * 60 * 1000),
+      actualStartedAt: new Date(now - 3 * 60 * 60 * 1000),
+      actualEndedAt: new Date(now - 2 * 60 * 60 * 1000),
+      status: "Completed",
+      provider: "google_meet",
+      googleMeet: makeGoogleMeetFields("3"),
+      createdBy: instA.adminUser._id,
+    }),
+    LiveClass.create({
+      instituteId: instA.institute._id,
+      title: "Phase 6 Cancelled Class",
+      course_id: instA.course1._id,
+      batch_id: instA.batch1._id,
+      facultyId: instA.facultyUser._id,
+      scheduledStartAt: new Date(now + 4 * 60 * 60 * 1000),
+      scheduledEndAt: new Date(now + 5 * 60 * 60 * 1000),
+      status: "Cancelled",
+      cancellationReason: "Weather closure",
+      cancelledAt: new Date(),
+      provider: "google_meet",
+      createdBy: instA.adminUser._id,
+    }),
+    LiveClass.create({
+      instituteId: instA.institute._id,
+      title: "Phase 6 Draft Class",
+      course_id: instA.course1._id,
+      batch_id: instA.batch1._id,
+      facultyId: instA.facultyUser._id,
+      scheduledStartAt: new Date(now + 6 * 60 * 60 * 1000),
+      scheduledEndAt: new Date(now + 7 * 60 * 60 * 1000),
+      status: "Draft",
+      provider: "google_meet",
+      createdBy: instA.adminUser._id,
+    }),
+    LiveClass.create({
+      instituteId: instA.institute._id,
+      title: "Phase 6 Other Batch Live Class",
+      course_id: instA.course1._id,
+      batch_id: instA.batchOther._id,
+      facultyId: instA.facultyUser._id,
+      scheduledStartAt: new Date(now - 5 * 60 * 1000),
+      scheduledEndAt: new Date(now + 55 * 60 * 1000),
+      actualStartedAt: new Date(now - 4 * 60 * 1000),
+      status: "Live",
+      provider: "google_meet",
+      googleMeet: makeGoogleMeetFields("4"),
+      createdBy: instA.adminUser._id,
+    }),
+    LiveClass.create({
+      instituteId: instA.institute._id,
+      title: "Phase 6 Legacy Jitsi Live Class",
+      course_id: instA.course1._id,
+      batch_id: instA.batch1._id,
+      facultyId: instA.facultyUser._id,
+      scheduledStartAt: new Date(now - 5 * 60 * 1000),
+      scheduledEndAt: new Date(now + 55 * 60 * 1000),
+      status: "Live",
+      provider: "jitsi",
+      providerRoomId: `ems_lc_${crypto.randomBytes(16).toString("hex")}`,
+      createdBy: instA.adminUser._id,
+    }),
+    LiveClass.create({
+      instituteId: instA.institute._id,
+      title: "Phase 6 Unprovisioned Live Class",
+      course_id: instA.course1._id,
+      batch_id: instA.batch1._id,
+      facultyId: instA.facultyUser._id,
+      scheduledStartAt: new Date(now - 5 * 60 * 1000),
+      scheduledEndAt: new Date(now + 55 * 60 * 1000),
+      status: "Live",
+      provider: "google_meet",
+      googleMeet: { provisioningStatus: "not_started" },
+      createdBy: instA.adminUser._id,
+    }),
+    LiveClass.create({
+      instituteId: instA.institute._id,
+      title: "Phase 6 Invalid URI Live Class",
+      course_id: instA.course1._id,
+      batch_id: instA.batch1._id,
+      facultyId: instA.facultyUser._id,
+      scheduledStartAt: new Date(now - 5 * 60 * 1000),
+      scheduledEndAt: new Date(now + 55 * 60 * 1000),
+      status: "Live",
+      provider: "google_meet",
+      googleMeet: makeGoogleMeetFields("5", {
+        meetingUri: "https://evil.example.com/meet.google.com/abc-defg-hij",
+      }),
+      createdBy: instA.adminUser._id,
+    }),
+    LiveClass.create({
+      instituteId: instA.institute._id,
+      title: "Phase 6 Empty URI Live Class",
+      course_id: instA.course1._id,
+      batch_id: instA.batch1._id,
+      facultyId: instA.facultyUser._id,
+      scheduledStartAt: new Date(now - 5 * 60 * 1000),
+      scheduledEndAt: new Date(now + 55 * 60 * 1000),
+      status: "Live",
+      provider: "google_meet",
+      googleMeet: makeGoogleMeetFields("6", { meetingUri: "" }),
+      createdBy: instA.adminUser._id,
+    }),
+    LiveClass.create({
+      instituteId: instB.institute._id,
+      title: "Phase 6 Institute B Live Class",
+      course_id: instB.course1._id,
+      batch_id: instB.batch1._id,
+      facultyId: instB.facultyUser._id,
+      scheduledStartAt: new Date(now - 5 * 60 * 1000),
+      scheduledEndAt: new Date(now + 55 * 60 * 1000),
+      status: "Live",
+      provider: "google_meet",
+      googleMeet: makeGoogleMeetFields("7"),
+      createdBy: instB.adminUser._id,
+    }),
+  ]);
+
+  // 1. Eligible student can join Live Google Meet class; returns only authorized meetingUri & zero secrets
+  const joinRes = await apiRequest(
+    instA.institute,
+    `/api/live-classes/student/${liveMeetClass._id}/join`,
+    {
+      method: "POST",
+      token: instA.tokens.multiStudent,
+      body: { meetingUri: "https://meet.google.com/spoof-attempt" },
+    }
+  );
+  assert.equal(joinRes.status, 200);
+  assert.equal(
+    joinRes.data.data.meetingSession.meetingUri,
+    "https://meet.google.com/joi-nstu-001"
+  );
+  assert.equal(joinRes.data.data.meetingSession.provider, "google_meet");
+  assert.equal(joinRes.data.data.meetingSession.launchMode, "external_tab");
+  assert.equal(joinRes.data.data.meetingSession.joinedAs, "student");
+  const joinJson = JSON.stringify(joinRes.data);
+  assert.ok(!joinJson.includes("spaces/"));
+  assert.ok(!joinJson.includes("gm_req_"));
+  assert.ok(!joinJson.includes("1//refresh"));
+  assert.ok(!joinJson.includes("spoof-attempt"));
+
+  // 14. Student list/summary/detail APIs still NEVER expose meetingUri
+  const [listCheck, summaryCheck, detailCheck] = await Promise.all([
+    apiRequest(instA.institute, "/api/live-classes/student", {
+      token: instA.tokens.multiStudent,
+    }),
+    apiRequest(instA.institute, "/api/live-classes/student/summary", {
+      token: instA.tokens.multiStudent,
+    }),
+    apiRequest(
+      instA.institute,
+      `/api/live-classes/student/${liveMeetClass._id}`,
+      { token: instA.tokens.multiStudent }
+    ),
+  ]);
+  assert.equal(listCheck.status, 200);
+  assert.equal(summaryCheck.status, 200);
+  assert.equal(detailCheck.status, 200);
+  for (const res of [listCheck, summaryCheck, detailCheck]) {
+    const serialized = JSON.stringify(res.data);
+    assert.ok(!serialized.includes("meet.google.com"));
+    assert.ok(!serialized.includes("meetingUri"));
+    assert.ok(!serialized.includes("spaceName"));
+    assert.ok(!serialized.includes("meetingCode"));
+  }
+
+  // 2. Student without active admission is denied
+  const noAdmissionJoin = await apiRequest(
+    instA.institute,
+    `/api/live-classes/student/${liveMeetClass._id}/join`,
+    { method: "POST", token: instA.tokens.droppedOnlyStudent }
+  );
+  assert.equal(noAdmissionJoin.status, 403);
+  assert.equal(noAdmissionJoin.data.code, "ACTIVE_BATCH_ADMISSION_REQUIRED");
+  assert.ok(!JSON.stringify(noAdmissionJoin.data).includes("meet.google.com"));
+
+  // 3. Inactive student record is denied
+  const inactiveJoin = await apiRequest(
+    instA.institute,
+    `/api/live-classes/student/${liveMeetClass._id}/join`,
+    { method: "POST", token: instA.tokens.inactiveStudent }
+  );
+  assert.equal(inactiveJoin.status, 403);
+  assert.equal(inactiveJoin.data.code, "INACTIVE_STUDENT");
+
+  // 4. Suspended student account is denied
+  const suspendedJoin = await apiRequest(
+    instA.institute,
+    `/api/live-classes/student/${liveMeetClass._id}/join`,
+    { method: "POST", token: instA.tokens.suspendedStudent }
+  );
+  assert.equal(suspendedJoin.status, 403);
+
+  // 5. Cross-institute access is denied
+  const crossInstJoin = await apiRequest(
+    instA.institute,
+    `/api/live-classes/student/${instBLiveClass._id}/join?instituteId=${instB.institute._id}`,
+    {
+      method: "POST",
+      token: instA.tokens.multiStudent,
+      headers: { "x-institute-id": String(instB.institute._id) },
+    }
+  );
+  assert.equal(crossInstJoin.status, 404);
+
+  const crossOriginJoin = await apiRequest(
+    instB.institute,
+    `/api/live-classes/student/${instBLiveClass._id}/join`,
+    { method: "POST", token: instA.tokens.multiStudent }
+  );
+  assert.equal(crossOriginJoin.status, 401);
+
+  // 6. Another student's batch Live class is denied
+  const otherBatchJoin = await apiRequest(
+    instA.institute,
+    `/api/live-classes/student/${otherBatchLiveClass._id}/join`,
+    {
+      method: "POST",
+      token: instA.tokens.multiStudent,
+      body: { course_id: String(instA.course1._id), batch_id: String(instA.batch1._id) },
+    }
+  );
+  assert.equal(otherBatchJoin.status, 403);
+  assert.equal(otherBatchJoin.data.code, "ACTIVE_BATCH_ADMISSION_REQUIRED");
+
+  // 7-10. Scheduled, Completed, Cancelled, Draft classes cannot be joined
+  const scheduledJoin = await apiRequest(
+    instA.institute,
+    `/api/live-classes/student/${scheduledMeetClass._id}/join`,
+    { method: "POST", token: instA.tokens.multiStudent }
+  );
+  assert.equal(scheduledJoin.status, 409);
+  assert.equal(scheduledJoin.data.code, "LIVE_CLASS_NOT_LIVE");
+
+  const completedJoin = await apiRequest(
+    instA.institute,
+    `/api/live-classes/student/${completedMeetClass._id}/join`,
+    { method: "POST", token: instA.tokens.multiStudent }
+  );
+  assert.equal(completedJoin.status, 400);
+  assert.equal(completedJoin.data.code, "LIVE_CLASS_ALREADY_COMPLETED");
+
+  for (const blocked of [cancelledMeetClass, draftMeetClass]) {
+    const res = await apiRequest(
+      instA.institute,
+      `/api/live-classes/student/${blocked._id}/join`,
+      { method: "POST", token: instA.tokens.multiStudent }
+    );
+    assert.equal(res.status, 403);
+    assert.equal(res.data.code, "LIVE_CLASS_NOT_ACCESSIBLE");
+  }
+
+  // 11. Jitsi class cannot use Google Meet join
+  const jitsiJoin = await apiRequest(
+    instA.institute,
+    `/api/live-classes/student/${liveJitsiClass._id}/join`,
+    { method: "POST", token: instA.tokens.multiStudent }
+  );
+  assert.equal(jitsiJoin.status, 400);
+  assert.equal(
+    jitsiJoin.data.code,
+    "UNSUPPORTED_PROVIDER_FOR_GOOGLE_MEET_SESSION"
+  );
+
+  // 12. Unprovisioned Google Meet class is denied
+  const unprovisionedJoin = await apiRequest(
+    instA.institute,
+    `/api/live-classes/student/${unprovisionedLiveClass._id}/join`,
+    { method: "POST", token: instA.tokens.multiStudent }
+  );
+  assert.equal(unprovisionedJoin.status, 409);
+  assert.equal(unprovisionedJoin.data.code, "GOOGLE_MEET_NOT_PROVISIONED");
+
+  // 13. Missing or invalid meeting URI is denied
+  for (const brokenClass of [invalidUriLiveClass, emptyUriLiveClass]) {
+    const res = await apiRequest(
+      instA.institute,
+      `/api/live-classes/student/${brokenClass._id}/join`,
+      { method: "POST", token: instA.tokens.multiStudent }
+    );
+    assert.equal(res.status, 409);
+    assert.equal(res.data.code, "INVALID_GOOGLE_MEET_URI");
+    assert.ok(!JSON.stringify(res.data).includes("evil.example.com"));
+  }
+
+  // 15. Admin & staff cannot call student join endpoint
+  for (const nonStudentToken of [instA.tokens.admin, instA.tokens.faculty]) {
+    const res = await apiRequest(
+      instA.institute,
+      `/api/live-classes/student/${liveMeetClass._id}/join`,
+      { method: "POST", token: nonStudentToken }
+    );
+    assert.equal(res.status, 403);
+  }
+});

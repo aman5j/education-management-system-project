@@ -60,9 +60,9 @@ export const googleMeetProviderAdapter = Object.freeze({
       );
     }
 
-    if (!user || !["admin", "staff"].includes(user.role)) {
+    if (!user || !["admin", "staff", "student"].includes(user.role)) {
       throw new LiveClassProviderError(
-        "Authorized faculty or administrator context is required.",
+        "Authorized institute user context is required.",
         {
           statusCode: 403,
           code: "PROVIDER_JOIN_FORBIDDEN",
@@ -79,16 +79,34 @@ export const googleMeetProviderAdapter = Object.freeze({
         ? liveClass.googleMeet.meetingUri.trim()
         : "";
 
-    if (
-      liveClass.googleMeet?.provisioningStatus !== "ready" ||
-      !spaceName ||
-      !/^https:\/\/meet\.google\.com\//i.test(meetingUri)
-    ) {
+    if (liveClass.googleMeet?.provisioningStatus !== "ready" || !spaceName) {
       throw new LiveClassProviderError(
         "Google Meet space is not provisioned yet. Provision or recover the meeting space before starting or joining.",
         {
           statusCode: 409,
           code: "GOOGLE_MEET_NOT_PROVISIONED",
+        }
+      );
+    }
+
+    let parsedUri = null;
+    try {
+      parsedUri = new URL(meetingUri);
+    } catch {
+      parsedUri = null;
+    }
+
+    if (
+      !parsedUri ||
+      parsedUri.protocol !== "https:" ||
+      parsedUri.hostname.toLowerCase() !== "meet.google.com" ||
+      parsedUri.pathname.length <= 1
+    ) {
+      throw new LiveClassProviderError(
+        "Stored Google Meet URL is missing or invalid.",
+        {
+          statusCode: 409,
+          code: "INVALID_GOOGLE_MEET_URI",
         }
       );
     }

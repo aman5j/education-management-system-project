@@ -163,7 +163,20 @@ export const getStartWindowState = (item, nowMs = Date.now()) => {
 
 export const openMeetingUrlSafe = (meetingUri) => {
   const safeUrl = typeof meetingUri === "string" ? meetingUri.trim() : "";
-  if (!safeUrl || !/^https:\/\/meet\.google\.com\//i.test(safeUrl)) {
+
+  let parsed = null;
+  try {
+    parsed = safeUrl ? new URL(safeUrl) : null;
+  } catch {
+    parsed = null;
+  }
+
+  if (
+    !parsed ||
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "meet.google.com" ||
+    parsed.pathname.length <= 1
+  ) {
     return {
       valid: false,
       opened: false,

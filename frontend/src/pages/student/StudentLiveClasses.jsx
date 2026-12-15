@@ -4,6 +4,7 @@ import {
   FiCalendar,
   FiCheckCircle,
   FiClock,
+  FiExternalLink,
   FiEye,
   FiRadio,
   FiRefreshCw,
@@ -16,14 +17,16 @@ import Pagination from "../../components/common/Pagination";
 import {
   getStudentLiveClass,
   getStudentLiveClasses,
+  joinStudentLiveClass,
 } from "../../services/liveClassService";
-import { getApiErrorMessage } from "../../utils/notification";
+import notification, { getApiErrorMessage } from "../../utils/notification";
 import {
   DEFAULT_PAGINATION,
   buildLocalDateBoundsUtc,
   formatScheduleDateTime,
   getResponseData,
   getStatusClassName,
+  openMeetingUrlSafe,
 } from "../admin/liveClasses/liveClassHelpers";
 import "../../styles/LiveClasses.css";
 import "./StudentLiveClasses.css";
@@ -56,6 +59,8 @@ export default function StudentLiveClasses() {
   const [errorMessage, setErrorMessage] = useState("");
   const [selectedClass, setSelectedClass] = useState(null);
   const [detailLoadingId, setDetailLoadingId] = useState("");
+  const [joiningId, setJoiningId] = useState("");
+  const [blockedSession, setBlockedSession] = useState(null);
 
   const loadStudentLiveClasses = useCallback(async () => {
     setLoading(true);
@@ -113,7 +118,10 @@ export default function StudentLiveClasses() {
       }
     };
     window.addEventListener("keydown", onEscape);
-    return () => window.removeEventListener("keydown", onEscape);
+    return () => {
+      window.removeEventListener("keydown", onEscape);
+      setBlockedSession(null);
+    };
   }, []);
 
   const handleSelectStatus = (nextStatus) => {
@@ -122,7 +130,7 @@ export default function StudentLiveClasses() {
   };
 
   const handleOpenDetails = async (item) => {
-    if (detailLoadingId) return;
+    if (detailLoadingId || joiningId) return;
     setDetailLoadingId(item.id);
     try {
       const response = await getStudentLiveClass(item.id);
@@ -132,6 +140,52 @@ export default function StudentLiveClasses() {
       setErrorMessage(getApiErrorMessage(error));
     } finally {
       setDetailLoadingId("");
+    }
+  };
+
+  const handleJoinClass = async (item) => {
+    if (joiningId || detailLoadingId) return;
+    setJoiningId(item.id);
+    setErrorMessage("");
+    setBlockedSession(null);
+
+    try {
+      const response = await joinStudentLiveClass(item.id);
+      const data = getResponseData(response);
+      const result = openMeetingUrlSafe(data?.meetingSession?.meetingUri);
+
+      if (!result.valid) {
+        const msg =
+          "Unable to open this live class because the meeting link is invalid or unavailable.";
+        setErrorMessage(msg);
+        notification.error(msg);
+        await loadStudentLiveClasses();
+        return;
+      }
+
+      if (!result.opened) {
+        setBlockedSession({
+          classId: item.id,
+          title: item.title,
+          url: result.url,
+        });
+        notification.warning(
+          "Your browser blocked the Google Meet popup. Click 'Open Google Meet' in the banner to join."
+        );
+        return;
+      }
+
+      notification.success("Opening Google Meet in a new tab...");
+    } catch (error) {
+      const msg = getApiErrorMessage(error);
+      setErrorMessage(msg);
+      notification.error(msg);
+      if (selectedClass?.id === item.id) {
+        setSelectedClass(null);
+      }
+      await loadStudentLiveClasses();
+    } finally {
+      setJoiningId("");
     }
   };
 
@@ -276,6 +330,35 @@ export default function StudentLiveClasses() {
           </div>
         </div>
 
+        {blockedSession && (
+          <div className="slc-popup-alert" role="alert">
+            <div>
+              <strong>
+                Popup blocked for &ldquo;{blockedSession.title}&rdquo;.
+              </strong>{" "}
+              Your browser prevented the automatic new tab from opening.
+            </div>
+            <div className="slc-popup-actions">
+              <a
+                href={blockedSession.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="tablebtn slc-btn-join"
+                onClick={() => setBlockedSession(null)}
+              >
+                <FiExternalLink /> Open Google Meet
+              </a>
+              <button
+                type="button"
+                className="slc-tab"
+                onClick={() => setBlockedSession(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         {errorMessage && (
           <div className="slc-error-box" role="alert">
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -375,16 +458,39 @@ export default function StudentLiveClasses() {
 
                   <div className="slc-card-foot">
                     <span className="slc-phase-note">
-                      Class schedule details
+                      {item.status === "Live"
+                        ? item.provider === "google_meet"
+                          ? "Session is live now"
+                          : "External Google Meet join is unavailable for this class"
+                        : item.status === "Scheduled"
+                          ? "Starts when faculty opens the live session"
+                          : "Session completed"}
                     </span>
-                    <button
-                      type="button"
-                      className="tablebtn"
-                      onClick={() => handleOpenDetails(item)}
-                      disabled={Boolean(detailLoadingId)}
-                    >
-                      <FiEye /> {loadingThis ? "Loading..." : "View Details"}
-                    </button>
+                    <div className="slc-card-actions">
+                      <button
+                        type="button"
+                        className="tablebtn"
+                        onClick={() => handleOpenDetails(item)}
+                        disabled={Boolean(detailLoadingId) || Boolean(joiningId)}
+                      >
+                        <FiEye /> {loadingThis ? "Loading..." : "View Details"}
+                      </button>
+
+                      {item.status === "Live" &&
+                        item.provider === "google_meet" && (
+                          <button
+                            type="button"
+                            className="tablebtn slc-btn-join"
+                            onClick={() => handleJoinClass(item)}
+                            disabled={Boolean(joiningId) || Boolean(detailLoadingId)}
+                          >
+                            <FiExternalLink />{" "}
+                            {joiningId === item.id
+                              ? "Joining..."
+                              : "Join Class"}
+                          </button>
+                        )}
+                    </div>
                   </div>
                 </article>
               );
@@ -515,6 +621,20 @@ export default function StudentLiveClasses() {
             </div>
 
             <div className="lc-modal-foot">
+              {selectedClass.status === "Live" &&
+                selectedClass.provider === "google_meet" && (
+                  <button
+                    type="button"
+                    className="lc-btn lc-primary"
+                    onClick={() => handleJoinClass(selectedClass)}
+                    disabled={Boolean(joiningId) || Boolean(detailLoadingId)}
+                  >
+                    <FiExternalLink />{" "}
+                    {joiningId === selectedClass.id
+                      ? "Joining..."
+                      : "Join Class"}
+                  </button>
+                )}
               <button
                 type="button"
                 className="lc-btn"

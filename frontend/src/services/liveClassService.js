@@ -110,3 +110,12 @@ export const getStudentLiveClass = (id) =>
   api.get(`/live-classes/student/${id}`, {
     silent: true,
   });
+
+export const joinStudentLiveClass = (id) =>
+  api.post(
+    `/live-classes/student/${id}/join`,
+    {},
+    {
+      silent: true,
+    }
+  );

@@ -15,6 +15,7 @@ import {
   getStudentLiveClassById,
   getStudentLiveClassSummary,
   joinLiveClass,
+  joinStudentLiveClass,
   listLiveClasses,
   listStudentLiveClasses,
   moveLiveClassToDraft,
@@ -91,6 +92,11 @@ router.get(
   "/student/:id",
   authorizeRoles("student"),
   getStudentLiveClassById
+);
+router.post(
+  "/student/:id/join",
+  authorizeRoles("student"),
+  joinStudentLiveClass
 );
 
 router.use(authorizeRoles("admin", "staff"));

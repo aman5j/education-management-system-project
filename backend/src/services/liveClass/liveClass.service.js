@@ -2156,3 +2156,103 @@ export const getStudentLiveClassByIdService = async ({
 
   return serializeStudentLiveClass(liveClass);
 };
+
+export const joinStudentLiveClassService = async ({
+  instituteId,
+  user,
+  liveClassId,
+}) => {
+  await assertStudentEligibleForLiveClass({
+    instituteId,
+    user,
+    liveClassId,
+  });
+
+  const liveClass = await LiveClass.findOne({
+    _id: liveClassId,
+    instituteId,
+  }).select("+googleMeet.meetingUri");
+
+  if (!liveClass) {
+    throw new LiveClassPolicyError("Live class not found.", {
+      statusCode: 404,
+      code: "LIVE_CLASS_NOT_FOUND",
+    });
+  }
+
+  if (liveClass.status === "Completed") {
+    throw new LiveClassPolicyError(
+      "This live class has already ended and can no longer be joined.",
+      {
+        statusCode: 400,
+        code: "LIVE_CLASS_ALREADY_COMPLETED",
+      }
+    );
+  }
+
+  if (liveClass.status === "Cancelled" || liveClass.status === "Draft") {
+    throw new LiveClassPolicyError(
+      "This live class is not available to students.",
+      {
+        statusCode: 403,
+        code: "LIVE_CLASS_NOT_ACCESSIBLE",
+      }
+    );
+  }
+
+  if (liveClass.status !== "Live") {
+    throw new LiveClassPolicyError(
+      "This class has not started yet. You can join once the faculty starts the live session.",
+      {
+        statusCode: 409,
+        code: "LIVE_CLASS_NOT_LIVE",
+      }
+    );
+  }
+
+  if (liveClass.provider !== "google_meet") {
+    throw new LiveClassPolicyError(
+      "This live class does not support Google Meet student join.",
+      {
+        statusCode: 400,
+        code: "UNSUPPORTED_PROVIDER_FOR_GOOGLE_MEET_SESSION",
+      }
+    );
+  }
+
+  const adapter = getLiveClassProviderAdapter(liveClass.provider);
+  const session = await adapter.buildJoinSession({
+    liveClass,
+    user,
+    action: "student_join",
+  });
+
+  const hydrated = await populateStudentLiveClassQuery(
+    LiveClass.findOne({
+      _id: liveClass._id,
+      instituteId,
+      status: "Live",
+    }),
+    instituteId
+  ).lean();
+
+  if (!hydrated) {
+    throw new LiveClassPolicyError(
+      "This live class is no longer active.",
+      {
+        statusCode: 409,
+        code: "LIVE_CLASS_NOT_LIVE",
+      }
+    );
+  }
+
+  return {
+    liveClass: serializeStudentLiveClass(hydrated),
+    meetingSession: {
+      provider: session.provider,
+      launchMode: session.launchMode,
+      meetingUri: session.meetingUri,
+      joinedAs: "student",
+    },
+  };
+};
