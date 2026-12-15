@@ -1,18 +1,41 @@
 
 import mongoose from "mongoose";
+import fs from "fs/promises";
+import path from "path";
 
 import AlertNotice from "../models/AlertNotice.js";
 import AlertNoticeDismissal from "../models/AlertNoticeDismissal.js";
-import {
-  deleteAlertNoticeImage,
-  uploadAlertNoticeImage,
-} from "../services/alertNoticeStorage.service.js";
 
 const sendError = (res, status, message) =>
   res.status(status).json({
     success: false,
     message,
   });
+
+const getImagePath = (filename) =>
+  filename ? `/uploads/alert-notices/${filename}` : "";
+
+const deleteImageFile = async (imagePath) => {
+  if (!imagePath || !imagePath.startsWith("/uploads/alert-notices/")) {
+    return;
+  }
+
+  const filename = path.basename(imagePath);
+  const filePath = path.join(
+    process.cwd(),
+    "uploads",
+    "alert-notices",
+    filename
+  );
+
+  try {
+    await fs.unlink(filePath);
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      console.error("Alert image cleanup failed:", error);
+    }
+  }
+};
 
 const validateDates = (startAt, endAt) => {
   const start = new Date(startAt);
@@ -56,14 +79,8 @@ export const getAdminAlertNotices = async (req, res, next) => {
 
 // ADMIN: CREATE NOTICE
 export const createAlertNotice = async (req, res, next) => {
-  let uploadedImage = null;
-
   try {
     const instituteId = req.institute?.instituteId;
-    if (!instituteId) {
-      return sendError(res, 403, "Institute context is missing.");
-    }
-
     if (!req.file) {
       return sendError(res, 400, "Please upload a notice image.");
     }
@@ -73,31 +90,21 @@ export const createAlertNotice = async (req, res, next) => {
     const endAt = req.body.endAt || null;
 
     if (!title || title.length > 150) {
-      return sendError(
-        res,
-        400,
-        "Notice title is required (maximum 150 characters)."
-      );
+      await deleteImageFile(getImagePath(req.file.filename));
+      return sendError(res, 400, "Notice title is required (maximum 150 characters).");
     }
 
     const dateError = validateDates(startAt, endAt);
 
     if (dateError) {
+      await deleteImageFile(getImagePath(req.file.filename));
       return sendError(res, 400, dateError);
     }
-
-    uploadedImage = await uploadAlertNoticeImage({
-      buffer: req.file.buffer,
-      mimetype: req.file.mimetype,
-      instituteId,
-    });
 
     const notice = await AlertNotice.create({
       instituteId,
       title,
-      image: uploadedImage.secureUrl,
-      imagePublicId: uploadedImage.publicId,
-      imageStorageProvider: uploadedImage.storageProvider,
+      image: getImagePath(req.file.filename),
       startAt: new Date(startAt),
       endAt: endAt ? new Date(endAt) : null,
       status: req.body.status === "Inactive" ? "Inactive" : "Active",
@@ -111,30 +118,17 @@ export const createAlertNotice = async (req, res, next) => {
       data: notice,
     });
   } catch (error) {
-    if (uploadedImage?.publicId) {
-      await deleteAlertNoticeImage({
-        imagePublicId: uploadedImage.publicId,
-      });
+    if (req.file) {
+      await deleteImageFile(getImagePath(req.file.filename));
     }
-
-    if (error?.statusCode) {
-      return sendError(res, error.statusCode, error.message);
-    }
-
     next(error);
   }
 };
 
 // ADMIN: UPDATE NOTICE
 export const updateAlertNotice = async (req, res, next) => {
-  let uploadedImage = null;
-
   try {
     const instituteId = req.institute?.instituteId;
-    if (!instituteId) {
-      return sendError(res, 403, "Institute context is missing.");
-    }
-
     const { id } = req.params;
 
     if (!mongoose.isValidObjectId(id)) {
@@ -149,10 +143,9 @@ export const updateAlertNotice = async (req, res, next) => {
 
     const title = String(req.body.title || "").trim();
     const startAt = req.body.startAt || notice.startAt;
-    const endAt =
-      req.body.endAt === ""
-        ? null
-        : req.body.endAt ?? notice.endAt;
+    const endAt = req.body.endAt === ""
+      ? null
+      : req.body.endAt ?? notice.endAt;
 
     if (!title || title.length > 150) {
       return sendError(res, 400, "Notice title is required.");
@@ -165,19 +158,6 @@ export const updateAlertNotice = async (req, res, next) => {
     }
 
     const oldImage = notice.image;
-    const oldImagePublicId = notice.imagePublicId;
-
-    if (req.file) {
-      uploadedImage = await uploadAlertNoticeImage({
-        buffer: req.file.buffer,
-        mimetype: req.file.mimetype,
-        instituteId,
-      });
-
-      notice.image = uploadedImage.secureUrl;
-      notice.imagePublicId = uploadedImage.publicId;
-      notice.imageStorageProvider = uploadedImage.storageProvider;
-    }
 
     notice.title = title;
     notice.startAt = new Date(startAt);
@@ -185,19 +165,14 @@ export const updateAlertNotice = async (req, res, next) => {
     notice.status = req.body.status === "Inactive" ? "Inactive" : "Active";
     notice.updatedBy = req.user._id;
 
+    if (req.file) {
+      notice.image = getImagePath(req.file.filename);
+    }
+
     await notice.save();
 
-    if (uploadedImage) {
-      const shouldDeleteOld =
-        (oldImagePublicId && oldImagePublicId !== uploadedImage.publicId) ||
-        (!oldImagePublicId && oldImage && oldImage !== uploadedImage.secureUrl);
-
-      if (shouldDeleteOld) {
-        await deleteAlertNoticeImage({
-          image: oldImage,
-          imagePublicId: oldImagePublicId,
-        });
-      }
+    if (req.file && oldImage !== notice.image) {
+      await deleteImageFile(oldImage);
     }
 
     return res.json({
@@ -206,16 +181,9 @@ export const updateAlertNotice = async (req, res, next) => {
       data: notice,
     });
   } catch (error) {
-    if (uploadedImage?.publicId) {
-      await deleteAlertNoticeImage({
-        imagePublicId: uploadedImage.publicId,
-      });
+    if (req.file) {
+      await deleteImageFile(getImagePath(req.file.filename));
     }
-
-    if (error?.statusCode) {
-      return sendError(res, error.statusCode, error.message);
-    }
-
     next(error);
   }
 };
@@ -276,10 +244,7 @@ export const deleteAlertNotice = async (req, res, next) => {
     }
 
     await Promise.all([
-      deleteAlertNoticeImage({
-        image: notice.image,
-        imagePublicId: notice.imagePublicId,
-      }),
+      deleteImageFile(notice.image),
       AlertNoticeDismissal.deleteMany({ notice: id, instituteId }),
     ]);
 

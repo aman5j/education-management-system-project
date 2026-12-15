@@ -56,37 +56,6 @@ const initialForm = () => ({
   status: "Active",
 });
 
-function NoticeThumbnail({ src, alt }) {
-  const [failedSrc, setFailedSrc] = useState("");
-  const isBroken = !src || failedSrc === src;
-
-  if (isBroken) {
-    return (
-      <div
-        className="sf-course-thumbnail"
-        title="Notice image unavailable"
-        style={{
-          display: "grid",
-          placeItems: "center",
-          color: "#94a3b8",
-        }}
-      >
-        <FiImage aria-label="Notice image unavailable" />
-      </div>
-    );
-  }
-
-  return (
-    <div className="sf-course-thumbnail">
-      <img
-        src={src}
-        alt={alt}
-        onError={() => setFailedSrc(src)}
-      />
-    </div>
-  );
-}
-
 export default function AlertNoticeManagement() {
   const fileRef = useRef(null);
 
@@ -99,7 +68,6 @@ export default function AlertNoticeManagement() {
   const [imageFile, setImageFile] = useState(null);
   const [preview, setPreview] = useState("");
   const [existingImage, setExistingImage] = useState("");
-  const [failedExistingImage, setFailedExistingImage] = useState("");
 
   const [showForm, setShowForm] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -142,7 +110,6 @@ export default function AlertNoticeManagement() {
     setImageFile(null);
     setPreview("");
     setExistingImage("");
-    setFailedExistingImage("");
     setHasUnsavedChanges(false);
     setShowForm(false);
 
@@ -224,7 +191,6 @@ export default function AlertNoticeManagement() {
     });
 
     setExistingImage(notice.image || "");
-    setFailedExistingImage("");
     setImageFile(null);
     setPreview("");
 
@@ -414,27 +380,11 @@ return (
                   </div>
 
                   <div className="an-image-preview">
-                    {preview ? (
+                    {preview || existingImage ? (
                       <img
-                        src={preview}
+                        src={preview || getAssetUrl(existingImage)}
                         alt="Notice preview"
                       />
-                    ) : existingImage && failedExistingImage !== existingImage ? (
-                      <img
-                        src={getAssetUrl(existingImage)}
-                        alt="Notice preview"
-                        onError={() => setFailedExistingImage(existingImage)}
-                      />
-                    ) : existingImage ? (
-                      <div className="an-image-placeholder">
-                        <div className="an-placeholder-icon">
-                          <FiImage />
-                        </div>
-                        <strong>Existing image unavailable</strong>
-                        <span>
-                          Upload a replacement image to restore this notice
-                        </span>
-                      </div>
                     ) : (
                       <div className="an-image-placeholder">
                         <div className="an-placeholder-icon">
@@ -646,15 +596,15 @@ return (
 
                     <td>
                      
-                      <div className="student-name-cell">
-                        <NoticeThumbnail
+                      <div class="student-name-cell">
+                        <div class="sf-course-thumbnail">
+                           <img
                           src={getAssetUrl(notice.image)}
                           alt={notice.title}
                         />
-                        <div>
-                          <strong>{notice.title}</strong>
-                        </div>
-                      </div>
+                          </div>
+                          <div>
+                            <strong>{notice.title}</strong></div></div>
 
                     </td>
 
