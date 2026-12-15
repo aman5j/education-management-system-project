@@ -636,3 +636,116 @@ test("9-12. Refresh-token persistence, reconnect without new token, refresh fail
   assert.equal(clearedDoc.tokenAuthTag, "");
   assert.equal(clearedDoc.connectedGoogleSub, "");
 });
+
+test("13. Stage A hardening: localhost 127.0.0.1 origin, abandoned connect state isolation, id_token fallback, and HTML error redirect", async () => {
+  // 127.0.0.1 dev origin is permitted in non-production without leaving "connecting" stuck
+  const prevDevInstitute = process.env.EMS_DEV_INSTITUTE_ID;
+  process.env.EMS_DEV_INSTITUTE_ID = String(bundleB.institute._id);
+  let localInit;
+  try {
+    localInit = await apiRequest(
+      null,
+      "/api/integrations/google-meet/oauth/initiate",
+      {
+        method: "POST",
+        token: bundleB.tokens.admin,
+        headers: { origin: "http://127.0.0.1:5173" },
+        origin: false,
+      }
+    );
+  } finally {
+    if (prevDevInstitute === undefined) delete process.env.EMS_DEV_INSTITUTE_ID;
+    else process.env.EMS_DEV_INSTITUTE_ID = prevDevInstitute;
+  }
+  assert.equal(localInit.status, 200);
+
+  // Even after initiation before consent completes, status stays disconnected and getValidGoogleMeetAccessToken returns NOT_CONNECTED
+  const statusAfterInit = await apiRequest(
+    bundleB.institute,
+    "/api/integrations/google-meet/status",
+    { token: bundleB.tokens.admin }
+  );
+  assert.equal(statusAfterInit.status, 200);
+  assert.equal(statusAfterInit.data.data.integration.status, "disconnected");
+
+  await assert.rejects(
+    GoogleOAuth.getValidGoogleMeetAccessToken({
+      instituteId: bundleB.institute._id,
+    }),
+    (err) => err.code === "GOOGLE_MEET_NOT_CONNECTED"
+  );
+
+  // Browser navigation (Accept: text/html) with missing binding cookie redirects back cleanly instead of stranding on JSON
+  const launchPath =
+    new URL(localInit.data.data.launchUrl).pathname +
+    new URL(localInit.data.data.launchUrl).search;
+  const launchRes = await apiRequest(null, launchPath, { origin: false });
+  assert.equal(launchRes.status, 302);
+  const rawState = new URL(launchRes.headers.get("location")).searchParams.get(
+    "state"
+  );
+  const cookieHeader = launchRes.headers.get("set-cookie") || "";
+  const bindingNonce = decodeURIComponent(
+    cookieHeader.match(/ems_gmeet_oauth_binding=([^;]+)/)[1]
+  );
+
+  const htmlFailCallback = await apiRequest(
+    null,
+    `/api/integrations/google-meet/oauth/callback?state=${encodeURIComponent(rawState)}&code=x`,
+    {
+      origin: false,
+      headers: { accept: "text/html,application/xhtml+xml" },
+    }
+  );
+  assert.equal(htmlFailCallback.status, 302);
+  assert.ok(
+    htmlFailCallback.headers
+      .get("location")
+      .startsWith(
+        "http://127.0.0.1:5173/admin/system-settings?integration=google-meet&status=error&reason=invalid_browser_binding"
+      )
+  );
+
+  // Google id_token fallback succeeds if userinfo endpoint transiently fails
+  const idTokenPayload = Buffer.from(
+    JSON.stringify({
+      sub: "google-sub-inst-b-idtoken",
+      email: "host-b@institute-b.edu",
+    })
+  ).toString("base64url");
+  const fakeIdToken = `header.${idTokenPayload}.sig`;
+
+  const fallbackRes = await GoogleOAuth.handleGoogleMeetOAuthCallbackService(
+    { state: rawState, code: "auth-code-b", bindingNonce },
+    {
+      fetchImpl: async (url) => {
+        if (String(url).includes("oauth2.googleapis.com/token")) {
+          return {
+            ok: true,
+            status: 200,
+            async text() {
+              return JSON.stringify({
+                access_token: "ya29.b-access",
+                refresh_token: "1//refresh-inst-b",
+                id_token: fakeIdToken,
+                scope:
+                  "https://www.googleapis.com/auth/meetings.space.created openid email",
+              });
+            },
+          };
+        }
+        return {
+          ok: false,
+          status: 503,
+          async text() {
+            return JSON.stringify({ error: "temporarily_unavailable" });
+          },
+        };
+      },
+    }
+  );
+  assert.equal(
+    fallbackRes.redirectUrl,
+    "http://127.0.0.1:5173/admin/system-settings?integration=google-meet&status=connected"
+  );
+});

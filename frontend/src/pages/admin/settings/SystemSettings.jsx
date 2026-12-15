@@ -14,14 +14,34 @@ import "../../../styles/SystemSettings.css";
 
 const CALLBACK_ERROR_MESSAGES = {
   access_denied: "Google account connection was cancelled.",
+  redirect_uri_mismatch:
+    "Google OAuth redirect URI mismatch. Verify GOOGLE_OAUTH_REDIRECT_URI in Google Cloud Console.",
+  invalid_client:
+    "Google OAuth client credentials were rejected. Check Client ID and Client Secret.",
+  invalid_grant:
+    "Google authorization code expired or was invalid. Please try connecting again.",
+  unauthorized_client:
+    "Google OAuth client is not authorized for this request.",
   token_exchange_failed:
     "Could not complete Google authorization. Please try again.",
   missing_meet_scope:
     "Google Meet permission was not granted during authorization.",
+  google_identity_unavailable:
+    "Google did not return your account email and identity. Please retry consent.",
   refresh_token_missing:
     "Google did not issue a refresh token. Please reconnect and approve access.",
   account_mismatch_reconnect_required:
     "Reconnection targeted a different Google account without issuing a new refresh token. Please approve consent again.",
+  invalid_browser_binding:
+    "Browser session cookie could not be verified during callback. Keep the same browser domain (localhost vs 127.0.0.1) and try again.",
+  oauth_state_expired:
+    "Google sign-in took longer than 10 minutes and expired. Please try again.",
+  oauth_state_replayed:
+    "This authorization link was already used. Please click Connect Google Account again.",
+  invalid_oauth_state:
+    "Google authorization state was invalid or expired. Please try again.",
+  admin_authorization_required:
+    "Only an active institute administrator can complete Google OAuth.",
 };
 
 export default function SystemSettings() {
@@ -45,27 +65,28 @@ export default function SystemSettings() {
   }, []);
 
   useEffect(() => {
-    loadStatus();
-  }, [loadStatus]);
-
-  useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (params.get("integration") !== "google-meet") return;
+    if (params.get("integration") === "google-meet") {
+      const status = params.get("status");
+      const reason = params.get("reason");
 
-    const status = params.get("status");
-    const reason = params.get("reason");
+      if (status === "connected") {
+        notification.success("Google Meet account connected successfully.");
+      } else if (status === "error") {
+        notification.error(
+          CALLBACK_ERROR_MESSAGES[reason] ||
+            "Google Meet authorization could not be completed."
+        );
+      }
 
-    if (status === "connected") {
-      notification.success("Google Meet account connected successfully.");
-    } else if (status === "error") {
-      notification.error(
-        CALLBACK_ERROR_MESSAGES[reason] ||
-          "Google Meet authorization could not be completed."
-      );
+      navigate("/admin/system-settings", { replace: true });
+      return;
     }
 
-    navigate("/admin/system-settings", { replace: true });
-    loadStatus();
+    const timer = setTimeout(() => {
+      loadStatus();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [location.search, navigate, loadStatus]);
 
   const handleConnect = async () => {

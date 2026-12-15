@@ -135,15 +135,26 @@ export const resolveValidatedReturnOrigin = (req) => {
     ].filter(Boolean)
   );
 
+  const isLocalDev = process.env.NODE_ENV !== "production";
+  const parsedCandidate = new URL(candidateOrigin);
+  const candidateHostname = parsedCandidate.hostname.toLowerCase();
+  const isLocalOrigin =
+    isLocalDev &&
+    parsedCandidate.protocol === "http:" &&
+    ["localhost", "127.0.0.1"].includes(candidateHostname);
+
   const instituteDomain = String(req.institute?.domain || "")
     .trim()
     .toLowerCase();
 
-  const candidateHostname = new URL(candidateOrigin).hostname.toLowerCase();
   const matchesInstituteDomain =
     Boolean(instituteDomain) && candidateHostname === instituteDomain;
 
-  if (!staticAllowedOrigins.has(candidateOrigin) && !matchesInstituteDomain) {
+  if (
+    !staticAllowedOrigins.has(candidateOrigin) &&
+    !matchesInstituteDomain &&
+    !isLocalOrigin
+  ) {
     throw new GoogleOAuthError(
       "Return origin is not authorized for this institute.",
       {
@@ -242,9 +253,16 @@ const verifyActiveInstituteAndAdmin = async ({ instituteId, adminUserId }) => {
 
 export const getBindingCookieOptions = () => {
   const isProduction = process.env.NODE_ENV === "production";
+  const redirectIsHttps = String(
+    process.env.GOOGLE_OAUTH_REDIRECT_URI || ""
+  )
+    .trim()
+    .toLowerCase()
+    .startsWith("https://");
+
   return {
     httpOnly: true,
-    secure: isProduction,
+    secure: isProduction && redirectIsHttps,
     sameSite: "lax",
     path: "/api/integrations/google-meet/oauth/callback",
     maxAge: OAUTH_STATE_TTL_MS,
@@ -302,16 +320,16 @@ export const initiateGoogleMeetOAuthService = async ({
     expiresAt,
   });
 
-  // Preserve an active or reconnect_required integration and its refresh token
-  // until the OAuth callback succeeds.
+  // Preserve existing valid/reconnect_required credentials until OAuth succeeds.
+  // Avoid leaving an unlinked integration stuck in "connecting" if consent is abandoned.
   const existing = await GoogleMeetIntegration.findOne({ instituteId });
   if (!existing) {
     await GoogleMeetIntegration.create({
       instituteId,
-      status: "connecting",
+      status: "disconnected",
     });
-  } else if (["disconnected", "error"].includes(existing.status)) {
-    existing.status = "connecting";
+  } else if (existing.status === "error") {
+    existing.status = "disconnected";
     existing.lastErrorCode = "";
     existing.lastErrorMessage = "";
     await existing.save();
@@ -426,6 +444,59 @@ const fetchJsonWithTimeout = async (
   } finally {
     clearTimeout(timer);
   }
+};
+
+const extractIdentityFromIdToken = (idToken) => {
+  if (typeof idToken !== "string") return null;
+  const parts = idToken.split(".");
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const payload = JSON.parse(
+      Buffer.from(parts[1], "base64url").toString("utf8")
+    );
+    const sub = typeof payload?.sub === "string" ? payload.sub.trim() : "";
+    const email =
+      typeof payload?.email === "string"
+        ? payload.email.trim().toLowerCase()
+        : "";
+    if (!sub || !email) return null;
+    return { sub, email };
+  } catch {
+    return null;
+  }
+};
+
+export const resolveSafeCallbackErrorRedirect = async ({
+  state,
+  reason = "oauth_error",
+} = {}) => {
+  const safeReason = String(reason || "oauth_error")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, "_")
+    .slice(0, 60);
+
+  let targetOrigin = safeOriginFromUrl(process.env.FRONTEND_URL);
+
+  const rawState = typeof state === "string" ? state.trim() : "";
+  if (rawState) {
+    const record = await GoogleOAuthState.findOne({
+      stateHash: sha256Hex(rawState),
+    })
+      .select("returnOrigin")
+      .lean()
+      .catch(() => null);
+    const stateOrigin = safeOriginFromUrl(record?.returnOrigin);
+    if (stateOrigin) {
+      targetOrigin = stateOrigin;
+    }
+  }
+
+  if (!targetOrigin) return null;
+  return buildReturnRedirectUrl(targetOrigin, {
+    status: "error",
+    reason: safeReason || "oauth_error",
+  });
 };
 
 export const handleGoogleMeetOAuthCallbackService = async (
@@ -588,18 +659,37 @@ export const handleGoogleMeetOAuthCallbackService = async (
   );
 
   if (!tokenRes.ok || !tokenRes.data?.access_token) {
+    const rawGoogleError = String(tokenRes.data?.error || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "_")
+      .slice(0, 60);
+
+    const tokenReason = [
+      "redirect_uri_mismatch",
+      "invalid_client",
+      "invalid_grant",
+      "unauthorized_client",
+    ].includes(rawGoogleError)
+      ? rawGoogleError
+      : "token_exchange_failed";
+
     if (existingIntegration && !hasStoredRefreshToken) {
       existingIntegration.status = "error";
-      existingIntegration.lastErrorCode = "TOKEN_EXCHANGE_FAILED";
+      existingIntegration.lastErrorCode = tokenReason.toUpperCase();
       existingIntegration.lastErrorMessage =
-        "Could not complete token exchange with Google.";
+        tokenReason === "redirect_uri_mismatch"
+          ? "Google OAuth redirect URI mismatch. Verify GOOGLE_OAUTH_REDIRECT_URI matches Google Cloud Console."
+          : tokenReason === "invalid_client"
+            ? "Google OAuth Client ID or Client Secret was rejected by Google."
+            : "Could not complete token exchange with Google.";
       await existingIntegration.save();
     }
 
     return {
       redirectUrl: buildReturnRedirectUrl(stateDoc.returnOrigin, {
         status: "error",
-        reason: "token_exchange_failed",
+        reason: tokenReason,
       }),
     };
   }
@@ -639,9 +729,31 @@ export const handleGoogleMeetOAuthCallbackService = async (
         Authorization: `Bearer ${tokenRes.data.access_token}`,
       },
     }
-  );
+  ).catch(() => ({ ok: false, data: null }));
 
-  if (!userInfoRes.ok || !userInfoRes.data?.sub || !userInfoRes.data?.email) {
+  const idTokenIdentity = extractIdentityFromIdToken(tokenRes.data.id_token);
+  const resolvedSub =
+    (userInfoRes.ok && typeof userInfoRes.data?.sub === "string"
+      ? userInfoRes.data.sub.trim()
+      : "") ||
+    idTokenIdentity?.sub ||
+    "";
+  const resolvedEmail =
+    (userInfoRes.ok && typeof userInfoRes.data?.email === "string"
+      ? userInfoRes.data.email.trim().toLowerCase()
+      : "") ||
+    idTokenIdentity?.email ||
+    "";
+
+  if (!resolvedSub || !resolvedEmail) {
+    if (existingIntegration && !hasStoredRefreshToken) {
+      existingIntegration.status = "error";
+      existingIntegration.lastErrorCode = "GOOGLE_IDENTITY_UNAVAILABLE";
+      existingIntegration.lastErrorMessage =
+        "Could not verify the connected Google account email and identity.";
+      await existingIntegration.save();
+    }
+
     return {
       redirectUrl: buildReturnRedirectUrl(stateDoc.returnOrigin, {
         status: "error",
@@ -650,8 +762,8 @@ export const handleGoogleMeetOAuthCallbackService = async (
     };
   }
 
-  const googleSub = String(userInfoRes.data.sub).trim();
-  const googleEmail = String(userInfoRes.data.email).trim().toLowerCase();
+  const googleSub = resolvedSub;
+  const googleEmail = resolvedEmail;
   const newRefreshToken =
     typeof tokenRes.data.refresh_token === "string"
       ? tokenRes.data.refresh_token.trim()
@@ -730,7 +842,12 @@ export const getValidGoogleMeetAccessToken = async (
     "+encryptedRefreshToken +tokenIv +tokenAuthTag +encryptionKeyVersion +connectedGoogleSub"
   );
 
-  if (!integration || integration.status === "disconnected") {
+  if (
+    !integration ||
+    integration.status === "disconnected" ||
+    (["connecting", "error"].includes(integration.status) &&
+      !integration.encryptedRefreshToken)
+  ) {
     throw new GoogleOAuthError(
       "Google Meet is not connected for this institute.",
       {

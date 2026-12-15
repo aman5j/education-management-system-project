@@ -8,6 +8,7 @@ import {
   handleGoogleMeetOAuthCallbackService,
   initiateGoogleMeetOAuthService,
   launchGoogleMeetOAuthService,
+  resolveSafeCallbackErrorRedirect,
   resolveValidatedReturnOrigin,
 } from "../services/liveClass/googleOAuth.service.js";
 import {
@@ -100,6 +101,17 @@ export const handleGoogleMeetOAuthCallback = async (req, res, next) => {
 
     return res.redirect(302, redirectUrl);
   } catch (error) {
+    if (String(req.headers.accept || "").includes("text/html")) {
+      const fallbackRedirect = await resolveSafeCallbackErrorRedirect({
+        state: req.query.state,
+        reason: error?.code || "oauth_error",
+      }).catch(() => null);
+
+      if (fallbackRedirect) {
+        return res.redirect(302, fallbackRedirect);
+      }
+    }
+
     return handleGoogleMeetError(res, error, next);
   }
 };
