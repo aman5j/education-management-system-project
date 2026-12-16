@@ -45,7 +45,6 @@ import {
 
 import documentDesignService from "../../../services/documentDesignService";
 import certificateDesignService from "../../../services/certificateDesignService";
-import CertificateDataPreview from "../certificate-designs/CertificateDataPreview";
 import DocumentRulers from "./components/DocumentRulers";
 import SmartAlignmentGuides from "./components/SmartAlignmentGuides";
 import PrintLayoutGuides from "./components/PrintLayoutGuides";
@@ -55,6 +54,7 @@ import AdmissionFormPreviewModal from "./components/AdmissionFormPreviewModal";
 import PaymentReceiptPreviewModal from "./components/PaymentReceiptPreviewModal";
 import StudentIdCardPreviewModal from "./components/StudentIdCardPreviewModal";
 import HallTicketPreviewModal from "./components/HallTicketPreviewModal";
+import CertificatePreviewModal from "./components/CertificatePreviewModal";
 
 import {
   DEFAULT_GRID_SPACING,
@@ -346,28 +346,22 @@ const DocumentDesignEditor = () => {
     return canvas ? serializeDocumentCanvas(canvas) : null;
   }, []);
 
-  const getCertificatePreviewDesign = useCallback(() => {
+  const getCertificatePreviewLayoutSnapshot = useCallback(() => {
     const canvas = canvasRef.current;
 
-    if (!canvas || !design || !isCertificateSource) {
+    if (!canvas || !isCertificateSource) {
       return null;
     }
 
     return {
-      ...design,
       canvas: {
         width: Math.round(canvas.getWidth()),
         height: Math.round(canvas.getHeight()),
       },
-      designConfiguration: {
-        ...(design.designConfiguration || {}),
-        editor: "fabric",
-        schemaVersion: 1,
-        backgroundColor: canvas.backgroundColor || "#ffffff",
-        fabric: serializeCertificateFabric(canvas),
-      },
+      backgroundColor: canvas.backgroundColor || "#ffffff",
+      fabric: serializeCertificateFabric(canvas),
     };
-  }, [design, isCertificateSource]);
+  }, [isCertificateSource]);
 
   const previewDesignSnapshot = useMemo(() => {
     if (!design) return null;
@@ -2601,11 +2595,11 @@ const DocumentDesignEditor = () => {
       />
 
       {isCertificateSource && (
-        <CertificateDataPreview
-          design={design}
-          getDesign={getCertificatePreviewDesign}
+        <CertificatePreviewModal
           open={certificatePreviewOpen}
           onClose={() => setCertificatePreviewOpen(false)}
+          design={previewDesignSnapshot}
+          getLayoutSnapshot={getCertificatePreviewLayoutSnapshot}
         />
       )}
 
