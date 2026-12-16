@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 
 import DocumentDesign from "../models/DocumentDesign.js";
 import Certificate from "../models/Certificate.js";
+import CertificateDesign from "../models/CertificateDesign.js";
 import InstituteSettings from "../models/InstituteSettings.js";
 import Payment from "../models/Payment.js";
 import StudentAdmission from "../models/StudentAdmission.js";
@@ -520,6 +521,7 @@ const runQueryAsLean = async (queryOrDoc) => {
 export const createDocumentIssuanceContextService = ({
   connection = mongoose.connection,
   DocumentDesignModel,
+  CertificateDesignModel,
   CertificateModel,
   InstituteSettingsModel,
   PaymentModel,
@@ -531,6 +533,12 @@ export const createDocumentIssuanceContextService = ({
     DocumentDesignModel,
     "DocumentDesign",
     DocumentDesign
+  );
+  const CertificateDesignRepo = resolveModel(
+    connection,
+    CertificateDesignModel,
+    "CertificateDesign",
+    CertificateDesign
   );
   const CertificateRepo = resolveModel(
     connection,
@@ -1129,6 +1137,156 @@ export const createDocumentIssuanceContextService = ({
       !validId(designId)
     ) {
       throw createHttpError(400, "Invalid documentDesignId.");
+    }
+
+    // Certificates use the existing CertificateDesign model.
+    // All other document types continue using DocumentDesign.
+    if (documentType === "certificate") {
+      const certificateDesignQuery = CertificateDesignRepo.findOne({
+        instituteId,
+        status: "Active",
+        isDefault: true,
+        ...(designId ? { _id: designId } : {}),
+      });
+
+      if (typeof certificateDesignQuery?.select === "function") {
+        certificateDesignQuery.select(
+          "_id instituteId name description orientation canvas designConfiguration status isDefault version"
+        );
+      }
+
+      const design = await runQueryAsLean(certificateDesignQuery);
+
+      if (!design || typeof design !== "object" || Array.isArray(design)) {
+        throw createHttpError(
+          409,
+          "No Active Default Certificate Design found for this institute."
+        );
+      }
+
+      assertTenantOwnedDocument(
+        design,
+        instituteId,
+        "Certificate design",
+        404
+      );
+
+      if (design.status !== "Active" || design.isDefault !== true) {
+        throw createHttpError(
+          409,
+          "Certificate issuance requires the Active Default Certificate Design."
+        );
+      }
+
+      if (!Number.isInteger(design.version) || design.version < 1) {
+        throw createHttpError(
+          409,
+          "Certificate design version must be a positive integer."
+        );
+      }
+
+      if (!["portrait", "landscape"].includes(design.orientation)) {
+        throw createHttpError(
+          409,
+          "Certificate design orientation must be portrait or landscape."
+        );
+      }
+
+      const width = Number(design.canvas?.width);
+      const height = Number(design.canvas?.height);
+
+      if (
+        !Number.isFinite(width) ||
+        !Number.isFinite(height) ||
+        width < 100 ||
+        width > 5000 ||
+        height < 100 ||
+        height > 5000
+      ) {
+        throw createHttpError(
+          409,
+          "Certificate design canvas dimensions must be between 100 and 5000."
+        );
+      }
+
+      const configuration = design.designConfiguration;
+
+      if (
+        !configuration ||
+        typeof configuration !== "object" ||
+        Array.isArray(configuration) ||
+        !configuration.fabric ||
+        typeof configuration.fabric !== "object" ||
+        Array.isArray(configuration.fabric) ||
+        !Array.isArray(configuration.fabric.objects)
+      ) {
+        throw createHttpError(
+          409,
+          "The Active Default Certificate Design has no valid Fabric layout."
+        );
+      }
+
+      for (const obj of configuration.fabric.objects) {
+        if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+          throw createHttpError(
+            409,
+            "Certificate design contains an invalid Fabric object."
+          );
+        }
+      }
+
+      const resolvedDesignId = normalizeIdString(
+        design._id || design.id || designId
+      );
+
+      if (!validId(resolvedDesignId)) {
+        throw createHttpError(
+          409,
+          "Certificate design is missing a valid ID."
+        );
+      }
+
+      // Match the shared fingerprint engine's normalized design contract.
+      // The actual saved Fabric content is included, not just the version.
+      const normalizedLayout = {
+        fabric: configuration.fabric,
+        backgroundColor: configuration.backgroundColor || "#ffffff",
+      };
+
+      const canonicalDesignData = {
+        documentDesignId: resolvedDesignId,
+        documentType: "certificate",
+        version: design.version,
+        status: design.status,
+        isDefault: design.isDefault,
+        orientation: design.orientation,
+        canvas: {
+          width: Math.round(width),
+          height: Math.round(height),
+        },
+        layout: normalizedLayout,
+      };
+
+      const designSnapshot = {
+        documentDesignId: resolvedDesignId,
+        designSource: "certificateDesign",
+        designNameSnapshot: pickTrimmedString(design.name, 150),
+        designVersion: design.version,
+        orientation: design.orientation,
+        canvas: {
+          width: Math.round(width),
+          height: Math.round(height),
+        },
+        rendererVersion: "",
+      };
+
+      return {
+        canonicalDesignData,
+        designSnapshot,
+        hasVisibleQrPlaceholder: hasVisibleQrPlaceholder(
+          normalizedLayout
+        ),
+      };
     }
 
     const query = {
