@@ -663,6 +663,21 @@ app.use((error, req, res, next) => {
   }
 
   if (error.code === 11000) {
+    console.error("\n========== DUPLICATE KEY DIAGNOSTIC ==========");
+    console.error("Collection:", error?.message);
+    console.error("Index:", error?.message?.match(/index: ([^\s]+)/)?.[1]);
+    console.error("Key Pattern:", error?.keyPattern);
+    console.error("Key Value:", error?.keyValue);
+    console.error("Full Error:", error);
+    console.error("==============================================\n");
+
+    return res.status(409).json({
+      success: false,
+      message: "A record with the same unique value already exists.",
+    });
+  }
+
+  if (error.code === 11000) {
     return res.status(409).json({
       success: false,
       message: "A record with the same unique value already exists.",
