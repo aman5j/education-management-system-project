@@ -311,6 +311,11 @@ test("Certificates.jsx, officialIssuanceUiAction.js, and issueOfficialDocumentFr
   assert.equal(certificates.includes("runOfficialIssuanceAction"), true);
   assert.equal(certificates.includes('documentType: "certificate"'), true);
   assert.equal(certificates.includes("recordOrId: certificate._id"), true);
+  // Row view (PDF), card/grid view (Open PDF), and details modal (Open Certificate PDF) all invoke handleDownloadOfficialPdf
+  const downloadCalls = certificates.match(/handleDownloadOfficialPdf\(/g) || [];
+  assert.equal(downloadCalls.length >= 3, true);
+  assert.equal(certificates.includes('status === "Revoked"'), true);
+  assert.equal(certificates.includes('status !== "Revoked"'), true);
   assert.equal(certificates.includes("getCertificatePdf"), false);
   assert.equal(certificates.includes("CertificateIssueAction"), true);
 

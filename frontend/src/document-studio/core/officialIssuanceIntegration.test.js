@@ -12,6 +12,7 @@ import {
 import {
   ISSUANCE_PROGRESS_STEPS,
   IssuancePendingTimeoutError,
+  OFFICIAL_ISSUANCE_DOCUMENT_TYPES,
   RecoverableIssuanceError,
   createDocumentIssuanceOrchestrator,
 } from "./documentIssuanceOrchestrator.js";
@@ -19,6 +20,7 @@ import { createAdmissionFormOfficialPdfGenerator } from "../providers/admissionF
 import { createPaymentReceiptOfficialPdfGenerator } from "../providers/paymentReceiptPdfDownloader.js";
 import { createStudentIdCardOfficialPdfGenerator } from "../providers/studentIdCardPdfDownloader.js";
 import { createHallTicketOfficialPdfGenerator } from "../providers/hallTicketPdfDownloader.js";
+import { createCertificateOfficialPdfGenerator } from "../providers/certificatePdfDownloader.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -493,7 +495,7 @@ test("documentPreviewRenderer distinguishes preview vs official mode and rejects
   );
 });
 
-test("all 4 official PDF generators build PDF blobs cleanly without triggering browser download", async () => {
+test("all 5 official PDF generators build PDF blobs cleanly without triggering browser download", async () => {
   const buildServiceDouble = (documentType) => ({
     async getDesigns() {
       return {
@@ -581,7 +583,56 @@ test("all 4 official PDF generators build PDF blobs cleanly without triggering b
     createPdfBlobFn: pdfBlobStub,
   });
 
+  const certificateGen = createCertificateOfficialPdfGenerator({
+    getCertificateContextFn: async () => ({
+      data: {
+        data: {
+          certificateId: "cert-1",
+          certificateNo: "ITTS-2026-001",
+          issueDate: "2026-04-15T00:00:00.000Z",
+          design: {
+            id: "design-certificate-default",
+            name: "Official certificate Design",
+            orientation: "landscape",
+            canvas: { width: 1123, height: 794 },
+            version: 3,
+            designConfiguration: {
+              backgroundColor: "#ffffff",
+              fabric: buildDesignWithQr("certificate").layout.fabric,
+            },
+          },
+          designSnapshot: {
+            documentDesignId: "design-certificate-default",
+            documentType: "certificate",
+            designVersion: 3,
+          },
+          sourceSnapshot: { certificateNo: "ITTS-2026-001" },
+          tokenValues: {
+            "{{student.name}}": "Aarav",
+            "{{certificate.number}}": "ITTS-2026-001",
+            "{{certificate.issueDate}}": "2026-04-15T00:00:00.000Z",
+          },
+        },
+      },
+    }),
+    createCanvasElementFn: () => ({ id: "mock-cert-canvas" }),
+    renderCertificateFn: async ({ canvasElement, tokenValues }) => {
+      assert.equal(
+        tokenValues["{{certificate.verificationUrl}}"],
+        "https://verify.local/verify-document/123"
+      );
+      return {
+        canvas: { dispose() {}, el: canvasElement },
+        warnings: [],
+        qrPlacements: [],
+      };
+    },
+    createPdfBlobFn: pdfBlobStub,
+    getApiOriginFn: () => "https://api.local",
+  });
+
   for (const [docType, gen, record] of [
+    ["certificate", certificateGen, { _id: "cert-1" }],
     ["admissionForm", admissionGen, { _id: "adm-1" }],
     ["paymentReceipt", paymentGen, { _id: "pay-1" }],
     ["studentIdCard", idCardGen, { _id: "adm-2" }],
@@ -603,7 +654,7 @@ test("all 4 official PDF generators build PDF blobs cleanly without triggering b
     assert.equal(generated.fileName.endsWith(".pdf"), true);
   }
 
-  assert.equal(createdBlobCount, 4);
+  assert.equal(createdBlobCount, 5);
 });
 
 test("documentIssuanceOrchestrator enforces call order, downloads stored PDF, deduplicates concurrent clicks, retries safely, and reconciles failures", async () => {
@@ -635,6 +686,7 @@ test("documentIssuanceOrchestrator enforces call order, downloads stored PDF, de
 
   const orchestrator = createDocumentIssuanceOrchestrator({
     officialGenerators: {
+      certificate: createGeneratorDouble("certificate"),
       paymentReceipt: createGeneratorDouble("paymentReceipt"),
       admissionForm: createGeneratorDouble("admissionForm"),
       studentIdCard: createGeneratorDouble("studentIdCard"),
@@ -695,8 +747,13 @@ test("documentIssuanceOrchestrator enforces call order, downloads stored PDF, de
       `idem-${documentType}-${sourceRecordId}`,
   });
 
-  // Verify all 4 document types follow exact order and download the backend-stored PDF
+  // Verify all 5 document types follow exact order and download the backend-stored PDF
+  assert.deepEqual(
+    [...OFFICIAL_ISSUANCE_DOCUMENT_TYPES].sort(),
+    ["admissionForm", "certificate", "hallTicket", "paymentReceipt", "studentIdCard"]
+  );
   for (const [docType, id] of [
+    ["certificate", "cert-5"],
     ["paymentReceipt", "pay-10"],
     ["admissionForm", "adm-20"],
     ["studentIdCard", "adm-30"],
@@ -723,7 +780,8 @@ test("documentIssuanceOrchestrator enforces call order, downloads stored PDF, de
   assert.equal(progressLog.includes(ISSUANCE_PROGRESS_STEPS.COMPLETED.step), true);
 
   // Verify the downloaded Blob is the exact backend-stored PDF object
-  assert.equal(downloads[0].blob, storedBytesById["iss-paymentReceipt-pay-10"]);
+  assert.equal(downloads[0].blob, storedBytesById["iss-certificate-cert-5"]);
+  assert.equal(downloads[1].blob, storedBytesById["iss-paymentReceipt-pay-10"]);
 
   // Concurrent duplicate click lock rejects second simultaneous click on same record
   let releasePrepare;
@@ -969,7 +1027,7 @@ test("admin operational screens expose one official Download PDF action per docu
   const docStudio = readRel("pages/admin/document-studio/DocumentStudio.jsx");
   assert.equal(docStudio.includes("DocumentIssuanceHistoryTab"), false);
   assert.equal(docStudio.includes("Issuance History"), false);
-  assert.equal(docStudio.includes("All Saved Designs"), true);
+  assert.equal(docStudio.includes("Saved Designs"), true);
   assert.equal(
     fs.existsSync(
       path.join(
@@ -1043,11 +1101,26 @@ test("admin operational screens expose one official Download PDF action per docu
   assert.equal(uiAction.includes("requireConfirmation = false"), true);
   assert.equal(uiAction.includes("Confirm Reissue"), true);
 
-  // Certificates use shared official issuance for Download PDF while retaining Generate Certificate lifecycle
+  // All 5 generators are registered in issueOfficialDocumentFromDocumentStudio.js
+  const entry = readRel("utils/issueOfficialDocumentFromDocumentStudio.js");
+  for (const key of [
+    "certificate: createCertificateOfficialPdfGenerator(",
+    "admissionForm: createAdmissionFormOfficialPdfGenerator(",
+    "paymentReceipt: createPaymentReceiptOfficialPdfGenerator(",
+    "studentIdCard: createStudentIdCardOfficialPdfGenerator(",
+    "hallTicket: createHallTicketOfficialPdfGenerator(",
+  ]) {
+    assert.equal(entry.includes(key), true);
+  }
+
+  // Certificates use shared official issuance for Download PDF across row, card, and details modal while retaining Generate Certificate lifecycle
   const certificates = readRel("pages/admin/certificates/Certificates.jsx");
   const certIssue = readRel("pages/admin/certificates/CertificateIssueAction.jsx");
   assert.equal(certificates.includes("runOfficialIssuanceAction"), true);
   assert.equal(certificates.includes('documentType: "certificate"'), true);
+  assert.equal(certificates.includes("handleDownloadOfficialPdf(item)"), true);
+  assert.equal(certificates.includes("handleDownloadOfficialPdf(selected)"), true);
+  assert.equal(certificates.includes('status !== "Revoked"'), true);
   assert.equal(certificates.includes("CertificateIssueAction"), true);
   assert.equal(certificates.includes("getCertificatePdf"), false);
   assert.equal(certIssue.includes("FiAward"), true);
@@ -1059,6 +1132,7 @@ test("admin operational screens expose one official Download PDF action per docu
     "pages/admin/document-studio/DocumentDesignEditor.jsx"
   );
   for (const modalName of [
+    "CertificatePreviewModal",
     "AdmissionFormPreviewModal",
     "PaymentReceiptPreviewModal",
     "StudentIdCardPreviewModal",
