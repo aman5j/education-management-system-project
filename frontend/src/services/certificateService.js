@@ -31,6 +31,13 @@ const certificateService = {
     );
   },
 
+  getDocumentStudioContext(id) {
+    return api.get(
+      `/certificates/${encodeURIComponent(id)}/document-studio-context`,
+      { silent: true }
+    );
+  },
+
   shareCertificate(id) {
     return api.patch(
       `/certificates/${encodeURIComponent(id)}/share`,
