@@ -39,7 +39,12 @@ const QUALITY_OPTIONS = [
  *  - getDesign: optional function returning the CURRENT editor layout, so the
  *               preview works before saving and always matches the canvas.
  */
-export default function CertificateDataPreview({ design, getDesign }) {
+export default function CertificateDataPreview({
+  design,
+  getDesign,
+  open: controlledOpen,
+  onClose,
+}) {
   const hostRef = useRef(null);
   const scrollRef = useRef(null);
   const fabricRef = useRef(null);
@@ -114,7 +119,18 @@ export default function CertificateDataPreview({ design, getDesign }) {
     setSelectedResultId("");
     setWarnings([]);
     setRenderError("");
+    onClose?.();
   };
+
+  useEffect(() => {
+    if (controlledOpen === true) {
+      void openPreview();
+    } else if (controlledOpen === false && open) {
+      closePreview();
+    }
+    // The parent controls opening; the existing standalone button still works.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controlledOpen]);
 
   const loadPreview = async () => {
     if (!selectedResultId) {
@@ -290,15 +306,17 @@ export default function CertificateDataPreview({ design, getDesign }) {
 
   return (
     <>
-      <button
-        type="button"
-        className="cdp-open-button"
-        onClick={openPreview}
-        disabled={!canOpen}
-        title="Preview this design with a real student's data"
-      >
-        Preview with Student Data
-      </button>
+      {controlledOpen === undefined && (
+        <button
+          type="button"
+          className="cdp-open-button"
+          onClick={openPreview}
+          disabled={!canOpen}
+          title="Preview this design with a real student's data"
+        >
+          Preview with Student Data
+        </button>
+      )}
 
       {open && (
         <div

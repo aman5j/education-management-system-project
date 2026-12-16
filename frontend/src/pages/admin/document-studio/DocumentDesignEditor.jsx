@@ -45,6 +45,7 @@ import {
 
 import documentDesignService from "../../../services/documentDesignService";
 import certificateDesignService from "../../../services/certificateDesignService";
+import CertificateDataPreview from "../certificate-designs/CertificateDataPreview";
 import DocumentRulers from "./components/DocumentRulers";
 import SmartAlignmentGuides from "./components/SmartAlignmentGuides";
 import PrintLayoutGuides from "./components/PrintLayoutGuides";
@@ -73,6 +74,7 @@ import {
   adaptCertificateToEditorDesign,
   buildCertificateUpdatePayload,
   resolveEditorSource,
+  serializeCertificateFabric,
 } from "../../../document-studio/core/certificateDesignAdapter";
 import {
   IMAGE_TOKEN_SIZES,
@@ -303,6 +305,7 @@ const DocumentDesignEditor = () => {
   const [paymentPreviewOpen, setPaymentPreviewOpen] = useState(false);
   const [studentIdCardPreviewOpen, setStudentIdCardPreviewOpen] = useState(false);
   const [hallTicketPreviewOpen, setHallTicketPreviewOpen] = useState(false);
+  const [certificatePreviewOpen, setCertificatePreviewOpen] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [canvasReady, setCanvasReady] = useState(false);
@@ -342,6 +345,29 @@ const DocumentDesignEditor = () => {
     const canvas = canvasRef.current;
     return canvas ? serializeDocumentCanvas(canvas) : null;
   }, []);
+
+  const getCertificatePreviewDesign = useCallback(() => {
+    const canvas = canvasRef.current;
+
+    if (!canvas || !design || !isCertificateSource) {
+      return null;
+    }
+
+    return {
+      ...design,
+      canvas: {
+        width: Math.round(canvas.getWidth()),
+        height: Math.round(canvas.getHeight()),
+      },
+      designConfiguration: {
+        ...(design.designConfiguration || {}),
+        editor: "fabric",
+        schemaVersion: 1,
+        backgroundColor: canvas.backgroundColor || "#ffffff",
+        fabric: serializeCertificateFabric(canvas),
+      },
+    };
+  }, [design, isCertificateSource]);
 
   const previewDesignSnapshot = useMemo(() => {
     if (!design) return null;
@@ -1542,6 +1568,7 @@ const DocumentDesignEditor = () => {
       zoomOut,
       zoomTo100,
       isPreviewOpen:
+        certificatePreviewOpen ||
         admissionPreviewOpen ||
         paymentPreviewOpen ||
         studentIdCardPreviewOpen ||
@@ -1651,13 +1678,29 @@ const DocumentDesignEditor = () => {
   const hasSelection = Boolean(selectedObject);
 
   const previewAvailable =
-    !isCertificateSource && PREVIEW_TYPES.includes(design.documentType);
+    isCertificateSource || PREVIEW_TYPES.includes(design.documentType);
 
   const openPreview = () => {
-    if (design.documentType === "admissionForm") setAdmissionPreviewOpen(true);
-    if (design.documentType === "paymentReceipt") setPaymentPreviewOpen(true);
-    if (design.documentType === "studentIdCard") setStudentIdCardPreviewOpen(true);
-    if (design.documentType === "hallTicket") setHallTicketPreviewOpen(true);
+    if (isCertificateSource) {
+      setCertificatePreviewOpen(true);
+      return;
+    }
+
+    if (design.documentType === "admissionForm") {
+      setAdmissionPreviewOpen(true);
+    }
+
+    if (design.documentType === "paymentReceipt") {
+      setPaymentPreviewOpen(true);
+    }
+
+    if (design.documentType === "studentIdCard") {
+      setStudentIdCardPreviewOpen(true);
+    }
+
+    if (design.documentType === "hallTicket") {
+      setHallTicketPreviewOpen(true);
+    }
   };
 
   const overflowCount = layers.filter(({ object }) => {
@@ -2556,6 +2599,15 @@ const DocumentDesignEditor = () => {
         hidden
         onChange={(event) => addImageFromFile(event, true)}
       />
+
+      {isCertificateSource && (
+        <CertificateDataPreview
+          design={design}
+          getDesign={getCertificatePreviewDesign}
+          open={certificatePreviewOpen}
+          onClose={() => setCertificatePreviewOpen(false)}
+        />
+      )}
 
       {!isCertificateSource && design.documentType === "admissionForm" && (
         <AdmissionFormPreviewModal
