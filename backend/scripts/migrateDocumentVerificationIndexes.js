@@ -1,6 +1,9 @@
 import "dotenv/config";
 import mongoose from "mongoose";
 import { pathToFileURL } from "url";
+import dns from "node:dns";
+
+dns.setServers(["1.1.1.1", "8.8.8.8"]);
 
 const OBSOLETE_INDEX_NAME = "uniq_document_verification_per_record";
 const OBSOLETE_KEY_PATTERN = {
