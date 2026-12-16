@@ -1,5 +1,4 @@
 
-import certificateService from "../../services/certificateService";
 import { renderCertificate } from "../../pages/admin/certificate-designs/certificateCanvasUtils.js";
 import { createCertificatePdfBlob } from "../../pages/admin/certificate-designs/certificatePdfRenderer.js";
 
@@ -78,6 +77,10 @@ const validateCertificateContext = (context, sourceRecordId) => {
     );
   }
 
+  if (context.status === "Revoked") {
+    throw new Error("A revoked certificate cannot be downloaded or reissued.");
+  }
+
   if (!context.certificateNo || !context.issueDate) {
     throw new Error(
       "The original certificate number or issue date is missing."
@@ -142,8 +145,7 @@ const validateCertificateContext = (context, sourceRecordId) => {
 };
 
 export const createCertificateOfficialPdfGenerator = ({
-  getCertificateContextFn = (id) =>
-    certificateService.getDocumentStudioContext(id),
+  getCertificateContextFn,
   createCanvasElementFn = defaultCreateCanvasElement,
   renderCertificateFn = renderCertificate,
   createPdfBlobFn = createCertificatePdfBlob,
@@ -219,7 +221,44 @@ export const createCertificateOfficialPdfGenerator = ({
       ...context.tokenValues,
       "{{certificate.verificationUrl}}":
         officialVerification.verificationUrl.trim(),
+      "{{verification.url}}": officialVerification.verificationUrl.trim(),
+      ...(officialVerification.verificationCode
+        ? { "{{verification.code}}": officialVerification.verificationCode }
+        : {}),
     };
+
+    const fabricObjects = context.design?.designConfiguration?.fabric?.objects;
+    const needsQrTokenNormalization =
+      Array.isArray(fabricObjects) &&
+      fabricObjects.some(
+        (obj) =>
+          obj &&
+          (obj.dynamicFieldToken === "{{verification.qr}}" ||
+            obj.token === "{{verification.qr}}")
+      );
+
+    const renderDesign = needsQrTokenNormalization
+      ? {
+          ...context.design,
+          designConfiguration: {
+            ...context.design.designConfiguration,
+            fabric: {
+              ...context.design.designConfiguration.fabric,
+              objects: fabricObjects.map((obj) =>
+                obj &&
+                (obj.dynamicFieldToken === "{{verification.qr}}" ||
+                  obj.token === "{{verification.qr}}")
+                  ? {
+                      ...obj,
+                      dynamicFieldToken: "{{certificate.qr}}",
+                      dynamicFieldKind: "image",
+                    }
+                  : obj
+              ),
+            },
+          },
+        }
+      : context.design;
 
     let canvasElement = null;
     let rendered = null;
@@ -229,7 +268,7 @@ export const createCertificateOfficialPdfGenerator = ({
 
       rendered = await renderCertificateFn({
         canvasElement,
-        design: context.design,
+        design: renderDesign,
         tokenValues,
         apiOrigin: getApiOriginFn(),
         retina: true,

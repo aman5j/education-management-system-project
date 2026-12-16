@@ -1,5 +1,6 @@
 import documentDesignService from "../services/documentDesignService";
 import documentIssuanceService from "../services/documentIssuanceService";
+import certificateService from "../services/certificateService";
 import { loadAdmissionPreviewData } from "../document-studio/providers/admissionFormProvider";
 import { loadHallTicketPreviewData } from "../document-studio/providers/hallTicketProvider";
 import { loadPaymentReceiptPreviewData } from "../document-studio/providers/paymentReceiptProvider";
@@ -32,7 +33,10 @@ const defaultOrchestrator = createDocumentIssuanceOrchestrator({
   invalidateDesignCacheFn: () => documentDesignService.invalidateCache(),
   officialGenerators: {
 
-    certificate: createCertificateOfficialPdfGenerator(),
+    certificate: createCertificateOfficialPdfGenerator({
+      getCertificateContextFn: (id) =>
+        certificateService.getDocumentStudioContext(id),
+    }),
     
     admissionForm: createAdmissionFormOfficialPdfGenerator({
       getDesignsFn,

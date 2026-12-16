@@ -420,11 +420,25 @@ test("16. Original input objects are not mutated and edge values (-0, NaN, Infin
   assert.equal(canonicalizeFingerprintValue(undefined), undefined);
 });
 
-test("Rejects unsupported documentType (certificate), mismatched design documentType, invalid ObjectIds, and circular references", () => {
+test("Supports certificate fingerprinting, rejects unsupported documentType, mismatched design documentType, invalid ObjectIds, and circular references", () => {
+  const certFp = computeDocumentContentFingerprint({
+    documentType: "certificate",
+    sourceRecordId: SOURCE_ID_HEX,
+    sourceData: {
+      institute: { instituteName: "Apex Academy" },
+      certificate: { certificateNo: "CERT-2026-001", issueDate: "2026-04-15T00:00:00.000Z" },
+    },
+    designData: {
+      ...buildSampleDesignData(),
+      documentType: "certificate",
+    },
+  });
+  assert.match(certFp.contentFingerprint, /^[a-f0-9]{64}$/);
+
   assert.throws(
     () =>
       computeDocumentContentFingerprint({
-        documentType: "certificate",
+        documentType: "unknownDocumentType",
         sourceRecordId: SOURCE_ID_HEX,
         sourceData: {},
         designData: buildSampleDesignData(),

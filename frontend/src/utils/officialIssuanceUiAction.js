@@ -7,6 +7,7 @@ import { issueOfficialDocumentFromDocumentStudio } from "./issueOfficialDocument
 import notification, { getApiErrorMessage } from "./notification";
 
 const DOCUMENT_TYPE_LABELS = {
+  certificate: "Certificate",
   paymentReceipt: "Payment Receipt",
   admissionForm: "Admission Form",
   studentIdCard: "Student ID Card",

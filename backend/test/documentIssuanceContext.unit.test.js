@@ -17,9 +17,11 @@ const COURSE_ID = new mongoose.Types.ObjectId("65f1a2b3c4d5e6f7a8b90014");
 const BATCH_ID = new mongoose.Types.ObjectId("65f1a2b3c4d5e6f7a8b90015");
 const EXAM_ID = new mongoose.Types.ObjectId("65f1a2b3c4d5e6f7a8b90016");
 const HALL_TICKET_ID = new mongoose.Types.ObjectId("65f1a2b3c4d5e6f7a8b90017");
+const CERTIFICATE_ID = new mongoose.Types.ObjectId("65f1a2b3c4d5e6f7a8b90018");
 
 const designIdFor = (type) =>
   ({
+    certificate: new mongoose.Types.ObjectId("65f1a2b3c4d5e6f7a8b90100"),
     paymentReceipt: new mongoose.Types.ObjectId("65f1a2b3c4d5e6f7a8b90101"),
     admissionForm: new mongoose.Types.ObjectId("65f1a2b3c4d5e6f7a8b90102"),
     studentIdCard: new mongoose.Types.ObjectId("65f1a2b3c4d5e6f7a8b90103"),
@@ -217,6 +219,67 @@ const buildFixtures = () => {
     ...overrides,
   });
 
+  const certificate = {
+    _id: CERTIFICATE_ID,
+    instituteId: INST_A,
+    certificateNo: "ITTS-2026-CERT01",
+    verificationCode: "A".repeat(40),
+    certificateType: "COURSE_COMPLETION",
+    studentNameSnapshot: "Neha Verma",
+    rollNoSnapshot: "HRZ-101",
+    studentEmailSnapshot: "neha@student.example",
+    studentPhotoSnapshot: "/uploads/students/neha-v1.jpg",
+    studentSignatureSnapshot: "/uploads/students/neha-sig.png",
+    courseNameSnapshot: "Full Stack Development",
+    courseDurationSnapshot: "6 Months",
+    totalMarksSnapshot: 200,
+    obtainedMarksSnapshot: 180,
+    percentageSnapshot: 90,
+    gradeSnapshot: "A+",
+    passStatusSnapshot: "Pass",
+    resultPublishedAt: new Date("2026-07-20T00:00:00.000Z"),
+    issueDate: new Date("2026-07-21T00:00:00.000Z"),
+    status: "Generated",
+    generationState: "Generated",
+  };
+
+  const certificateDesign = {
+    _id: designIdFor("certificate"),
+    instituteId: INST_A,
+    name: "Default certificate",
+    orientation: "landscape",
+    canvas: { width: 1123, height: 794 },
+    status: "Active",
+    isDefault: true,
+    version: 3,
+    designConfiguration: {
+      backgroundColor: "#ffffff",
+      fabric: {
+        version: "6.7.1",
+        objects: [
+          {
+            type: "i-text",
+            left: 30,
+            top: 30,
+            fontSize: 18,
+            text: "{{student.name}}",
+            dynamicFieldToken: "{{student.name}}",
+            dynamicFieldKind: "text",
+          },
+          {
+            type: "ImagePlaceholder",
+            left: 900,
+            top: 540,
+            width: 140,
+            height: 140,
+            dynamicFieldToken: "{{certificate.qr}}",
+            dynamicFieldKind: "image",
+          },
+        ],
+      },
+    },
+  };
+
   return {
     settings,
     student,
@@ -226,6 +289,8 @@ const buildFixtures = () => {
     payment,
     exam,
     hallTicket,
+    certificate,
+    certificateDesign,
     designs: {
       paymentReceipt: makeDesign("paymentReceipt"),
       admissionForm: makeDesign("admissionForm"),
@@ -237,6 +302,28 @@ const buildFixtures = () => {
 
 const createMockService = (fixtures, callLog = []) =>
   createDocumentIssuanceContextService({
+    CertificateDesignModel: makeQuerySpy(
+      (filter) => {
+        const candidate = fixtures.certificateDesign || null;
+        if (!candidate) return null;
+        if (filter.instituteId && String(candidate.instituteId) !== String(filter.instituteId)) {
+          return null;
+        }
+        return candidate;
+      },
+      callLog,
+      "CertificateDesign"
+    ),
+    CertificateModel: makeQuerySpy(
+      (filter) =>
+        fixtures.certificate &&
+        String(fixtures.certificate._id) === String(filter._id) &&
+        String(fixtures.certificate.instituteId) === String(filter.instituteId)
+          ? fixtures.certificate
+          : null,
+      callLog,
+      "Certificate"
+    ),
     DocumentDesignModel: makeQuerySpy(
       (filter) => {
         const candidate = fixtures.designs[filter.documentType] || null;
@@ -454,12 +541,60 @@ test("Enforces source eligibility rules across all 4 types and rejects certifica
     (err) => err.statusCode === 409 && /Active hall tickets/i.test(err.message)
   );
 
-  // Certificate explicitly rejected
+  // Revoked or non-generated certificate rejected
+  const fCertRevoked = buildFixtures();
+  fCertRevoked.certificate.status = "Revoked";
+  await assert.rejects(
+    () =>
+      createMockService(fCertRevoked).prepareDocumentIssuanceFingerprint({
+        instituteId: INST_A,
+        documentType: "certificate",
+        sourceRecordId: CERTIFICATE_ID,
+      }),
+    (err) => err.statusCode === 409 && /revoked certificate/i.test(err.message)
+  );
+
+  const fCertPending = buildFixtures();
+  fCertPending.certificate.generationState = "Generating";
+  await assert.rejects(
+    () =>
+      createMockService(fCertPending).prepareDocumentIssuanceFingerprint({
+        instituteId: INST_A,
+        documentType: "certificate",
+        sourceRecordId: CERTIFICATE_ID,
+      }),
+    (err) => err.statusCode === 409 && /successfully generated/i.test(err.message)
+  );
+
+  // Valid certificate computes fingerprint and changes when CertificateDesign changes
+  const certBase = await createMockService(buildFixtures()).prepareDocumentIssuanceFingerprint({
+    instituteId: INST_A,
+    documentType: "certificate",
+    sourceRecordId: CERTIFICATE_ID,
+  });
+  assert.equal(certBase.documentType, "certificate");
+  assert.equal(certBase.sourceDocumentNumber, "ITTS-2026-CERT01");
+  assert.match(certBase.contentFingerprint, /^[a-f0-9]{64}$/);
+
+  const fCertUpdatedDesign = buildFixtures();
+  fCertUpdatedDesign.certificateDesign.version = 4;
+  fCertUpdatedDesign.certificateDesign.designConfiguration.fabric.objects[0].left = 120;
+  const certAfterDesignEdit = await createMockService(
+    fCertUpdatedDesign
+  ).prepareDocumentIssuanceFingerprint({
+    instituteId: INST_A,
+    documentType: "certificate",
+    sourceRecordId: CERTIFICATE_ID,
+  });
+  assert.notEqual(certAfterDesignEdit.designContentHash, certBase.designContentHash);
+  assert.notEqual(certAfterDesignEdit.contentFingerprint, certBase.contentFingerprint);
+
+  // Unknown documentType explicitly rejected
   await assert.rejects(
     () =>
       createMockService(buildFixtures()).prepareDocumentIssuanceFingerprint({
         instituteId: INST_A,
-        documentType: "certificate",
+        documentType: "unknownType",
         sourceRecordId: ADMISSION_ID,
       }),
     (err) => err.statusCode === 400 && /Unsupported documentType/i.test(err.message)

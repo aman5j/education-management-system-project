@@ -1043,12 +1043,13 @@ test("admin operational screens expose one official Download PDF action per docu
   assert.equal(uiAction.includes("requireConfirmation = false"), true);
   assert.equal(uiAction.includes("Confirm Reissue"), true);
 
-  // Certificates retain their completely separate lifecycle & icons
+  // Certificates use shared official issuance for Download PDF while retaining Generate Certificate lifecycle
   const certificates = readRel("pages/admin/certificates/Certificates.jsx");
   const certIssue = readRel("pages/admin/certificates/CertificateIssueAction.jsx");
-  assert.equal(certificates.includes("runOfficialIssuanceAction"), false);
+  assert.equal(certificates.includes("runOfficialIssuanceAction"), true);
+  assert.equal(certificates.includes('documentType: "certificate"'), true);
   assert.equal(certificates.includes("CertificateIssueAction"), true);
-  assert.equal(certificates.includes("handleOpenPdf"), true);
+  assert.equal(certificates.includes("getCertificatePdf"), false);
   assert.equal(certIssue.includes("FiAward"), true);
   assert.equal(certIssue.includes("Generate Certificate"), true);
   assert.equal(certIssue.includes("reserveCertificateGeneration"), true);

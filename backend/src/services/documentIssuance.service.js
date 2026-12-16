@@ -1015,6 +1015,59 @@ export const createDocumentIssuanceService = ({
           }
         }
       }
+    } else if (
+      updated.documentType === "certificate" &&
+      Boolean(updated.contentFingerprint)
+    ) {
+      const priorIssued = await DocumentIssuanceModel.find({
+        instituteId,
+        documentType: "certificate",
+        sourceRecordId: updated.sourceRecordId,
+        status: "Issued",
+        contentFingerprint: { $exists: true, $ne: "" },
+        _id: { $ne: updated._id },
+      })
+        .select("_id")
+        .sort({ issuedAt: -1, issuanceSequence: -1, _id: -1 })
+        .lean();
+
+      if (priorIssued.length > 0) {
+        await DocumentIssuanceModel.updateMany(
+          {
+            _id: { $in: priorIssued.map((entry) => entry._id) },
+            instituteId,
+            documentType: "certificate",
+            sourceRecordId: updated.sourceRecordId,
+            status: "Issued",
+          },
+          {
+            $set: {
+              status: "Superseded",
+              supersededAt: new Date(),
+              supersededBy: updated.issuedBy || null,
+              supersededByIssuanceId: updated._id,
+              supersededReason: `Superseded by ${updated.issuanceNumber}.`,
+            },
+            $unset: {
+              contentReservationKey: 1,
+            },
+          }
+        );
+
+        await DocumentIssuanceModel.updateOne(
+          {
+            _id: updated._id,
+            instituteId,
+            supersedesIssuanceId: null,
+          },
+          {
+            $set: {
+              supersedesIssuanceId: priorIssued[0]._id,
+            },
+          }
+        );
+        updated.supersedesIssuanceId = priorIssued[0]._id;
+      }
     }
 
     return serializeIssuanceDto(updated);

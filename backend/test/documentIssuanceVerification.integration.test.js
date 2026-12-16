@@ -434,16 +434,16 @@ test("Production official verification secret requirement and index migration pr
 });
 
 test("Orchestration prepares deterministic idempotent QR tokens, enforces StudentAdmission mapping for ID Cards, and requires Issued artifact before public verification", async () => {
-  // Certificate excluded from generic prepare endpoint -> 400
-  const certPrep = await request(bundleA.institute, "/api/document-issuances/prepare", {
+  // Unsupported documentType rejected by generic prepare endpoint -> 400
+  const unsupportedPrep = await request(bundleA.institute, "/api/document-issuances/prepare", {
     token: tokenA,
     method: "POST",
     body: {
-      documentType: "certificate",
+      documentType: "unknownDocumentType",
       sourceRecordId: bundleA.certificate._id,
     },
   });
-  assert.equal(certPrep.status, 400);
+  assert.equal(unsupportedPrep.status, 400);
 
   // Student ID Card uses StudentAdmission and spoofed instituteId/status/issuanceNumber are ignored
   const prep1 = await request(

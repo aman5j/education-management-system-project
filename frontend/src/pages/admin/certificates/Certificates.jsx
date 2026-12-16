@@ -22,6 +22,7 @@ import CertificateIssueAction from "./CertificateIssueAction";
 // import CertificateQrRefreshAction from "./CertificateQrRefreshAction";
 import Pagination from "../../../components/common/Pagination";
 import { getAssetUrl } from "../../../utils/assetUrl";
+import { runOfficialIssuanceAction } from "../../../utils/officialIssuanceUiAction";
 import notification, {
   getApiErrorMessage,
 } from "../../../utils/notification";
@@ -135,6 +136,7 @@ const Certificates = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [generatingId, setGeneratingId] = useState("");
+  const [downloadingId, setDownloadingId] = useState("");
 
   const [selectedCertificate, setSelectedCertificate] =
     useState(null);
@@ -343,35 +345,44 @@ const Certificates = () => {
     }
   };
 
-  const handleOpenPdf = async (certificate) => {
+  const handleDownloadOfficialPdf = async (certificate) => {
     if (!certificate?._id) {
       notification.warning("Certificate is not available.");
       return;
     }
 
+    if (certificate.status === "Revoked") {
+      notification.warning("Revoked certificates cannot be downloaded.");
+      return;
+    }
+
+    if (
+      certificate.generationState !== "Generated" ||
+      !certificate.certificateUrl
+    ) {
+      notification.warning("Certificate PDF is not available yet.");
+      return;
+    }
+
+    if (downloadingId) return;
+
+    const subjectLabel =
+      certificate.studentNameSnapshot ||
+      getStudentName(certificate.student_id) ||
+      certificate.certificateNo ||
+      "";
+
+    setDownloadingId(certificate._id);
+
     try {
-      const response = await certificateService.getCertificatePdf(
-        certificate._id
-      );
-
-      const blob = new Blob([response.data], {
-        type: "application/pdf",
+      await runOfficialIssuanceAction({
+        documentType: "certificate",
+        recordOrId: certificate._id,
+        subjectLabel,
+        requireConfirmation: false,
       });
-
-      const url = URL.createObjectURL(blob);
-      const opened = window.open(url, "_blank");
-
-      if (!opened) {
-        URL.revokeObjectURL(url);
-        notification.warning(
-          "Your browser blocked the PDF window. Allow pop-ups and try again."
-        );
-        return;
-      }
-
-      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (error) {
-      notification.error(getApiErrorMessage(error));
+    } finally {
+      setDownloadingId("");
     }
   };
 
@@ -742,8 +753,11 @@ const Certificates = () => {
             {certificates.map((item) => {
               const name =
                 item.studentNameSnapshot || getStudentName(item.student_id);
-              const hasPdf =
-                item.generationState === "Generated" && item.certificateUrl;
+              const canDownloadPdf =
+                item.generationState === "Generated" &&
+                Boolean(item.certificateUrl) &&
+                item.status !== "Revoked";
+              const downloadingThis = downloadingId === item._id;
 
               return (
                 <tr key={item._id}>
@@ -818,10 +832,20 @@ const Certificates = () => {
                       <button
                         type="button"
                         className="tablebtn cancle"
-                        onClick={() => handleOpenPdf(item)}
-                        disabled={!hasPdf}
+                        onClick={() => handleDownloadOfficialPdf(item)}
+                        disabled={!canDownloadPdf || Boolean(downloadingId)}
+                        title={
+                          item.status === "Revoked"
+                            ? "Revoked certificates cannot be downloaded"
+                            : "Download official Certificate PDF"
+                        }
                       >
-                        <FiDownload /> PDF
+                        {downloadingThis ? (
+                          <FiRefreshCw className="cg-spin" />
+                        ) : (
+                          <FiDownload />
+                        )}{" "}
+                        {downloadingThis ? "Preparing..." : "PDF"}
                       </button>
                      
                         
@@ -908,8 +932,11 @@ const Certificates = () => {
           {certificates.map((item) => {
             const name =
               item.studentNameSnapshot || getStudentName(item.student_id);
-            const hasPdf =
-              item.generationState === "Generated" && item.certificateUrl;
+            const canDownloadPdf =
+              item.generationState === "Generated" &&
+              Boolean(item.certificateUrl) &&
+              item.status !== "Revoked";
+            const downloadingThis = downloadingId === item._id;
 
             return (
               <article key={item._id} className="cg-card common-card cg-certificate">
@@ -958,13 +985,20 @@ const Certificates = () => {
                     <FiEye /> Details
                   </button>
 
-                  {hasPdf && (
+                  {canDownloadPdf && (
                     <button
                       type="button"
                       className="tablebtn cancle"
-                      onClick={() => handleOpenPdf(item)}
+                      onClick={() => handleDownloadOfficialPdf(item)}
+                      disabled={Boolean(downloadingId)}
+                      title="Download official Certificate PDF"
                     >
-                      <FiDownload /> Open PDF
+                      {downloadingThis ? (
+                        <FiRefreshCw className="cg-spin" />
+                      ) : (
+                        <FiDownload />
+                      )}{" "}
+                      {downloadingThis ? "Preparing..." : "Open PDF"}
                     </button>
                   )}
 
@@ -1206,14 +1240,22 @@ const Certificates = () => {
                   </button>
 
                   {selected.generationState === "Generated" &&
-                    selected.certificateUrl && (
+                    selected.certificateUrl &&
+                    selected.status !== "Revoked" && (
                       <button
                         type="button"
                         className="cg-btn cg-btn-primary"
-                        onClick={() => handleOpenPdf(selected)}
+                        onClick={() => handleDownloadOfficialPdf(selected)}
+                        disabled={Boolean(downloadingId)}
                       >
-                        <FiExternalLink />
-                        Open Certificate PDF
+                        {downloadingId === selected._id ? (
+                          <FiRefreshCw className="cg-spin" />
+                        ) : (
+                          <FiExternalLink />
+                        )}
+                        {downloadingId === selected._id
+                          ? "Preparing PDF..."
+                          : "Open Certificate PDF"}
                       </button>
                     )}
                 </div>

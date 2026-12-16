@@ -97,6 +97,7 @@ let StudentAdmission;
 let Payment;
 let HallTicket;
 let Certificate;
+let CertificateDesign;
 let DocumentDesign;
 let DocumentIssuance;
 let DocumentIssuanceArtifact;
@@ -435,6 +436,7 @@ before(async () => {
   Payment = (await import("../src/models/Payment.js")).default;
   HallTicket = (await import("../src/models/HallTicket.js")).default;
   Certificate = (await import("../src/models/Certificate.js")).default;
+  CertificateDesign = (await import("../src/models/CertificateDesign.js")).default;
   DocumentDesign = (await import("../src/models/DocumentDesign.js")).default;
   DocumentIssuance = (await import("../src/models/DocumentIssuance.js"))
     .default;
@@ -1133,20 +1135,238 @@ test("11 & 12. Concurrent requests create at most one Pending reservation and E1
   assert.equal(staleAfter.status, "Failed");
 });
 
-test("15. Certificate issuance remains backward-compatible and unaffected by fingerprint reuse index", async () => {
-  const certPending = await issuanceService.createPendingIssuance({
-    instituteId: bundleA.institute._id,
-    documentType: "certificate",
-    sourceRecordId: bundleA.certificate._id,
-    issuedBy: bundleA.admin._id,
-  });
-  assert.equal(certPending.created, true);
-  assert.equal(certPending.issuance.sourceModel, "Certificate");
-  assert.equal(certPending.issuance.fingerprintVersion, null);
-  assert.equal(certPending.issuance.contentFingerprint, "");
+test("15. Certificate shared issuance reuses matching fingerprint, supersedes on CertificateDesign change, preserves certificate identity, and blocks revoked certificates", async () => {
+  const validHexCode = "A".repeat(40);
+  await Certificate.updateOne(
+    { _id: bundleA.certificate._id, instituteId: bundleA.institute._id },
+    {
+      $set: {
+        verificationCode: validHexCode,
+        certificateUrl: "/uploads/certificates/initial-cert.pdf",
+      },
+    }
+  );
 
-  // HTTP /prepare continues rejecting certificate with 400
-  const certHttpPrep = await request(
+  const certDesign = await CertificateDesign.create({
+    instituteId: bundleA.institute._id,
+    name: `Official Certificate ${runId}`,
+    orientation: "landscape",
+    canvas: { width: 1123, height: 794 },
+    status: "Active",
+    isDefault: true,
+    version: 1,
+    designConfiguration: {
+      editor: "fabric",
+      schemaVersion: 1,
+      backgroundColor: "#ffffff",
+      fabric: {
+        version: "6.7.1",
+        objects: [
+          {
+            type: "i-text",
+            left: 80,
+            top: 80,
+            text: "{{student.name}}",
+            dynamicFieldToken: "{{student.name}}",
+          },
+          {
+            type: "ImagePlaceholder",
+            left: 900,
+            top: 560,
+            width: 140,
+            height: 140,
+            dynamicFieldToken: "{{certificate.qr}}",
+            dynamicFieldKind: "image",
+          },
+        ],
+      },
+    },
+  });
+
+  const certCountBefore = await Certificate.countDocuments({
+    instituteId: bundleA.institute._id,
+  });
+
+  // Context endpoint returns latest active default CertificateDesign and original identity
+  const ctxRes1 = await request(
+    bundleA.institute,
+    `/api/certificates/${bundleA.certificate._id}/document-studio-context`,
+    { token: tokenA }
+  );
+  assert.equal(ctxRes1.status, 200);
+  assert.equal(ctxRes1.data.data.certificateNo, bundleA.certificate.certificateNo);
+  assert.equal(ctxRes1.data.data.design.id, String(certDesign._id));
+
+  // 1. First prepare + upload creates Issued+Stored issuance with fingerprint
+  const certPrep1 = await request(
+    bundleA.institute,
+    "/api/document-issuances/prepare",
+    {
+      token: tokenA,
+      method: "POST",
+      body: {
+        documentType: "certificate",
+        sourceRecordId: bundleA.certificate._id,
+        designSnapshot: ctxRes1.data.data.designSnapshot,
+        sourceSnapshot: ctxRes1.data.data.sourceSnapshot,
+      },
+    }
+  );
+  assert.equal(certPrep1.status, 201);
+  assert.equal(certPrep1.data.data.reusedExisting, false);
+  assert.equal(certPrep1.data.data.issuance.sourceModel, "Certificate");
+  assert.equal(certPrep1.data.data.issuance.fingerprintVersion, 1);
+  assert.match(certPrep1.data.data.issuance.contentFingerprint, /^[a-f0-9]{64}$/);
+  assert.ok(certPrep1.data.data.verification.qrDataUrl.startsWith("data:image/"));
+
+  const certIssId1 = certPrep1.data.data.issuance.id;
+  const certToken1 = extractTokenFromUrl(
+    certPrep1.data.data.verification.verificationUrl
+  );
+
+  const uploadCert1 = await uploadPdf(
+    bundleA.institute,
+    tokenA,
+    certIssId1,
+    buildValidPdf("CERT-ISSUED-V1")
+  );
+  assert.equal(uploadCert1.status, 200);
+  assert.equal(uploadCert1.data.data.status, "Issued");
+
+  // 2. Second download without changes reuses stored PDF
+  const certReuse = await request(
+    bundleA.institute,
+    "/api/document-issuances/prepare",
+    {
+      token: tokenA2,
+      method: "POST",
+      body: {
+        documentType: "certificate",
+        sourceRecordId: bundleA.certificate._id,
+        designSnapshot: ctxRes1.data.data.designSnapshot,
+      },
+    }
+  );
+  assert.equal(certReuse.status, 200);
+  assert.equal(certReuse.data.data.reusedExisting, true);
+  assert.equal(certReuse.data.data.reuseReason, "content_fingerprint_match");
+  assert.equal(certReuse.data.data.issuance.id, certIssId1);
+
+  // 3. Edit and save the active default CertificateDesign
+  await CertificateDesign.updateOne(
+    { _id: certDesign._id, instituteId: bundleA.institute._id },
+    {
+      $set: {
+        "designConfiguration.fabric.objects.0.left": 140,
+      },
+      $inc: { version: 1 },
+    }
+  );
+
+  const ctxRes2 = await request(
+    bundleA.institute,
+    `/api/certificates/${bundleA.certificate._id}/document-studio-context`,
+    { token: tokenA }
+  );
+  assert.equal(ctxRes2.status, 200);
+  assert.equal(ctxRes2.data.data.design.version, 2);
+
+  // 4. Next download creates replacement issuance with changed fingerprint & latest design
+  const certPrep2 = await request(
+    bundleA.institute,
+    "/api/document-issuances/prepare",
+    {
+      token: tokenA,
+      method: "POST",
+      body: {
+        documentType: "certificate",
+        sourceRecordId: bundleA.certificate._id,
+        designSnapshot: ctxRes2.data.data.designSnapshot,
+        sourceSnapshot: ctxRes2.data.data.sourceSnapshot,
+      },
+    }
+  );
+  assert.equal(certPrep2.status, 201);
+  assert.equal(certPrep2.data.data.reusedExisting, false);
+  assert.notEqual(certPrep2.data.data.issuance.id, certIssId1);
+  assert.notEqual(
+    certPrep2.data.data.issuance.designContentHash,
+    certPrep1.data.data.issuance.designContentHash
+  );
+  assert.equal(certPrep2.data.data.issuance.designSnapshot.designVersion, 2);
+
+  const certIssId2 = certPrep2.data.data.issuance.id;
+  const certToken2 = extractTokenFromUrl(
+    certPrep2.data.data.verification.verificationUrl
+  );
+
+  const uploadCert2 = await uploadPdf(
+    bundleA.institute,
+    tokenA,
+    certIssId2,
+    buildValidPdf("CERT-ISSUED-V2")
+  );
+  assert.equal(uploadCert2.status, 200);
+  assert.equal(uploadCert2.data.data.status, "Issued");
+
+  // Previous issuance is now Superseded
+  const iss1After = await issuanceService.getIssuanceById({
+    instituteId: bundleA.institute._id,
+    issuanceId: certIssId1,
+  });
+  assert.equal(iss1After.status, "Superseded");
+  assert.equal(iss1After.supersededByIssuanceId, certIssId2);
+
+  // Shared QR verification: old is SUPERSEDED, replacement is VERIFIED, legacy verification remains VERIFIED
+  const [verifyOld, verifyNew, verifyLegacy] = await Promise.all([
+    request(
+      null,
+      `/api/public/document-verification/verify/${encodeURIComponent(certToken1)}`,
+      { includeOrigin: false }
+    ),
+    request(
+      null,
+      `/api/public/document-verification/verify/${encodeURIComponent(certToken2)}`,
+      { includeOrigin: false }
+    ),
+    request(
+      null,
+      `/api/public/certificates/verify/${encodeURIComponent(validHexCode)}`,
+      { includeOrigin: false }
+    ),
+  ]);
+  assert.equal(verifyOld.data.data.valid, false);
+  assert.equal(verifyOld.data.data.state, "SUPERSEDED");
+  assert.equal(verifyNew.data.data.valid, true);
+  assert.equal(verifyNew.data.data.state, "VERIFIED");
+  assert.equal(
+    verifyNew.data.data.documentNumber,
+    bundleA.certificate.certificateNo
+  );
+  assert.equal(verifyLegacy.data.data.valid, true);
+  assert.equal(
+    verifyLegacy.data.data.certificateNo,
+    bundleA.certificate.certificateNo
+  );
+
+  // Original Certificate record preserved without duplicates
+  const certCountAfter = await Certificate.countDocuments({
+    instituteId: bundleA.institute._id,
+  });
+  assert.equal(certCountAfter, certCountBefore);
+  const reloadedCert = await Certificate.findById(bundleA.certificate._id).lean();
+  assert.equal(reloadedCert.certificateNo, bundleA.certificate.certificateNo);
+  assert.equal(
+    new Date(reloadedCert.issueDate).toISOString(),
+    new Date(bundleA.certificate.issueDate).toISOString()
+  );
+
+  // Revoked certificate cannot be prepared or downloaded
+  await Certificate.updateOne(
+    { _id: bundleA.certificate._id, instituteId: bundleA.institute._id },
+    { $set: { status: "Revoked" } }
+  );
+  const revokedPrep = await request(
     bundleA.institute,
     "/api/document-issuances/prepare",
     {
@@ -1158,5 +1378,12 @@ test("15. Certificate issuance remains backward-compatible and unaffected by fin
       },
     }
   );
-  assert.equal(certHttpPrep.status, 400);
+  assert.equal(revokedPrep.status, 409);
+
+  const revokedCtx = await request(
+    bundleA.institute,
+    `/api/certificates/${bundleA.certificate._id}/document-studio-context`,
+    { token: tokenA }
+  );
+  assert.equal(revokedCtx.status, 409);
 });
