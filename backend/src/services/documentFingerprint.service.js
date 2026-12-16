@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 export const DOCUMENT_FINGERPRINT_VERSION = 1;
 
 export const FINGERPRINT_DOCUMENT_TYPES = Object.freeze([
+  "certificate",
   "paymentReceipt",
   "admissionForm",
   "studentIdCard",
