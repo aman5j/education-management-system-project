@@ -1,11 +1,13 @@
 import { downloadDocumentPdfBlob } from "./documentPdfRenderer.js";
 
 export const OFFICIAL_ISSUANCE_DOCUMENT_TYPES = Object.freeze([
+  "certificate",
   "paymentReceipt",
   "admissionForm",
   "studentIdCard",
   "hallTicket",
 ]);
+
 
 export const MAX_OFFICIAL_ISSUANCE_PDF_BYTES = 10 * 1024 * 1024;
 export const DEFAULT_POLL_INTERVAL_MS = 2000;

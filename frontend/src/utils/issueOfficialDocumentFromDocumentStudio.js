@@ -9,6 +9,7 @@ import { createHallTicketOfficialPdfGenerator } from "../document-studio/provide
 import { createPaymentReceiptOfficialPdfGenerator } from "../document-studio/providers/paymentReceiptPdfDownloader";
 import { createStudentIdCardOfficialPdfGenerator } from "../document-studio/providers/studentIdCardPdfDownloader";
 import { createDocumentIssuanceOrchestrator } from "../document-studio/core/documentIssuanceOrchestrator";
+import { createCertificateOfficialPdfGenerator } from "../document-studio/providers/certificatePdfDownloader";
 
 const getDesignsFn = (params) => documentDesignService.getDesigns(params);
 const getDesignFn = (id) => documentDesignService.getDesign(id);
@@ -30,6 +31,9 @@ const defaultOrchestrator = createDocumentIssuanceOrchestrator({
     documentIssuanceService.failDocumentIssuance(issuanceId, reason),
   invalidateDesignCacheFn: () => documentDesignService.invalidateCache(),
   officialGenerators: {
+
+    certificate: createCertificateOfficialPdfGenerator(),
+    
     admissionForm: createAdmissionFormOfficialPdfGenerator({
       getDesignsFn,
       getDesignFn,
