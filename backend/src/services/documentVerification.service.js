@@ -27,6 +27,7 @@ export const DOCUMENT_TYPE_TO_MODEL = Object.freeze({
 });
 
 export const ISSUANCE_VERIFICATION_DOCUMENT_TYPES = Object.freeze([
+  "certificate",
   "paymentReceipt",
   "admissionForm",
   "studentIdCard",

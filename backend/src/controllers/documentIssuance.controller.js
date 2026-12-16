@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import DocumentDesign from "../models/DocumentDesign.js";
+import CertificateDesign from "../models/CertificateDesign.js";
 import {
   IssuanceServiceError,
   createPendingIssuance,
@@ -137,7 +138,7 @@ export const prepareDocumentIssuance = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message:
-          "Unsupported documentType. Official Document Studio issuance supports paymentReceipt, admissionForm, studentIdCard, and hallTicket.",
+          "Unsupported documentType. Official Document Studio issuance supports certificate, paymentReceipt, admissionForm, studentIdCard, and hallTicket.",
       });
     }
 
@@ -148,7 +149,20 @@ export const prepareDocumentIssuance = async (req, res, next) => {
 
     const hasDesignContext =
       Boolean(requestedDesignId) ||
-      Boolean(await DocumentDesign.exists({ instituteId, documentType }));
+      (documentType === "certificate"
+        ? Boolean(
+            await CertificateDesign.exists({
+              instituteId,
+              status: "Active",
+              isDefault: true,
+            })
+          )
+        : Boolean(
+            await DocumentDesign.exists({
+              instituteId,
+              documentType,
+            })
+          ));
 
     const prepared = hasDesignContext
       ? await prepareReusableOrPendingIssuance({
