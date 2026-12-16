@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 import DocumentDesign from "../models/DocumentDesign.js";
+import Certificate from "../models/Certificate.js";
 import InstituteSettings from "../models/InstituteSettings.js";
 import Payment from "../models/Payment.js";
 import StudentAdmission from "../models/StudentAdmission.js";
@@ -19,6 +20,23 @@ import {
 export const DOCUMENT_ISSUANCE_CONTEXT_TYPES = FINGERPRINT_DOCUMENT_TYPES;
 
 export const INSTITUTE_SETTINGS_FIELDS_BY_TYPE = Object.freeze({
+  certificate: [
+    "instituteName",
+    "legalName",
+    "registrationNumber",
+    "address",
+    "city",
+    "state",
+    "postalCode",
+    "country",
+    "phone",
+    "email",
+    "website",
+    "ownerName",
+    "logoUrl",
+    "stampUrl",
+    "ownerSignatureUrl",
+  ],
   paymentReceipt: [
     "instituteName",
     "legalName",
@@ -86,6 +104,7 @@ export const INSTITUTE_SETTINGS_FIELDS_BY_TYPE = Object.freeze({
 
 // Keep related model imports referenced so Mongoose registers schemas cleanly.
 const REGISTERED_RELATION_MODELS = Object.freeze({
+  Certificate,
   Student,
   Course,
   Batch,
@@ -243,6 +262,37 @@ export const buildCanonicalIssuanceSourceData = ({
     documentType,
     instituteSettings
   );
+
+  if (documentType === "certificate") {
+    return {
+      institute,
+      certificate: {
+        certificateNo: pickString(sourceRecord.certificateNo),
+        certificateType: pickString(sourceRecord.certificateType),
+        studentName: pickString(sourceRecord.studentNameSnapshot),
+        rollNo: pickString(sourceRecord.rollNoSnapshot),
+        studentEmail: pickString(sourceRecord.studentEmailSnapshot),
+        courseName: pickString(sourceRecord.courseNameSnapshot),
+        courseDuration: pickString(sourceRecord.courseDurationSnapshot),
+        totalMarks: pickFiniteNumberOrNull(
+          sourceRecord.totalMarksSnapshot
+        ),
+        obtainedMarks: pickFiniteNumberOrNull(
+          sourceRecord.obtainedMarksSnapshot
+        ),
+        percentage: pickFiniteNumberOrNull(
+          sourceRecord.percentageSnapshot
+        ),
+        grade: pickString(sourceRecord.gradeSnapshot),
+        passStatus: pickString(sourceRecord.passStatusSnapshot),
+        resultPublishedAt: pickNullableDate(
+          sourceRecord.resultPublishedAt
+        ),
+        issueDate: pickNullableDate(sourceRecord.issueDate),
+        status: pickString(sourceRecord.status),
+      },
+    };
+  }
 
   if (documentType === "paymentReceipt") {
     const student = sourceRecord.student_id || null;
@@ -470,6 +520,7 @@ const runQueryAsLean = async (queryOrDoc) => {
 export const createDocumentIssuanceContextService = ({
   connection = mongoose.connection,
   DocumentDesignModel,
+  CertificateModel,
   InstituteSettingsModel,
   PaymentModel,
   StudentAdmissionModel,
@@ -480,6 +531,12 @@ export const createDocumentIssuanceContextService = ({
     DocumentDesignModel,
     "DocumentDesign",
     DocumentDesign
+  );
+  const CertificateRepo = resolveModel(
+    connection,
+    CertificateModel,
+    "Certificate",
+    Certificate
   );
   const InstituteSettingsRepo = resolveModel(
     connection,
@@ -522,6 +579,119 @@ export const createDocumentIssuanceContextService = ({
     const settings = await runQueryAsLean(settingsQuery);
     assertTenantOwnedDocument(settings, instituteId, "Institute settings", 403);
     const instituteName = extractInstituteDisplayName(settings);
+
+    if (documentType === "certificate") {
+      const certificateQuery = CertificateRepo.findOne({
+        _id: sourceRecordId,
+        instituteId,
+      });
+
+      if (typeof certificateQuery?.select === "function") {
+        certificateQuery.select(
+          [
+            "_id",
+            "instituteId",
+            "certificateNo",
+            "verificationCode",
+            "certificateType",
+            "studentNameSnapshot",
+            "rollNoSnapshot",
+            "studentEmailSnapshot",
+            "courseNameSnapshot",
+            "courseDurationSnapshot",
+            "totalMarksSnapshot",
+            "obtainedMarksSnapshot",
+            "percentageSnapshot",
+            "gradeSnapshot",
+            "passStatusSnapshot",
+            "resultPublishedAt",
+            "issueDate",
+            "status",
+            "generationState",
+          ].join(" ")
+        );
+      }
+
+      const certificate = await runQueryAsLean(certificateQuery);
+
+      if (!certificate) {
+        throw createHttpError(
+          404,
+          "Certificate record not found for this institute."
+        );
+      }
+
+      assertTenantOwnedDocument(
+        certificate,
+        instituteId,
+        "Certificate",
+        404
+      );
+
+      if (certificate.status === "Revoked") {
+        throw createHttpError(
+          409,
+          "Cannot issue or reuse a document for a revoked certificate."
+        );
+      }
+
+      if (certificate.generationState !== "Generated") {
+        throw createHttpError(
+          409,
+          "Certificate PDF must be successfully generated before official issuance."
+        );
+      }
+
+      const canonicalSourceData = buildCanonicalIssuanceSourceData({
+        documentType,
+        sourceRecord: certificate,
+        instituteSettings: settings,
+      });
+
+      return {
+        sourceDocumentNumber: pickTrimmedString(
+          certificate.certificateNo,
+          120
+        ),
+        canonicalSourceData,
+        sourceSnapshot: {
+          recipientName: pickTrimmedString(
+            certificate.studentNameSnapshot,
+            160
+          ),
+          recipientCode: pickTrimmedString(
+            certificate.rollNoSnapshot,
+            80
+          ),
+          documentNumber: pickTrimmedString(
+            certificate.certificateNo,
+            120
+          ),
+          courseTitle: pickTrimmedString(
+            certificate.courseNameSnapshot,
+            200
+          ),
+          instituteName,
+          issuedDateLabel: pickNullableDate(
+            certificate.issueDate
+          ) || "",
+          extraSummary: {
+            certificateType: pickTrimmedString(
+              certificate.certificateType,
+              60
+            ),
+            grade: pickTrimmedString(
+              certificate.gradeSnapshot,
+              30
+            ),
+            passStatus: pickTrimmedString(
+              certificate.passStatusSnapshot,
+              20
+            ),
+          },
+        },
+      };
+    }
 
     if (documentType === "paymentReceipt") {
       const paymentQuery = PaymentRepo.findOne({
