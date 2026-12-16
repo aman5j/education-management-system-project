@@ -4,6 +4,7 @@ import express from "express";
 import {
   reserveCertificateQrRefresh,
   finalizeCertificateQrRefresh,
+  getCertificateDocumentStudioContext,
 } from "../controllers/certificateQr.controller.js";
 
 import {
@@ -106,6 +107,12 @@ router.post(
   "/:id/refresh-qr/finalize",
   uploadCertificateFile,
   finalizeCertificateQrRefresh
+);
+
+// Read-only context for latest-design certificate regeneration.
+router.get(
+  "/:id/document-studio-context",
+  getCertificateDocumentStudioContext
 );
 
 // Certificate detail.
