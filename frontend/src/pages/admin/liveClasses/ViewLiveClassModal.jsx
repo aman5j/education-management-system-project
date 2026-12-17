@@ -18,6 +18,11 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
   const cohostList = Array.isArray(liveClass.meetingProvisioning?.cohostSync?.cohosts)
     ? liveClass.meetingProvisioning.cohostSync.cohosts
     : [];
+  const cohostRemovalList = Array.isArray(
+    liveClass.meetingProvisioning?.cohostSync?.removals
+  )
+    ? liveClass.meetingProvisioning.cohostSync.removals
+    : [];
   const courseList =
     Array.isArray(liveClass.courses) && liveClass.courses.length > 0
       ? liveClass.courses
@@ -187,10 +192,41 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
                             {entry.status === "assigned"
                               ? "Assigned"
                               : entry.status === "unknown"
-                                ? "Uncertain"
+                                ? "Unknown"
                                 : entry.status === "failed"
                                   ? `Failed${entry.lastErrorCode ? ` (${entry.lastErrorCode})` : ""}`
                                   : "Pending"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {cohostRemovalList.length > 0 && (
+                    <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+                      {cohostRemovalList.map((entry) => (
+                        <div
+                          key={`rm-${entry.userId}-${entry.email}`}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 8,
+                            fontSize: 12,
+                            padding: "6px 8px",
+                            borderRadius: 6,
+                            background: "#fff4ed",
+                            border: "1px solid #fed7aa",
+                          }}
+                        >
+                          <span>
+                            <strong>{entry.email}</strong> (Pending removal)
+                          </span>
+                          <span>
+                            {entry.status === "unknown"
+                              ? "Unknown"
+                              : entry.status === "failed"
+                                ? `Failed${entry.lastErrorCode ? ` (${entry.lastErrorCode})` : ""}`
+                                : "Pending"}
                           </span>
                         </div>
                       ))}

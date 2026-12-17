@@ -28,6 +28,12 @@ export const GOOGLE_MEET_COHOST_ASSIGNMENT_STATUSES = Object.freeze([
   "unknown",
 ]);
 
+export const GOOGLE_MEET_COHOST_REMOVAL_STATUSES = Object.freeze([
+  "pending",
+  "failed",
+  "unknown",
+]);
+
 export const GOOGLE_MEET_COHOST_SYNC_STATUSES = Object.freeze([
   "not_started",
   "pending",
@@ -133,6 +139,54 @@ const googleMeetCohostAssignmentSchema = new Schema(
   { _id: false }
 );
 
+const googleMeetCohostRemovalSchema = new Schema(
+  {
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    email: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      maxlength: 254,
+      required: true,
+    },
+    memberName: {
+      type: String,
+      trim: true,
+      maxlength: 256,
+      required: true,
+    },
+    status: {
+      type: String,
+      enum: {
+        values: GOOGLE_MEET_COHOST_REMOVAL_STATUSES,
+        message: "Invalid googleMeet cohost removal status: {VALUE}.",
+      },
+      default: "pending",
+    },
+    lastErrorCode: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+      default: "",
+    },
+    lastErrorMessage: {
+      type: String,
+      trim: true,
+      maxlength: 300,
+      default: "",
+    },
+    lastAttemptAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  { _id: false }
+);
+
 const googleMeetMetadataSchema = new Schema(
   {
     spaceName: {
@@ -226,6 +280,10 @@ const googleMeetMetadataSchema = new Schema(
     },
     cohosts: {
       type: [googleMeetCohostAssignmentSchema],
+      default: [],
+    },
+    cohostRemovals: {
+      type: [googleMeetCohostRemovalSchema],
       default: [],
     },
   },

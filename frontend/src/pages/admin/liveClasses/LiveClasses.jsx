@@ -830,7 +830,13 @@ export default function LiveClasses() {
                     isGoogleMeetScheduled &&
                     provMeta.status === "ready" &&
                     startWindow.canStart;
+                  const canRejoinMeet =
+                    rowPerms.canStartClass &&
+                    item.provider === "google_meet" &&
+                    item.status === "Live" &&
+                    provMeta.status === "ready";
                   const canJoinMeet =
+                    !canRejoinMeet &&
                     rowPerms.canJoinClass &&
                     item.provider === "google_meet" &&
                     item.status === "Live" &&
@@ -921,7 +927,7 @@ export default function LiveClasses() {
                             {provMeta.label}
                           </span>
                         </div>
-                        {cohostMeta && provMeta.status === "ready" && (
+                        {cohostMeta && (
                           <div style={{ marginTop: 4 }}>
                             <span
                               className={`lc-prov-badge ${cohostMeta.className}`}
@@ -1024,6 +1030,17 @@ export default function LiveClasses() {
                               disabled={busy || Boolean(actionId)}
                             >
                               <FiPlay /> Start
+                            </button>
+                          )}
+
+                          {canRejoinMeet && (
+                            <button
+                              type="button"
+                              className="tablebtn accept"
+                              onClick={() => handleStartClass(item)}
+                              disabled={busy || Boolean(actionId)}
+                            >
+                              <FiPlay /> Rejoin
                             </button>
                           )}
 

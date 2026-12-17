@@ -304,7 +304,7 @@ export const validateAndBuildLiveClassPayload = (
   const preserveExistingScheduledConductors =
     !canDelegateConductors &&
     canAssignOthers &&
-    editingClass?.status === "Scheduled";
+    Boolean(editingClass);
 
   const effectiveConductorIds = canDelegateConductors
     ? uniqueIds(form.conductorIds || [])
@@ -648,19 +648,19 @@ export const getCohostSyncMeta = (item) => {
     case "unknown":
       return {
         status,
-        label: `Co-hosts uncertain${countSuffix}`,
+        label: `Co-hosts unknown${countSuffix}`,
         className: "is-unknown",
       };
     case "pending":
       return {
         status,
-        label: `Syncing co-hosts${countSuffix}`,
+        label: `Co-hosts pending${countSuffix}`,
         className: "is-pending",
       };
     default:
       return {
         status: "not_started",
-        label: "Co-hosts pending",
+        label: "Co-hosts not started",
         className: "is-not-started",
       };
   }

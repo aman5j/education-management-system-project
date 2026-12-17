@@ -607,6 +607,24 @@ test("Phase 3 co-host delegation permission, status badges, and modal UI guards"
     getCohostSyncMeta({
       provider: "google_meet",
       meetingProvisioning: {
+        cohostSync: { status: "not_started", assignedCount: 0, totalCount: 0 },
+      },
+    }),
+    { status: "not_started", label: "Co-hosts not started", className: "is-not-started" }
+  );
+  assert.deepEqual(
+    getCohostSyncMeta({
+      provider: "google_meet",
+      meetingProvisioning: {
+        cohostSync: { status: "pending", assignedCount: 0, totalCount: 2 },
+      },
+    }),
+    { status: "pending", label: "Co-hosts pending (0/2)", className: "is-pending" }
+  );
+  assert.deepEqual(
+    getCohostSyncMeta({
+      provider: "google_meet",
+      meetingProvisioning: {
         cohostSync: { status: "synced", assignedCount: 2, totalCount: 2 },
       },
     }),
@@ -629,6 +647,15 @@ test("Phase 3 co-host delegation permission, status badges, and modal UI guards"
       },
     }),
     { status: "failed", label: "Co-hosts failed (0/2)", className: "is-failed" }
+  );
+  assert.deepEqual(
+    getCohostSyncMeta({
+      provider: "google_meet",
+      meetingProvisioning: {
+        cohostSync: { status: "unknown", assignedCount: 0, totalCount: 2 },
+      },
+    }),
+    { status: "unknown", label: "Co-hosts unknown (0/2)", className: "is-unknown" }
   );
 
   const [formSrc, viewSrc, adminSrc, staffSrc] = await Promise.all([
@@ -653,6 +680,13 @@ test("Phase 3 co-host delegation permission, status badges, and modal UI guards"
   assert.match(formSrc, /canAssignCohosts/);
   assert.match(formSrc, /Google Meet co-host/i);
   assert.match(viewSrc, /Google Meet Co-Host Sync/);
+  assert.match(viewSrc, /Pending removal/);
   assert.match(adminSrc, /live_classes\.assign_cohosts/);
+  assert.match(adminSrc, /Retry Co-Hosts/);
+  assert.match(adminSrc, /Rejoin/);
   assert.match(staffSrc, /live_classes\.assign_cohosts/);
+  assert.match(staffSrc, /Retry Co-Hosts/);
+  assert.match(staffSrc, /Rejoin Class/);
+  assert.match(staffSrc, /Start Class/);
+  assert.match(staffSrc, /End Class/);
 });
