@@ -189,7 +189,7 @@ export default function CourseEnquiries() {
                   <strong>Loading enquiries</strong><small>Please wait while we fetch the latest records.</small>
                 </td></tr>
               ) : enquiries.length === 0 ? (
-                <tr><td colSpan="5" className="enquiries-empty">
+                <tr><td colSpan="7" className="enquiries-empty">
                   <span className="enquiries-empty-icon"><FiMessageSquare /></span>
                   <strong>No enquiries found</strong>
                   <small>{search || status ? "Try changing your search or filter." : "New website enquiries will appear here."}</small>
