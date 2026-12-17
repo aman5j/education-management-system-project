@@ -25,6 +25,7 @@ import {
   assertWithinLiveClassStartWindow,
   canUserAccessLiveClass,
   canUserConductLiveClass,
+  canUserJoinLiveClass,
   normalizeAudiencePayload,
   normalizeCourseSelection,
   normalizeOptionalObjectId,
@@ -62,6 +63,21 @@ export const hasLiveClassesManagePermission = (user) => {
   }
 
   return hasPermission(assignedRole.permissions, PERMISSIONS.LIVE_CLASSES_MANAGE);
+};
+
+export const hasLiveClassesJoinPermission = (user) => {
+  if (!user || user.role !== "staff") return false;
+
+  const assignedRole = user.assignedRole;
+  if (
+    !assignedRole ||
+    assignedRole.isActive !== true ||
+    !Array.isArray(assignedRole.permissions)
+  ) {
+    return false;
+  }
+
+  return hasPermission(assignedRole.permissions, PERMISSIONS.LIVE_CLASSES_JOIN);
 };
 
 const populateLiveClassQuery = (query, instituteId) =>
@@ -409,14 +425,33 @@ const resolveAssignedConductors = ({
 export const checkScheduleConflicts = async ({
   instituteId,
   facultyId,
+  conductorIds = [],
   batch_id = null,
   scheduledStartAt,
   scheduledEndAt,
   excludeLiveClassId = null,
 }) => {
-  const conflictTargets = [{ facultyId }];
+  const effectiveConductorIds = Array.from(
+    new Set(
+      [facultyId, ...(Array.isArray(conductorIds) ? conductorIds : [])]
+        .filter(Boolean)
+        .map((id) => String(id))
+    )
+  );
+
+  const conflictTargets = [];
+  if (effectiveConductorIds.length > 0) {
+    conflictTargets.push(
+      { facultyId: { $in: effectiveConductorIds } },
+      { conductorIds: { $in: effectiveConductorIds } }
+    );
+  }
   if (batch_id) {
     conflictTargets.push({ batch_id });
+  }
+
+  if (conflictTargets.length === 0) {
+    return null;
   }
 
   const query = {
@@ -432,26 +467,46 @@ export const checkScheduleConflicts = async ({
   }
 
   const conflict = await LiveClass.findOne(query)
-    .select("_id title facultyId batch_id scheduledStartAt scheduledEndAt status")
+    .select(
+      "_id title facultyId conductorIds batch_id scheduledStartAt scheduledEndAt status"
+    )
     .lean();
 
   if (!conflict) {
     return null;
   }
 
-  const facultyConflict = String(conflict.facultyId) === String(facultyId);
+  const existingConductorIds = new Set(
+    [
+      conflict.facultyId,
+      ...(Array.isArray(conflict.conductorIds) ? conflict.conductorIds : []),
+    ]
+      .filter(Boolean)
+      .map((id) => String(id))
+  );
+  const facultyConflict = effectiveConductorIds.some((id) =>
+    existingConductorIds.has(id)
+  );
   const batchConflict = Boolean(
     batch_id &&
       conflict.batch_id &&
       String(conflict.batch_id) === String(batch_id)
   );
 
+  const conductorLabel =
+    effectiveConductorIds.length > 1
+      ? "an assigned conductor"
+      : "the assigned faculty";
+
   let message =
     "Schedule conflict detected with an existing scheduled or live class.";
   if (facultyConflict && batchConflict) {
-    message = `Both the assigned faculty and selected batch already have an overlapping ${conflict.status.toLowerCase()} class ("${conflict.title}").`;
+    message = `Both ${conductorLabel} and selected batch already have an overlapping ${conflict.status.toLowerCase()} class ("${conflict.title}").`;
   } else if (facultyConflict) {
-    message = `The assigned faculty already has an overlapping ${conflict.status.toLowerCase()} class ("${conflict.title}") during this time window.`;
+    message =
+      effectiveConductorIds.length > 1
+        ? `One or more assigned conductors already have an overlapping ${conflict.status.toLowerCase()} class ("${conflict.title}") during this time window.`
+        : `The assigned faculty already has an overlapping ${conflict.status.toLowerCase()} class ("${conflict.title}") during this time window.`;
   } else if (batchConflict) {
     message = `The selected batch already has an overlapping ${conflict.status.toLowerCase()} class ("${conflict.title}") during this time window.`;
   }
@@ -466,7 +521,22 @@ const buildScopedBaseFilter = ({ instituteId, user }) => {
   const filter = { instituteId };
 
   if (!hasLiveClassesManagePermission(user)) {
-    filter.facultyId = user._id;
+    const scopeClauses = [
+      { facultyId: user._id },
+      { conductorIds: user._id },
+    ];
+
+    if (hasLiveClassesJoinPermission(user)) {
+      scopeClauses.push(
+        { "audience.facultyMode": "all" },
+        {
+          "audience.facultyMode": "selected",
+          "audience.facultyIds": user._id,
+        }
+      );
+    }
+
+    filter.$or = scopeClauses;
   }
 
   return filter;
@@ -690,7 +760,19 @@ export const listLiveClassesService = async ({
       };
     }
 
-    filter.facultyId = new mongoose.Types.ObjectId(String(facultyId));
+    const facultyObjectId = new mongoose.Types.ObjectId(String(facultyId));
+    const conductorFilter = {
+      $or: [
+        { facultyId: facultyObjectId },
+        { conductorIds: facultyObjectId },
+      ],
+    };
+
+    if (filter.$or) {
+      filter.$and = [...(filter.$and || []), conductorFilter];
+    } else {
+      filter.$or = conductorFilter.$or;
+    }
   }
 
   if (dateFrom || dateTo) {
@@ -784,6 +866,7 @@ export const getLiveClassByIdService = async ({
     requiredPermission: [
       PERMISSIONS.LIVE_CLASSES_VIEW,
       PERMISSIONS.LIVE_CLASSES_CONDUCT,
+      PERMISSIONS.LIVE_CLASSES_JOIN,
       PERMISSIONS.LIVE_CLASSES_MANAGE,
     ],
   });
@@ -1235,6 +1318,7 @@ export const createLiveClassService = async (
     await checkScheduleConflicts({
       instituteId,
       facultyId: conductorSelection.facultyId,
+      conductorIds: conductorSelection.effectiveConductorIds,
       batch_id,
       scheduledStartAt,
       scheduledEndAt,
@@ -1434,6 +1518,7 @@ export const updateLiveClassService = async ({
     await checkScheduleConflicts({
       instituteId,
       facultyId: conductorSelection.facultyId,
+      conductorIds: conductorSelection.effectiveConductorIds,
       batch_id: nextBatchId,
       scheduledStartAt,
       scheduledEndAt,
@@ -1565,6 +1650,7 @@ export const scheduleLiveClassService = async (
   await checkScheduleConflicts({
     instituteId,
     facultyId: liveClass.facultyId,
+    conductorIds: liveClass.conductorIds,
     batch_id: liveClass.batch_id,
     scheduledStartAt: liveClass.scheduledStartAt,
     scheduledEndAt: liveClass.scheduledEndAt,
@@ -1821,12 +1907,54 @@ const loadAuthorizedConductClass = async ({
   return liveClass;
 };
 
+const loadAuthorizedJoinClass = async ({
+  instituteId,
+  user,
+  liveClassId,
+  selectMeetingUri = false,
+}) => {
+  if (!isValidObjectId(liveClassId)) {
+    throw new LiveClassPolicyError("Invalid live class ID.", {
+      statusCode: 400,
+      code: "INVALID_LIVE_CLASS_ID",
+    });
+  }
+
+  let query = LiveClass.findOne({ _id: liveClassId, instituteId });
+  if (selectMeetingUri) {
+    query = query.select("+googleMeet.meetingUri");
+  }
+
+  const liveClass = await query;
+
+  if (!liveClass) {
+    throw new LiveClassPolicyError("Live class not found.", {
+      statusCode: 404,
+      code: "LIVE_CLASS_NOT_FOUND",
+    });
+  }
+
+  const access = canUserJoinLiveClass({ user, liveClass });
+  if (!access.allowed) {
+    throw new LiveClassPolicyError(access.reason, {
+      statusCode: 403,
+      code: "LIVE_CLASS_ACCESS_DENIED",
+    });
+  }
+
+  return {
+    liveClass,
+    joinedAs: access.joinRole || "faculty",
+  };
+};
+
 const buildAuthorizedSessionResult = async ({
   instituteId,
   liveClass,
   user,
   action,
   alreadyLive,
+  joinedAs = "faculty",
 }) => {
   const adapter = getLiveClassProviderAdapter(liveClass.provider);
   const session = await adapter.buildJoinSession({
@@ -1847,7 +1975,7 @@ const buildAuthorizedSessionResult = async ({
       launchMode: session.launchMode,
       meetingUri: session.meetingUri,
       accessType: session.accessType || "",
-      joinedAs: "faculty",
+      joinedAs,
       alreadyLive,
     },
   };
@@ -2019,7 +2147,7 @@ export const joinLiveClassService = async ({
   user,
   liveClassId,
 }) => {
-  const liveClass = await loadAuthorizedConductClass({
+  const { liveClass, joinedAs } = await loadAuthorizedJoinClass({
     instituteId,
     user,
     liveClassId,
@@ -2068,6 +2196,7 @@ export const joinLiveClassService = async ({
     user,
     action: "join",
     alreadyLive: true,
+    joinedAs,
   });
 };
 

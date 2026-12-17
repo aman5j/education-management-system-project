@@ -51,6 +51,7 @@ let Subject;
 let Course;
 let Batch;
 let Student;
+let StudentAdmission;
 let LiveClass;
 let GoogleMeetIntegration;
 let encryptToken;
@@ -289,6 +290,29 @@ const makeInstituteBundle = async (key) => {
     status: "Ongoing",
   });
 
+  await Promise.all([
+    StudentAdmission.create({
+      instituteId,
+      student_id: studentActive1._id,
+      course_id: course1._id,
+      batch_id: batchCourse1._id,
+      course_fee: 4000,
+      final_amount: 4000,
+      admission_date: new Date("2026-01-10T00:00:00.000Z"),
+      status: "Active",
+    }),
+    StudentAdmission.create({
+      instituteId,
+      student_id: studentActive2._id,
+      course_id: course1._id,
+      batch_id: batchCourse1._id,
+      course_fee: 4000,
+      final_amount: 4000,
+      admission_date: new Date("2026-01-10T00:00:00.000Z"),
+      status: "Active",
+    }),
+  ]);
+
   const tokens = {
     admin: await login(institute, adminUser.email, password, "admin"),
     staffSelfCreator: await login(institute, staffSelfCreator.email, password, "staff"),
@@ -341,6 +365,7 @@ before(async () => {
   Course = (await import("../src/models/Course.js")).default;
   Batch = (await import("../src/models/Batch.js")).default;
   Student = (await import("../src/models/Student.js")).default;
+  StudentAdmission = (await import("../src/models/StudentAdmission.js")).default;
   LiveClass = (await import("../src/models/LiveClass.js")).default;
   GoogleMeetIntegration = (await import("../src/models/GoogleMeetIntegration.js")).default;
   ({ encryptToken } = await import("../src/services/liveClass/tokenCrypto.service.js"));

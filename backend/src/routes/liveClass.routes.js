@@ -106,6 +106,7 @@ router.get(
   requireAnyLiveClassPermission(
     PERMISSIONS.LIVE_CLASSES_VIEW,
     PERMISSIONS.LIVE_CLASSES_CONDUCT,
+    PERMISSIONS.LIVE_CLASSES_JOIN,
     PERMISSIONS.LIVE_CLASSES_MANAGE
   ),
   getLiveClassSummary
@@ -136,6 +137,7 @@ router.get(
   requireAnyLiveClassPermission(
     PERMISSIONS.LIVE_CLASSES_VIEW,
     PERMISSIONS.LIVE_CLASSES_CONDUCT,
+    PERMISSIONS.LIVE_CLASSES_JOIN,
     PERMISSIONS.LIVE_CLASSES_MANAGE
   ),
   listLiveClasses
@@ -146,6 +148,7 @@ router.get(
   requireAnyLiveClassPermission(
     PERMISSIONS.LIVE_CLASSES_VIEW,
     PERMISSIONS.LIVE_CLASSES_CONDUCT,
+    PERMISSIONS.LIVE_CLASSES_JOIN,
     PERMISSIONS.LIVE_CLASSES_MANAGE
   ),
   getLiveClassById
@@ -200,6 +203,7 @@ router.post(
   "/:id/join",
   requireAnyLiveClassPermission(
     PERMISSIONS.LIVE_CLASSES_CONDUCT,
+    PERMISSIONS.LIVE_CLASSES_JOIN,
     PERMISSIONS.LIVE_CLASSES_MANAGE
   ),
   joinLiveClass

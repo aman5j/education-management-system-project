@@ -11,6 +11,7 @@ import LiveClass, {
   LIVE_CLASS_AUDIENCE_STUDENT_MODES,
   canTransitionLiveClassStatus,
 } from "../../models/LiveClass.js";
+import Role from "../../models/Role.js";
 import Student from "../../models/Student.js";
 import StudentAdmission from "../../models/StudentAdmission.js";
 import Subject from "../../models/Subject.js";
@@ -532,7 +533,9 @@ export const validateLiveClassReferences = async (
   const SubjectModel = models.Subject || Subject;
   const BatchModel = models.Batch || Batch;
   const UserModel = models.User || User;
+  const RoleModel = models.Role || Role;
   const StudentModel = models.Student || Student;
+  const StudentAdmissionModel = models.StudentAdmission || StudentAdmission;
 
   if (!isValidObjectId(instituteId)) {
     throw new LiveClassPolicyError("Valid instituteId is required.", {
@@ -700,37 +703,47 @@ export const validateLiveClassReferences = async (
     new Set([...effectiveConductorIds, ...validatedAudienceFacultyIds])
   );
 
-  const [courses, batch, users, subject, audienceStudents] = await Promise.all([
-    effectiveCourseIds.length > 0
-      ? CourseModel.find({
-          _id: { $in: effectiveCourseIds },
-          instituteId,
-        })
-          .select("_id courseTitle subjects status")
-          .lean()
-      : Promise.resolve([]),
-    normalizedBatchId
-      ? BatchModel.findOne({ _id: normalizedBatchId, instituteId })
-          .select("_id course_id batch_name status")
-          .lean()
-      : Promise.resolve(null),
-    UserModel.find({ _id: { $in: allUserIds }, instituteId })
-      .select("_id name role status assignedRole")
-      .lean(),
-    normalizedSubjectId
-      ? SubjectModel.findOne({ _id: normalizedSubjectId, instituteId })
-          .select("_id subjectName subjectCode status")
-          .lean()
-      : Promise.resolve(null),
-    validatedAudienceStudentIds.length > 0
-      ? StudentModel.find({
-          _id: { $in: validatedAudienceStudentIds },
-          instituteId,
-        })
-          .select("_id status")
-          .lean()
-      : Promise.resolve([]),
-  ]);
+  const [courses, batch, users, subject, audienceStudents, studentAdmissions] =
+    await Promise.all([
+      effectiveCourseIds.length > 0
+        ? CourseModel.find({
+            _id: { $in: effectiveCourseIds },
+            instituteId,
+          })
+            .select("_id courseTitle subjects status")
+            .lean()
+        : Promise.resolve([]),
+      normalizedBatchId
+        ? BatchModel.findOne({ _id: normalizedBatchId, instituteId })
+            .select("_id course_id batch_name status")
+            .lean()
+        : Promise.resolve(null),
+      UserModel.find({ _id: { $in: allUserIds }, instituteId })
+        .select("_id name role status assignedRole")
+        .lean(),
+      normalizedSubjectId
+        ? SubjectModel.findOne({ _id: normalizedSubjectId, instituteId })
+            .select("_id subjectName subjectCode status")
+            .lean()
+        : Promise.resolve(null),
+      validatedAudienceStudentIds.length > 0
+        ? StudentModel.find({
+            _id: { $in: validatedAudienceStudentIds },
+            instituteId,
+          })
+            .select("_id status")
+            .lean()
+        : Promise.resolve([]),
+      validatedAudienceStudentIds.length > 0
+        ? StudentAdmissionModel.find({
+            instituteId,
+            student_id: { $in: validatedAudienceStudentIds },
+            status: "Active",
+          })
+            .select("_id student_id course_id batch_id status")
+            .lean()
+        : Promise.resolve([]),
+    ]);
 
   const courseById = new Map(courses.map((item) => [String(item._id), item]));
   const orderedCourses = [];
@@ -742,6 +755,15 @@ export const validateLiveClassReferences = async (
         code: "COURSE_NOT_FOUND",
       });
     }
+    if (found.status === "Archived") {
+      throw new LiveClassPolicyError(
+        "Archived courses cannot be assigned to live classes.",
+        {
+          statusCode: 400,
+          code: "INACTIVE_COURSE",
+        }
+      );
+    }
     orderedCourses.push(found);
   }
 
@@ -751,6 +773,16 @@ export const validateLiveClassReferences = async (
         statusCode: 404,
         code: "BATCH_NOT_FOUND",
       });
+    }
+
+    if (batch.status === "Closed") {
+      throw new LiveClassPolicyError(
+        "Closed batches cannot be assigned to live classes.",
+        {
+          statusCode: 400,
+          code: "INACTIVE_BATCH",
+        }
+      );
     }
 
     if (
@@ -805,6 +837,21 @@ export const validateLiveClassReferences = async (
     }
   }
 
+  const assignedRoleIds = Array.from(
+    new Set(
+      users
+        .filter((u) => u.role === "staff" && u.assignedRole)
+        .map((u) => String(u.assignedRole))
+    )
+  );
+  const assignedRoles =
+    assignedRoleIds.length > 0
+      ? await RoleModel.find({ _id: { $in: assignedRoleIds }, instituteId })
+          .select("_id isActive roleType")
+          .lean()
+      : [];
+  const roleById = new Map(assignedRoles.map((r) => [String(r._id), r]));
+
   const userById = new Map(users.map((item) => [String(item._id), item]));
   const conductors = [];
   for (const conductorId of effectiveConductorIds) {
@@ -839,7 +886,29 @@ export const validateLiveClassReferences = async (
       );
     }
 
+    if (conductor.role === "staff" && conductor.assignedRole) {
+      const assignedRoleDoc = roleById.get(String(conductor.assignedRole));
+      if (!assignedRoleDoc || assignedRoleDoc.isActive !== true) {
+        throw new LiveClassPolicyError(
+          "Assigned faculty user's staff role is missing or inactive.",
+          {
+            statusCode: 400,
+            code: "INACTIVE_FACULTY_ROLE",
+          }
+        );
+      }
+    }
+
     conductors.push(conductor);
+  }
+
+  const admissionsByStudentId = new Map();
+  for (const admission of studentAdmissions) {
+    const key = String(admission.student_id);
+    if (!admissionsByStudentId.has(key)) {
+      admissionsByStudentId.set(key, []);
+    }
+    admissionsByStudentId.get(key).push(admission);
   }
 
   const studentById = new Map(
@@ -866,6 +935,53 @@ export const validateLiveClassReferences = async (
           code: "INACTIVE_STUDENT",
         }
       );
+    }
+
+    const activeAdmissions = admissionsByStudentId.get(studentId) || [];
+    if (activeAdmissions.length === 0) {
+      throw new LiveClassPolicyError(
+        "One or more selected students do not have an active admission in this institute.",
+        {
+          statusCode: 400,
+          code: "STUDENT_ACTIVE_ADMISSION_REQUIRED",
+        }
+      );
+    }
+
+    if (normalizedBatchId) {
+      const hasMatchingBatchAdmission = activeAdmissions.some((admission) => {
+        if (String(admission.batch_id) !== normalizedBatchId) {
+          return false;
+        }
+        if (effectiveCourseIds.length > 0) {
+          return effectiveCourseIds.includes(String(admission.course_id));
+        }
+        return true;
+      });
+
+      if (!hasMatchingBatchAdmission) {
+        throw new LiveClassPolicyError(
+          "One or more selected students do not have an active admission in the selected batch.",
+          {
+            statusCode: 400,
+            code: "STUDENT_ACADEMIC_INELIGIBLE",
+          }
+        );
+      }
+    } else if (effectiveCourseIds.length > 0) {
+      const hasMatchingCourseAdmission = activeAdmissions.some((admission) =>
+        effectiveCourseIds.includes(String(admission.course_id))
+      );
+
+      if (!hasMatchingCourseAdmission) {
+        throw new LiveClassPolicyError(
+          "One or more selected students do not have an active admission in the selected course(s).",
+          {
+            statusCode: 400,
+            code: "STUDENT_ACADEMIC_INELIGIBLE",
+          }
+        );
+      }
     }
 
     validatedStudents.push(studentDoc);
@@ -904,6 +1020,19 @@ export const validateLiveClassReferences = async (
       );
     }
 
+    if (audUser.role === "staff" && audUser.assignedRole) {
+      const assignedRoleDoc = roleById.get(String(audUser.assignedRole));
+      if (!assignedRoleDoc || assignedRoleDoc.isActive !== true) {
+        throw new LiveClassPolicyError(
+          "Selected faculty audience user's staff role is missing or inactive.",
+          {
+            statusCode: 400,
+            code: "INACTIVE_AUDIENCE_FACULTY_ROLE",
+          }
+        );
+      }
+    }
+
     validatedAudienceFaculty.push(audUser);
   }
 
@@ -926,6 +1055,42 @@ export const validateLiveClassReferences = async (
     audienceStudents: validatedStudents,
     audienceFaculty: validatedAudienceFaculty,
   };
+};
+
+export const isUserAssignedConductor = ({ user, liveClass }) => {
+  if (!user?._id || !liveClass) return false;
+  const userIdStr = String(user._id);
+
+  const primaryFacultyId = liveClass.facultyId?._id || liveClass.facultyId;
+  if (primaryFacultyId && String(primaryFacultyId) === userIdStr) {
+    return true;
+  }
+
+  if (Array.isArray(liveClass.conductorIds)) {
+    return liveClass.conductorIds.some(
+      (conductor) => String(conductor?._id || conductor) === userIdStr
+    );
+  }
+
+  return false;
+};
+
+export const isUserInFacultyAudience = ({ user, liveClass }) => {
+  if (!user?._id || !liveClass?.audience) return false;
+
+  const { facultyMode, facultyIds } = liveClass.audience;
+  if (facultyMode === "all") {
+    return true;
+  }
+
+  if (facultyMode === "selected" && Array.isArray(facultyIds)) {
+    const userIdStr = String(user._id);
+    return facultyIds.some(
+      (faculty) => String(faculty?._id || faculty) === userIdStr
+    );
+  }
+
+  return false;
 };
 
 export const canUserAccessLiveClass = ({
@@ -1002,10 +1167,16 @@ export const canUserAccessLiveClass = ({
     return { allowed: true, scope: "institute" };
   }
 
-  // note: liveClass.facultyId may be populated or an ObjectId
-  const assignedFacultyId = liveClass.facultyId?._id || liveClass.facultyId;
-  if (String(assignedFacultyId) === String(user._id)) {
+  if (isUserAssignedConductor({ user, liveClass })) {
     return { allowed: true, scope: "assigned_faculty" };
+  }
+
+  if (
+    requiredList.includes(PERMISSIONS.LIVE_CLASSES_JOIN) &&
+    hasPermission(assignedRole.permissions, PERMISSIONS.LIVE_CLASSES_JOIN) &&
+    isUserInFacultyAudience({ user, liveClass })
+  ) {
+    return { allowed: true, scope: "faculty_audience" };
   }
 
   return {
@@ -1023,6 +1194,91 @@ export const canUserConductLiveClass = ({ user, liveClass }) =>
       PERMISSIONS.LIVE_CLASSES_MANAGE,
     ],
   });
+
+export const canUserJoinLiveClass = ({ user, liveClass }) => {
+  if (!user || !liveClass) {
+    return {
+      allowed: false,
+      reason: "User and live class context are required.",
+    };
+  }
+
+  if (String(user.instituteId) !== String(liveClass.instituteId)) {
+    return {
+      allowed: false,
+      reason: "Cross-institute access is forbidden.",
+    };
+  }
+
+  if (user.status && user.status !== "active") {
+    return {
+      allowed: false,
+      reason: "Your account is not active.",
+    };
+  }
+
+  if (user.role === "admin") {
+    return { allowed: true, scope: "institute", joinRole: "faculty" };
+  }
+
+  if (user.role !== "staff") {
+    return {
+      allowed: false,
+      reason: "Staff or admin role is required.",
+    };
+  }
+
+  const assignedRole = user.assignedRole;
+  if (
+    !assignedRole ||
+    assignedRole.isActive !== true ||
+    !Array.isArray(assignedRole.permissions)
+  ) {
+    return {
+      allowed: false,
+      reason: "Your assigned staff role is missing or inactive.",
+    };
+  }
+
+  if (hasPermission(assignedRole.permissions, PERMISSIONS.LIVE_CLASSES_MANAGE)) {
+    return { allowed: true, scope: "institute", joinRole: "faculty" };
+  }
+
+  if (
+    hasPermission(assignedRole.permissions, PERMISSIONS.LIVE_CLASSES_CONDUCT) &&
+    isUserAssignedConductor({ user, liveClass })
+  ) {
+    return { allowed: true, scope: "assigned_faculty", joinRole: "faculty" };
+  }
+
+  if (hasPermission(assignedRole.permissions, PERMISSIONS.LIVE_CLASSES_JOIN)) {
+    if (!liveClass.audience) {
+      return {
+        allowed: false,
+        reason:
+          "This live class does not include faculty audience join permissions.",
+      };
+    }
+
+    if (isUserInFacultyAudience({ user, liveClass })) {
+      return {
+        allowed: true,
+        scope: "faculty_audience",
+        joinRole: "faculty_attendee",
+      };
+    }
+
+    return {
+      allowed: false,
+      reason: "You are not included in the faculty audience for this live class.",
+    };
+  }
+
+  return {
+    allowed: false,
+    reason: "Missing required Live Classes conduct or join permission.",
+  };
+};
 
 const loadValidatedStudentRecord = async (
   { instituteId, user },
