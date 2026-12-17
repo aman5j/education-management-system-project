@@ -400,6 +400,19 @@ export const isUserFacultyAttendeeForClass = (user, item) => {
   return false;
 };
 
+export const getViewerRoleMeta = (viewerRole) => {
+  if (viewerRole === "conductor") {
+    return { label: "Conductor", className: "is-conductor" };
+  }
+  if (viewerRole === "faculty_attendee") {
+    return { label: "Faculty Attendee", className: "is-attendee" };
+  }
+  if (viewerRole === "manager") {
+    return { label: "Manager", className: "is-manager" };
+  }
+  return null;
+};
+
 export const getClassRowPermissions = (user, item) => {
   const canManage = hasPermission(user, "live_classes.manage");
   const hasConduct = hasPermission(user, "live_classes.conduct");
@@ -407,16 +420,41 @@ export const getClassRowPermissions = (user, item) => {
   const isConductor = isUserConductorForClass(user, item);
   const isAttendee = isUserFacultyAttendeeForClass(user, item);
 
+  const computedCanConduct = canManage || (hasConduct && isConductor);
+  const computedCanJoin =
+    computedCanConduct || (hasJoin && isAttendee);
+
+  const canStartClass =
+    typeof item?.viewerCanConduct === "boolean"
+      ? item.viewerCanConduct
+      : computedCanConduct;
+  const canJoinClass =
+    typeof item?.viewerCanJoin === "boolean"
+      ? item.viewerCanJoin
+      : computedCanJoin;
+  const canEndClass =
+    typeof item?.viewerCanConduct === "boolean"
+      ? item.viewerCanConduct
+      : computedCanConduct;
+
+  const viewerRole =
+    item?.viewerRole ||
+    (isConductor
+      ? "conductor"
+      : isAttendee
+        ? "faculty_attendee"
+        : canManage
+          ? "manager"
+          : null);
+
   return {
     canManage,
     isConductor,
     isAttendee,
-    canStartClass: canManage || (hasConduct && isConductor),
-    canJoinClass:
-      canManage ||
-      (hasConduct && isConductor) ||
-      (hasJoin && isAttendee),
-    canEndClass: canManage || (hasConduct && isConductor),
+    viewerRole,
+    canStartClass,
+    canJoinClass,
+    canEndClass,
   };
 };
 

@@ -1373,6 +1373,223 @@ export const resolveActiveStudentAdmissionPairs = async (
   return { student, admissions };
 };
 
+export const buildStudentAudienceFilter = ({ studentId, admissions = [] }) => {
+  const admissionPairs = admissions.filter(
+    (adm) => adm?.course_id && adm?.batch_id
+  );
+  const admCourseIds = Array.from(
+    new Set(admissions.map((adm) => adm?.course_id).filter(Boolean))
+  );
+  const admBatchIds = Array.from(
+    new Set(admissions.map((adm) => adm?.batch_id).filter(Boolean))
+  );
+
+  const audienceBranches = [
+    { "audience.studentMode": "all" },
+    {
+      "audience.studentMode": "selected",
+      "audience.studentIds": studentId,
+    },
+  ];
+
+  if (admissionPairs.length > 0) {
+    audienceBranches.push(
+      // Legacy records without an audience object
+      {
+        $and: [
+          { $or: [{ audience: { $exists: false } }, { audience: null }] },
+          {
+            $or: admissionPairs.map((adm) => ({
+              course_id: adm.course_id,
+              batch_id: adm.batch_id,
+            })),
+          },
+        ],
+      },
+      // Academic audience with both courses and batch specified
+      {
+        "audience.studentMode": "academic",
+        batch_id: { $ne: null },
+        $or: admissionPairs.map((adm) => ({
+          batch_id: adm.batch_id,
+          $or: [{ courseIds: adm.course_id }, { course_id: adm.course_id }],
+        })),
+      }
+    );
+  }
+
+  if (admCourseIds.length > 0) {
+    // Academic audience with courses only (no batch restriction)
+    audienceBranches.push({
+      "audience.studentMode": "academic",
+      $and: [
+        { $or: [{ batch_id: null }, { batch_id: { $exists: false } }] },
+        {
+          $or: [
+            { courseIds: { $in: admCourseIds } },
+            { course_id: { $in: admCourseIds } },
+          ],
+        },
+      ],
+    });
+  }
+
+  if (admBatchIds.length > 0) {
+    // Academic audience with batch only (no courseIds/course_id restriction)
+    audienceBranches.push({
+      "audience.studentMode": "academic",
+      $and: [
+        {
+          $or: [
+            { courseIds: { $size: 0 } },
+            { courseIds: { $exists: false } },
+          ],
+        },
+        { $or: [{ course_id: null }, { course_id: { $exists: false } }] },
+        { batch_id: { $in: admBatchIds } },
+      ],
+    });
+  }
+
+  return { $or: audienceBranches };
+};
+
+export const evaluateStudentLiveClassEligibility = ({
+  instituteId,
+  student,
+  admissions = [],
+  liveClass,
+}) => {
+  if (!liveClass) {
+    return {
+      eligible: false,
+      code: "LIVE_CLASS_NOT_FOUND",
+      reason: "Live class not found for this institute.",
+    };
+  }
+
+  if (!Array.isArray(admissions) || admissions.length === 0) {
+    const needsBatch =
+      !liveClass.audience ||
+      (liveClass.audience?.studentMode === "academic" &&
+        Boolean(liveClass.batch_id));
+    return {
+      eligible: false,
+      code: needsBatch
+        ? "ACTIVE_BATCH_ADMISSION_REQUIRED"
+        : "ACTIVE_ADMISSION_REQUIRED",
+      reason: needsBatch
+        ? "Student does not have an active admission in the assigned batch."
+        : "An active course and batch admission is required to access Live Classes.",
+    };
+  }
+
+  // Legacy record without an audience object
+  if (!liveClass.audience) {
+    const matched = admissions.find(
+      (adm) =>
+        Boolean(liveClass.course_id) &&
+        Boolean(liveClass.batch_id) &&
+        String(adm.course_id) === String(liveClass.course_id) &&
+        String(adm.batch_id) === String(liveClass.batch_id)
+    );
+
+    if (!matched) {
+      return {
+        eligible: false,
+        code: "ACTIVE_BATCH_ADMISSION_REQUIRED",
+        reason: "Student does not have an active admission in the assigned batch.",
+      };
+    }
+
+    return { eligible: true, matchingAdmission: matched };
+  }
+
+  const studentMode = liveClass.audience.studentMode;
+
+  if (studentMode === "all") {
+    return { eligible: true, matchingAdmission: admissions[0] };
+  }
+
+  if (studentMode === "selected") {
+    const selectedStudentIds = Array.isArray(liveClass.audience.studentIds)
+      ? liveClass.audience.studentIds.map((id) => String(id))
+      : [];
+    if (selectedStudentIds.includes(String(student?._id))) {
+      return { eligible: true, matchingAdmission: admissions[0] };
+    }
+
+    return {
+      eligible: false,
+      code: "STUDENT_AUDIENCE_NOT_ALLOWED",
+      reason: "You are not included in the selected audience for this live class.",
+    };
+  }
+
+  if (studentMode === "academic") {
+    const effectiveCourseIds = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(liveClass.courseIds) ? liveClass.courseIds : []),
+          liveClass.course_id,
+        ]
+          .filter(Boolean)
+          .map((id) => String(id))
+      )
+    );
+    const batchId = liveClass.batch_id ? String(liveClass.batch_id) : null;
+
+    if (effectiveCourseIds.length === 0 && !batchId) {
+      return {
+        eligible: false,
+        code: "INVALID_AUDIENCE_ACADEMIC_SCOPE",
+        reason: "This live class does not have a valid academic scope.",
+      };
+    }
+
+    let matched = null;
+    if (effectiveCourseIds.length > 0 && batchId) {
+      matched = admissions.find(
+        (adm) =>
+          String(adm.batch_id) === batchId &&
+          effectiveCourseIds.includes(String(adm.course_id))
+      );
+    } else if (effectiveCourseIds.length > 0) {
+      matched = admissions.find((adm) =>
+        effectiveCourseIds.includes(String(adm.course_id))
+      );
+    } else {
+      matched = admissions.find((adm) => String(adm.batch_id) === batchId);
+    }
+
+    if (!matched) {
+      return {
+        eligible: false,
+        code: batchId
+          ? "ACTIVE_BATCH_ADMISSION_REQUIRED"
+          : "ACTIVE_COURSE_ADMISSION_REQUIRED",
+        reason: batchId
+          ? "Student does not have an active admission in the assigned batch."
+          : "Student does not have an active admission in the assigned course.",
+      };
+    }
+
+    return { eligible: true, matchingAdmission: matched };
+  }
+
+  console.warn("[LiveClassPolicy] Invalid or missing student audience mode", {
+    instituteId: String(instituteId || ""),
+    liveClassId: String(liveClass._id || ""),
+    studentMode: studentMode ?? null,
+  });
+
+  return {
+    eligible: false,
+    code: "INVALID_STUDENT_AUDIENCE_MODE",
+    reason: "This live class audience configuration is invalid.",
+  };
+};
+
 export const assertStudentEligibleForLiveClass = async (
   { instituteId, user, liveClassId },
   models = { Student, LiveClass, StudentAdmission }
@@ -1384,10 +1601,14 @@ export const assertStudentEligibleForLiveClass = async (
     });
   }
 
+  const StudentAdmissionModel = models.StudentAdmission || StudentAdmission;
+
   const [student, liveClass] = await Promise.all([
     loadValidatedStudentRecord({ instituteId, user }, models),
     models.LiveClass.findOne({ _id: liveClassId, instituteId })
-      .select("_id course_id batch_id status scheduledStartAt scheduledEndAt")
+      .select(
+        "_id course_id courseIds batch_id audience status scheduledStartAt scheduledEndAt"
+      )
       .lean(),
   ]);
 
@@ -1408,25 +1629,32 @@ export const assertStudentEligibleForLiveClass = async (
     );
   }
 
-  const admission = await models.StudentAdmission.findOne({
+  const admissions = await StudentAdmissionModel.find({
     instituteId,
     student_id: student._id,
-    course_id: liveClass.course_id,
-    batch_id: liveClass.batch_id,
     status: "Active",
   })
     .select("_id status course_id batch_id")
     .lean();
 
-  if (!admission) {
-    throw new LiveClassPolicyError(
-      "Student does not have an active admission in the assigned batch.",
-      {
-        statusCode: 403,
-        code: "ACTIVE_BATCH_ADMISSION_REQUIRED",
-      }
-    );
+  const decision = evaluateStudentLiveClassEligibility({
+    instituteId,
+    student,
+    admissions,
+    liveClass,
+  });
+
+  if (!decision.eligible) {
+    throw new LiveClassPolicyError(decision.reason, {
+      statusCode: 403,
+      code: decision.code,
+    });
   }
 
-  return { student, liveClass, admission };
+  return {
+    student,
+    liveClass,
+    admission: decision.matchingAdmission,
+    admissions,
+  };
 };

@@ -3,11 +3,13 @@ import {
   createLiveClassService,
   endLiveClassService,
   getAcademicOptionsService,
+  getFacultyAudienceOptionsService,
   getFacultyOptionsService,
   getLiveClassByIdService,
   getLiveClassSummaryService,
   getStudentLiveClassByIdService,
   getStudentLiveClassSummaryService,
+  getStudentOptionsService,
   joinLiveClassService,
   joinStudentLiveClassService,
   listLiveClassesService,
@@ -83,6 +85,41 @@ export const getLiveClassAcademicOptions = async (req, res, next) => {
   try {
     const instituteId = requireTrustedInstituteId(req);
     const data = await getAcademicOptionsService({ instituteId });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const getLiveClassStudentOptions = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const data = await getStudentOptionsService({
+      instituteId,
+      query: req.query,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const getLiveClassFacultyAudienceOptions = async (req, res, next) => {
+  try {
+    const instituteId = requireTrustedInstituteId(req);
+    const data = await getFacultyAudienceOptionsService({
+      instituteId,
+      user: req.user,
+      query: req.query,
+    });
 
     return res.status(200).json({
       success: true,

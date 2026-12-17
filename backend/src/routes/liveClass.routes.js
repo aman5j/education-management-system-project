@@ -10,7 +10,9 @@ import {
   endLiveClass,
   getLiveClassAcademicOptions,
   getLiveClassById,
+  getLiveClassFacultyAudienceOptions,
   getLiveClassFacultyOptions,
+  getLiveClassStudentOptions,
   getLiveClassSummary,
   getStudentLiveClassById,
   getStudentLiveClassSummary,
@@ -130,6 +132,24 @@ router.get(
     PERMISSIONS.LIVE_CLASSES_MANAGE
   ),
   getLiveClassAcademicOptions
+);
+
+router.get(
+  "/student-options",
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_CREATE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE
+  ),
+  getLiveClassStudentOptions
+);
+
+router.get(
+  "/faculty-audience-options",
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_CREATE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE
+  ),
+  getLiveClassFacultyAudienceOptions
 );
 
 router.get(

@@ -16,6 +16,7 @@ import {
   getAvailableBatchOptions,
   getAvailableSubjectOptions,
   getClassRowPermissions,
+  getViewerRoleMeta,
   reconcileCourseDependentSelections,
   validateAndBuildLiveClassPayload,
 } from "../src/pages/admin/liveClasses/liveClassHelpers.js";
@@ -351,4 +352,63 @@ test("liveClassHelpers handle multi-course, optional subject/batch, multi-conduc
   assert.equal(formatCourseSummary({ courses: [{ title: "A" }, { title: "B" }] }), "A, B");
   assert.equal(formatConductorSummary({ conductors: [{ name: "F1" }, { name: "F2" }] }), "F1, F2");
   assert.match(formatAudienceSummary(legacyClass), /Legacy/);
+});
+
+test("Package C viewer role badges, backend-driven row permissions, and option-picker service contracts", async () => {
+  assert.deepEqual(getViewerRoleMeta("conductor"), {
+    label: "Conductor",
+    className: "is-conductor",
+  });
+  assert.deepEqual(getViewerRoleMeta("faculty_attendee"), {
+    label: "Faculty Attendee",
+    className: "is-attendee",
+  });
+  assert.deepEqual(getViewerRoleMeta("manager"), {
+    label: "Manager",
+    className: "is-manager",
+  });
+  assert.equal(getViewerRoleMeta(null), null);
+
+  const serverAttendeePerms = getClassRowPermissions(
+    { _id: "u1", role: "staff", assignedRole: { permissions: ["live_classes.join"] } },
+    {
+      faculty: { id: "uOther" },
+      conductorIds: ["uOther"],
+      viewerRole: "faculty_attendee",
+      viewerCanConduct: false,
+      viewerCanJoin: true,
+    }
+  );
+  assert.equal(serverAttendeePerms.viewerRole, "faculty_attendee");
+  assert.equal(serverAttendeePerms.canStartClass, false);
+  assert.equal(serverAttendeePerms.canEndClass, false);
+  assert.equal(serverAttendeePerms.canJoinClass, true);
+
+  const [serviceSrc, formSrc, staffSrc, studentSrc] = await Promise.all([
+    fs.readFile(path.resolve("src/services/liveClassService.js"), "utf8"),
+    fs.readFile(
+      path.resolve("src/pages/admin/liveClasses/LiveClassFormModal.jsx"),
+      "utf8"
+    ),
+    fs.readFile(path.resolve("src/pages/staff/StaffLiveClasses.jsx"), "utf8"),
+    fs.readFile(
+      path.resolve("src/pages/student/StudentLiveClasses.jsx"),
+      "utf8"
+    ),
+  ]);
+
+  assert.match(serviceSrc, /\/live-classes\/student-options/);
+  assert.match(serviceSrc, /\/live-classes\/faculty-audience-options/);
+  assert.doesNotMatch(serviceSrc, /api\.get\(["']\/students["']/);
+
+  assert.match(formSrc, /getLiveClassStudentOptions/);
+  assert.match(formSrc, /getLiveClassFacultyAudienceOptions/);
+  assert.doesNotMatch(formSrc, /studentService/);
+
+  assert.match(staffSrc, /getViewerRoleMeta/);
+  assert.match(staffSrc, /staff-lc__role-badge/);
+
+  assert.match(studentSrc, /typeof item\.canJoin === "boolean"/);
+  assert.match(studentSrc, /formatCourseSummary/);
+  assert.match(studentSrc, /formatConductorSummary/);
 });

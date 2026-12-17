@@ -53,6 +53,7 @@ import {
   getResponseData,
   getStartWindowState,
   getStatusClassName,
+  getViewerRoleMeta,
   openMeetingUrlSafe,
 } from "../admin/liveClasses/liveClassHelpers";
 import "../../styles/LiveClasses.css";
@@ -687,6 +688,7 @@ export default function StaffLiveClasses() {
               const isReady = provMeta.status === "ready";
               const windowState = getStartWindowState(item, nowTick);
               const rowPerms = getClassRowPermissions(user, item);
+              const roleMeta = getViewerRoleMeta(rowPerms.viewerRole);
               const canStartNow =
                 rowPerms.canStartClass &&
                 item.status === "Scheduled" &&
@@ -705,6 +707,13 @@ export default function StaffLiveClasses() {
                   <div>
                     <div className="staff-lc__item-title">
                       <h3>{item.title}</h3>
+                      {roleMeta && (
+                        <span
+                          className={`staff-lc__role-badge ${roleMeta.className}`}
+                        >
+                          {roleMeta.label}
+                        </span>
+                      )}
                       <span
                         className={`lc-status ${getStatusClassName(item.status)}`}
                       >
@@ -784,8 +793,18 @@ export default function StaffLiveClasses() {
                     {item.status === "Scheduled" &&
                       isGoogleMeet &&
                       isReady &&
+                      rowPerms.canStartClass &&
                       !windowState.canStart && (
                         <p className="staff-lc__hint">{windowState.reason}</p>
+                      )}
+
+                    {item.status === "Scheduled" &&
+                      rowPerms.isAttendee &&
+                      !rowPerms.canStartClass && (
+                        <p className="staff-lc__hint">
+                          Attendee invite: Join becomes available once a
+                          conductor starts the live session.
+                        </p>
                       )}
                   </div>
 

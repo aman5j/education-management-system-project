@@ -23,6 +23,8 @@ import notification, { getApiErrorMessage } from "../../utils/notification";
 import {
   DEFAULT_PAGINATION,
   buildLocalDateBoundsUtc,
+  formatConductorSummary,
+  formatCourseSummary,
   formatScheduleDateTime,
   getResponseData,
   getStatusClassName,
@@ -413,8 +415,12 @@ export default function StudentLiveClasses() {
 
                     <div className="slc-meta-grid" style={{ marginTop: 12 }}>
                       <div className="slc-meta-item">
-                        <span>Course</span>
-                        <strong>{item.course?.title || "—"}</strong>
+                        <span>
+                          {Array.isArray(item.courses) && item.courses.length > 1
+                            ? "Courses"
+                            : "Course"}
+                        </span>
+                        <strong>{formatCourseSummary(item)}</strong>
                       </div>
                       <div className="slc-meta-item">
                         <span>Subject</span>
@@ -424,11 +430,16 @@ export default function StudentLiveClasses() {
                       </div>
                       <div className="slc-meta-item">
                         <span>Batch</span>
-                        <strong>{item.batch?.name || "—"}</strong>
+                        <strong>{item.batch?.name || "All batches"}</strong>
                       </div>
                       <div className="slc-meta-item">
-                        <span>Faculty</span>
-                        <strong>{item.faculty?.name || "—"}</strong>
+                        <span>
+                          {Array.isArray(item.conductors) &&
+                          item.conductors.length > 1
+                            ? "Conductors"
+                            : "Faculty"}
+                        </span>
+                        <strong>{formatConductorSummary(item)}</strong>
                       </div>
                     </div>
 
@@ -476,8 +487,10 @@ export default function StudentLiveClasses() {
                         <FiEye /> {loadingThis ? "Loading..." : "View Details"}
                       </button>
 
-                      {item.status === "Live" &&
-                        item.provider === "google_meet" && (
+                      {(typeof item.canJoin === "boolean"
+                        ? item.canJoin
+                        : item.status === "Live" &&
+                          item.provider === "google_meet") && (
                           <button
                             type="button"
                             className="tablebtn slc-btn-join"
@@ -552,8 +565,13 @@ export default function StudentLiveClasses() {
             <div className="lc-modal-body">
               <div className="lc-detail-grid">
                 <div className="lc-detail-item">
-                  <span>Course</span>
-                  <strong>{selectedClass.course?.title || "—"}</strong>
+                  <span>
+                    {Array.isArray(selectedClass.courses) &&
+                    selectedClass.courses.length > 1
+                      ? "Courses"
+                      : "Course"}
+                  </span>
+                  <strong>{formatCourseSummary(selectedClass)}</strong>
                 </div>
 
                 <div className="lc-detail-item">
@@ -571,12 +589,17 @@ export default function StudentLiveClasses() {
 
                 <div className="lc-detail-item">
                   <span>Batch</span>
-                  <strong>{selectedClass.batch?.name || "—"}</strong>
+                  <strong>{selectedClass.batch?.name || "All batches"}</strong>
                 </div>
 
                 <div className="lc-detail-item">
-                  <span>Faculty</span>
-                  <strong>{selectedClass.faculty?.name || "—"}</strong>
+                  <span>
+                    {Array.isArray(selectedClass.conductors) &&
+                    selectedClass.conductors.length > 1
+                      ? "Conductors"
+                      : "Faculty"}
+                  </span>
+                  <strong>{formatConductorSummary(selectedClass)}</strong>
                 </div>
 
                 <div className="lc-detail-item">
@@ -621,8 +644,10 @@ export default function StudentLiveClasses() {
             </div>
 
             <div className="lc-modal-foot">
-              {selectedClass.status === "Live" &&
-                selectedClass.provider === "google_meet" && (
+              {(typeof selectedClass.canJoin === "boolean"
+                ? selectedClass.canJoin
+                : selectedClass.status === "Live" &&
+                  selectedClass.provider === "google_meet") && (
                   <button
                     type="button"
                     className="lc-btn lc-primary"

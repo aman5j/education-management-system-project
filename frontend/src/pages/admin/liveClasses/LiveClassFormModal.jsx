@@ -9,8 +9,10 @@ import {
   FiX,
 } from "react-icons/fi";
 
-import { searchLiveClassStudentOptions } from "../../../services/liveClassService";
-import { getStudent } from "../../../services/studentService";
+import {
+  getLiveClassFacultyAudienceOptions,
+  getLiveClassStudentOptions,
+} from "../../../services/liveClassService";
 import {
   EMPTY_LIVE_CLASS_FORM,
   FACULTY_AUDIENCE_MODE_OPTIONS,
@@ -57,6 +59,13 @@ export default function LiveClassFormModal({
   const [courseSearch, setCourseSearch] = useState("");
   const [conductorSearch, setConductorSearch] = useState("");
   const [facultyAudienceSearch, setFacultyAudienceSearch] = useState("");
+  const [debouncedFacultyAudienceSearch, setDebouncedFacultyAudienceSearch] =
+    useState("");
+  const [facultyAudienceResults, setFacultyAudienceResults] = useState([]);
+  const [facultyAudienceLoading, setFacultyAudienceLoading] = useState(false);
+  const [facultyAudienceError, setFacultyAudienceError] = useState("");
+  const [facultyAudienceDirectoryById, setFacultyAudienceDirectoryById] =
+    useState({});
 
   const [studentSearch, setStudentSearch] = useState("");
   const [debouncedStudentSearch, setDebouncedStudentSearch] = useState("");
@@ -72,6 +81,8 @@ export default function LiveClassFormModal({
     setCourseSearch("");
     setConductorSearch("");
     setFacultyAudienceSearch("");
+    setDebouncedFacultyAudienceSearch("");
+    setFacultyAudienceError("");
     setStudentSearch("");
     setDebouncedStudentSearch("");
     setStudentLookupError("");
@@ -94,6 +105,13 @@ export default function LiveClassFormModal({
   }, [studentSearch]);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedFacultyAudienceSearch(facultyAudienceSearch.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [facultyAudienceSearch]);
+
+  useEffect(() => {
     if (!open || form.studentMode !== "selected") return;
 
     let cancelled = false;
@@ -102,19 +120,13 @@ export default function LiveClassFormModal({
       setStudentLookupError("");
       try {
         const params = {
-          status: "active",
           limit: 20,
         };
         if (debouncedStudentSearch) {
           params.search = debouncedStudentSearch;
         }
-        if (form.batch_id) {
-          params.batch_id = form.batch_id;
-        } else if (form.courseIds.length === 1) {
-          params.course_id = form.courseIds[0];
-        }
 
-        const res = await searchLiveClassStudentOptions(params);
+        const res = await getLiveClassStudentOptions(params);
         const list = Array.isArray(res?.data?.data?.students)
           ? res.data.data.students
           : [];
@@ -135,7 +147,7 @@ export default function LiveClassFormModal({
         setStudentResults([]);
         if (status === 403) {
           setStudentLookupError(
-            "Your role does not have students.view permission to search the student directory."
+            "Your role does not have permission to search Live Class student options."
           );
         } else {
           setStudentLookupError(
@@ -152,13 +164,7 @@ export default function LiveClassFormModal({
     return () => {
       cancelled = true;
     };
-  }, [
-    open,
-    form.studentMode,
-    debouncedStudentSearch,
-    form.batch_id,
-    form.courseIds,
-  ]);
+  }, [open, form.studentMode, debouncedStudentSearch]);
 
   useEffect(() => {
     if (!open || form.studentMode !== "selected") return;
@@ -169,21 +175,27 @@ export default function LiveClassFormModal({
 
     let cancelled = false;
     const resolveMissing = async () => {
-      const settled = await Promise.allSettled(
-        missingIds.slice(0, 20).map((id) => getStudent(id))
-      );
-      if (cancelled) return;
-      setStudentDirectoryById((prev) => {
-        const next = { ...prev };
-        for (const item of settled) {
-          if (item.status === "fulfilled") {
-            const student = item.value?.data || item.value;
+      try {
+        const res = await getLiveClassStudentOptions({
+          ids: missingIds.slice(0, 50).join(","),
+          limit: 50,
+        });
+        if (cancelled) return;
+        const list = Array.isArray(res?.data?.data?.students)
+          ? res.data.data.students
+          : [];
+        if (list.length === 0) return;
+        setStudentDirectoryById((prev) => {
+          const next = { ...prev };
+          for (const student of list) {
             const id = getId(student);
             if (id) next[id] = student;
           }
-        }
-        return next;
-      });
+          return next;
+        });
+      } catch {
+        // Keep fallback Student ID chips if label lookup fails
+      }
     };
 
     resolveMissing();
@@ -191,6 +203,90 @@ export default function LiveClassFormModal({
       cancelled = true;
     };
   }, [open, form.studentMode, form.studentIds, studentDirectoryById]);
+
+  useEffect(() => {
+    if (!open || form.facultyMode !== "selected") return;
+
+    let cancelled = false;
+    const loadFacultyAudience = async () => {
+      setFacultyAudienceLoading(true);
+      setFacultyAudienceError("");
+      try {
+        const params = {
+          limit: 20,
+        };
+        if (debouncedFacultyAudienceSearch) {
+          params.search = debouncedFacultyAudienceSearch;
+        }
+        const res = await getLiveClassFacultyAudienceOptions(params);
+        const list = Array.isArray(res?.data?.data?.faculty)
+          ? res.data.data.faculty
+          : [];
+        if (cancelled) return;
+        setFacultyAudienceResults(list);
+        setFacultyAudienceDirectoryById((prev) => {
+          const next = { ...prev };
+          for (const member of list) {
+            const id = getId(member);
+            if (id) next[id] = member;
+          }
+          return next;
+        });
+      } catch (error) {
+        if (cancelled) return;
+        setFacultyAudienceResults([]);
+        setFacultyAudienceError(
+          error?.response?.data?.message ||
+            "Unable to load faculty audience options right now."
+        );
+      } finally {
+        if (!cancelled) setFacultyAudienceLoading(false);
+      }
+    };
+
+    loadFacultyAudience();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, form.facultyMode, debouncedFacultyAudienceSearch]);
+
+  useEffect(() => {
+    if (!open || form.facultyMode !== "selected") return;
+    const missingIds = (form.facultyIds || []).filter(
+      (id) => !facultyAudienceDirectoryById[id]
+    );
+    if (missingIds.length === 0) return;
+
+    let cancelled = false;
+    const resolveMissingFaculty = async () => {
+      try {
+        const res = await getLiveClassFacultyAudienceOptions({
+          ids: missingIds.slice(0, 50).join(","),
+          limit: 50,
+        });
+        if (cancelled) return;
+        const list = Array.isArray(res?.data?.data?.faculty)
+          ? res.data.data.faculty
+          : [];
+        if (list.length === 0) return;
+        setFacultyAudienceDirectoryById((prev) => {
+          const next = { ...prev };
+          for (const member of list) {
+            const id = getId(member);
+            if (id) next[id] = member;
+          }
+          return next;
+        });
+      } catch {
+        // Fallback to existing facultyMap or ID label
+      }
+    };
+
+    resolveMissingFaculty();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, form.facultyMode, form.facultyIds, facultyAudienceDirectoryById]);
 
   const selectableCourses = useMemo(() => {
     const selectedSet = new Set(form.courseIds);
@@ -243,16 +339,6 @@ export default function LiveClassFormModal({
         .includes(q)
     );
   }, [facultyOptions, conductorSearch]);
-
-  const filteredFacultyAudience = useMemo(() => {
-    const q = facultyAudienceSearch.trim().toLowerCase();
-    if (!q) return facultyOptions;
-    return facultyOptions.filter((faculty) =>
-      `${faculty.name || ""} ${faculty.email || ""} ${faculty.roleLabel || ""}`
-        .toLowerCase()
-        .includes(q)
-    );
-  }, [facultyOptions, facultyAudienceSearch]);
 
   if (!open) return null;
 
@@ -798,7 +884,7 @@ export default function LiveClassFormModal({
                       <FiSearch />
                       <input
                         type="search"
-                        placeholder="Search active students by name, roll no, email, or phone..."
+                        placeholder="Search active students by name or roll number..."
                         value={studentSearch}
                         onChange={(event) =>
                           setStudentSearch(event.target.value)
@@ -814,12 +900,18 @@ export default function LiveClassFormModal({
                         <div className="lc-picker-empty">
                           {debouncedStudentSearch
                             ? "No active students match your search."
-                            : "Type to search active institute students."}
+                            : "No active admitted students found."}
                         </div>
                       ) : (
                         studentResults.map((student) => {
                           const sid = getId(student);
                           const checked = form.studentIds.includes(sid);
+                          const academicLabel = [
+                            ...(student.courses || []),
+                            ...(student.batches || []),
+                          ]
+                            .filter(Boolean)
+                            .join(" • ");
                           return (
                             <label
                               key={sid}
@@ -831,7 +923,7 @@ export default function LiveClassFormModal({
                                 onChange={() => toggleStudentId(sid)}
                               />
                               <span>{formatStudentDisplayName(student)}</span>
-                              {student.email && <small>{student.email}</small>}
+                              {academicLabel && <small>{academicLabel}</small>}
                             </label>
                           );
                         })
@@ -884,7 +976,8 @@ export default function LiveClassFormModal({
                 {form.facultyIds.length > 0 && (
                   <div className="lc-chip-list">
                     {form.facultyIds.map((uid) => {
-                      const person = facultyMap.get(uid);
+                      const person =
+                        facultyAudienceDirectoryById[uid] || facultyMap.get(uid);
                       return (
                         <span key={uid} className="lc-chip">
                           {person?.name || uid}
@@ -901,48 +994,55 @@ export default function LiveClassFormModal({
                   </div>
                 )}
 
-                <div className="lc-picker">
-                  <div className="lc-picker-search">
-                    <FiSearch />
-                    <input
-                      type="search"
-                      placeholder="Search eligible faculty/staff attendees..."
-                      value={facultyAudienceSearch}
-                      onChange={(event) =>
-                        setFacultyAudienceSearch(event.target.value)
-                      }
-                    />
+                {facultyAudienceError ? (
+                  <div className="lc-warn-box">{facultyAudienceError}</div>
+                ) : (
+                  <div className="lc-picker">
+                    <div className="lc-picker-search">
+                      <FiSearch />
+                      <input
+                        type="search"
+                        placeholder="Search eligible faculty/staff attendees..."
+                        value={facultyAudienceSearch}
+                        onChange={(event) =>
+                          setFacultyAudienceSearch(event.target.value)
+                        }
+                      />
+                    </div>
+                    <div className="lc-picker-list">
+                      {facultyAudienceLoading ? (
+                        <div className="lc-picker-empty">
+                          Loading eligible faculty/staff...
+                        </div>
+                      ) : facultyAudienceResults.length === 0 ? (
+                        <div className="lc-picker-empty">
+                          No matching faculty/staff available.
+                        </div>
+                      ) : (
+                        facultyAudienceResults.map((faculty) => {
+                          const checked = form.facultyIds.includes(faculty.id);
+                          return (
+                            <label
+                              key={faculty.id}
+                              className={`lc-picker-item ${checked ? "is-selected" : ""}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  toggleFacultyAudienceId(faculty.id)
+                                }
+                              />
+                              <span>
+                                {faculty.name} ({faculty.roleLabel})
+                              </span>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
-                  <div className="lc-picker-list">
-                    {filteredFacultyAudience.length === 0 ? (
-                      <div className="lc-picker-empty">
-                        No matching faculty/staff available.
-                      </div>
-                    ) : (
-                      filteredFacultyAudience.map((faculty) => {
-                        const checked = form.facultyIds.includes(faculty.id);
-                        return (
-                          <label
-                            key={faculty.id}
-                            className={`lc-picker-item ${checked ? "is-selected" : ""}`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                toggleFacultyAudienceId(faculty.id)
-                              }
-                            />
-                            <span>
-                              {faculty.name} ({faculty.roleLabel})
-                            </span>
-                            {faculty.email && <small>{faculty.email}</small>}
-                          </label>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
+                )}
 
                 <small className="lc-help-text">
                   Faculty audience members join as attendees only (via{" "}

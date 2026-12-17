@@ -21,10 +21,21 @@ export const getLiveClassAcademicOptions = () =>
     silent: true,
   });
 
-export const searchLiveClassStudentOptions = (params = {}) =>
-  api.get("/students", {
+export const getLiveClassStudentOptions = (params = {}) =>
+  api.get("/live-classes/student-options", {
     params: {
-      status: "active",
+      limit: 20,
+      ...params,
+    },
+    silent: true,
+  });
+
+export const searchLiveClassStudentOptions = (params = {}) =>
+  getLiveClassStudentOptions(params);
+
+export const getLiveClassFacultyAudienceOptions = (params = {}) =>
+  api.get("/live-classes/faculty-audience-options", {
+    params: {
       limit: 20,
       ...params,
     },

@@ -10,6 +10,9 @@ import LiveClass, {
 } from "../../models/LiveClass.js";
 import Batch from "../../models/Batch.js";
 import Course from "../../models/Course.js";
+import Role from "../../models/Role.js";
+import Student from "../../models/Student.js";
+import StudentAdmission from "../../models/StudentAdmission.js";
 import User from "../../models/User.js";
 import {
   GoogleMeetClientError,
@@ -23,9 +26,12 @@ import {
   assertStudentEligibleForLiveClass,
   assertValidLiveClassStatusTransition,
   assertWithinLiveClassStartWindow,
+  buildStudentAudienceFilter,
   canUserAccessLiveClass,
   canUserConductLiveClass,
   canUserJoinLiveClass,
+  isUserAssignedConductor,
+  isUserInFacultyAudience,
   normalizeAudiencePayload,
   normalizeCourseSelection,
   normalizeOptionalObjectId,
@@ -123,8 +129,31 @@ const populateLiveClassQuery = (query, instituteId) =>
       match: { instituteId },
     });
 
-export const serializeLiveClass = (item) => {
+export const serializeLiveClass = (item, { user = null } = {}) => {
   if (!item) return null;
+
+  let viewerRole = null;
+  let viewerCanConduct = false;
+  let viewerCanJoin = false;
+  if (user) {
+    const assignedConductor = isUserAssignedConductor({ user, liveClass: item });
+    const inFacultyAudience = isUserInFacultyAudience({ user, liveClass: item });
+    const conductAccess = canUserConductLiveClass({ user, liveClass: item });
+    const joinAccess = canUserJoinLiveClass({ user, liveClass: item });
+
+    viewerCanConduct = Boolean(conductAccess.allowed);
+    viewerCanJoin = Boolean(joinAccess.allowed);
+
+    if (assignedConductor) {
+      viewerRole = "conductor";
+    } else if (inFacultyAudience && viewerCanJoin) {
+      viewerRole = "faculty_attendee";
+    } else if (hasLiveClassesManagePermission(user)) {
+      viewerRole = "manager";
+    } else if (inFacultyAudience) {
+      viewerRole = "faculty_attendee";
+    }
+  }
 
   const courses = (Array.isArray(item.courseIds) ? item.courseIds : [])
     .filter(Boolean)
@@ -198,6 +227,9 @@ export const serializeLiveClass = (item) => {
     conductorIds: conductors.map((conductor) => conductor.id),
     conductors,
     audience,
+    viewerRole,
+    viewerCanConduct,
+    viewerCanJoin,
     scheduledStartAt: item.scheduledStartAt,
     scheduledEndAt: item.scheduledEndAt,
     actualStartedAt: item.actualStartedAt || null,
@@ -640,6 +672,268 @@ export const getFacultyOptionsService = async ({ instituteId, user }) => {
   };
 };
 
+const parseOptionIdsParam = (idsParam) => {
+  const rawList = Array.isArray(idsParam)
+    ? idsParam
+    : String(idsParam || "")
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+
+  return Array.from(
+    new Set(
+      rawList
+        .filter((id) => isValidObjectId(id))
+        .map((id) => String(id))
+    )
+  ).slice(0, 100);
+};
+
+export const getStudentOptionsService = async ({
+  instituteId,
+  query = {},
+}) => {
+  const { search = "", page = 1, limit = 20, ids = "" } = query;
+  const currentPage = Math.max(1, Number(page) || 1);
+  const pageSize = Math.min(50, Math.max(1, Number(limit) || 20));
+  const skip = (currentPage - 1) * pageSize;
+
+  const activeAdmittedStudentIds = await StudentAdmission.distinct(
+    "student_id",
+    {
+      instituteId,
+      status: "Active",
+    }
+  );
+
+  if (!activeAdmittedStudentIds || activeAdmittedStudentIds.length === 0) {
+    return {
+      students: [],
+      pagination: {
+        total: 0,
+        page: currentPage,
+        limit: pageSize,
+        totalPages: 0,
+      },
+    };
+  }
+
+  const activeStudentIdSet = new Set(
+    activeAdmittedStudentIds.map((id) => String(id))
+  );
+  const requestedIds = parseOptionIdsParam(ids);
+
+  const andClauses = [{ instituteId }, { status: "active" }];
+
+  if (requestedIds.length > 0) {
+    const allowedRequestedIds = requestedIds.filter((id) =>
+      activeStudentIdSet.has(id)
+    );
+    if (allowedRequestedIds.length === 0) {
+      return {
+        students: [],
+        pagination: {
+          total: 0,
+          page: currentPage,
+          limit: pageSize,
+          totalPages: 0,
+        },
+      };
+    }
+    andClauses.push({
+      _id: {
+        $in: allowedRequestedIds.map(
+          (id) => new mongoose.Types.ObjectId(id)
+        ),
+      },
+    });
+  } else {
+    andClauses.push({ _id: { $in: activeAdmittedStudentIds } });
+  }
+
+  const tokens = String(search || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  for (const token of tokens) {
+    const rx = new RegExp(escapeRegex(token), "i");
+    andClauses.push({
+      $or: [{ firstName: rx }, { surname: rx }, { rollNo: rx }],
+    });
+  }
+
+  const filter = andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
+
+  const [students, total] = await Promise.all([
+    Student.find(filter)
+      .select("_id firstName surname rollNo")
+      .sort({ firstName: 1, surname: 1, rollNo: 1, _id: 1 })
+      .skip(skip)
+      .limit(pageSize)
+      .lean(),
+    Student.countDocuments(filter),
+  ]);
+
+  const pageStudentIds = students.map((student) => student._id);
+  const activeAdmissions =
+    pageStudentIds.length > 0
+      ? await StudentAdmission.find({
+          instituteId,
+          status: "Active",
+          student_id: { $in: pageStudentIds },
+        })
+          .select("student_id course_id batch_id")
+          .populate({
+            path: "course_id",
+            select: "courseTitle",
+            match: { instituteId },
+          })
+          .populate({
+            path: "batch_id",
+            select: "batch_name",
+            match: { instituteId },
+          })
+          .lean()
+      : [];
+
+  const coursesByStudentId = new Map();
+  const batchesByStudentId = new Map();
+
+  for (const admission of activeAdmissions) {
+    const studentKey = String(admission.student_id);
+    if (!coursesByStudentId.has(studentKey)) {
+      coursesByStudentId.set(studentKey, new Set());
+    }
+    if (!batchesByStudentId.has(studentKey)) {
+      batchesByStudentId.set(studentKey, new Set());
+    }
+    if (admission.course_id?.courseTitle) {
+      coursesByStudentId.get(studentKey).add(admission.course_id.courseTitle);
+    }
+    if (admission.batch_id?.batch_name) {
+      batchesByStudentId.get(studentKey).add(admission.batch_id.batch_name);
+    }
+  }
+
+  return {
+    students: students.map((student) => {
+      const studentKey = String(student._id);
+      return {
+        id: studentKey,
+        name:
+          [student.firstName, student.surname]
+            .filter(Boolean)
+            .join(" ")
+            .trim() || "Student",
+        rollNo: student.rollNo || "",
+        courses: Array.from(coursesByStudentId.get(studentKey) || []),
+        batches: Array.from(batchesByStudentId.get(studentKey) || []),
+      };
+    }),
+    pagination: {
+      total,
+      page: currentPage,
+      limit: pageSize,
+      totalPages: Math.ceil(total / pageSize),
+    },
+  };
+};
+
+export const getFacultyAudienceOptionsService = async ({
+  instituteId,
+  user,
+  query = {},
+}) => {
+  const canAssignOthers = hasLiveClassesManagePermission(user);
+  const { search = "", page = 1, limit = 20, ids = "" } = query;
+  const currentPage = Math.max(1, Number(page) || 1);
+  const pageSize = Math.min(50, Math.max(1, Number(limit) || 20));
+  const skip = (currentPage - 1) * pageSize;
+
+  const activeRoles = await Role.find({ instituteId, isActive: true })
+    .select("_id")
+    .lean();
+  const activeRoleIds = activeRoles.map((roleDoc) => roleDoc._id);
+
+  const andClauses = [
+    { instituteId },
+    { status: "active" },
+    {
+      $or: [
+        { role: "admin" },
+        {
+          role: "staff",
+          $or: [
+            { assignedRole: { $in: activeRoleIds } },
+            { assignedRole: null },
+            { assignedRole: { $exists: false } },
+          ],
+        },
+      ],
+    },
+  ];
+
+  if (!canAssignOthers) {
+    andClauses.push({ _id: user._id });
+  }
+
+  const requestedIds = parseOptionIdsParam(ids);
+  if (requestedIds.length > 0) {
+    andClauses.push({
+      _id: {
+        $in: requestedIds.map((id) => new mongoose.Types.ObjectId(id)),
+      },
+    });
+  }
+
+  const trimmedSearch = String(search || "").trim();
+  if (trimmedSearch) {
+    andClauses.push({
+      name: {
+        $regex: escapeRegex(trimmedSearch),
+        $options: "i",
+      },
+    });
+  }
+
+  const filter = { $and: andClauses };
+
+  const [users, total] = await Promise.all([
+    User.find(filter)
+      .select("_id name role assignedRole")
+      .populate({
+        path: "assignedRole",
+        select: "label name isActive",
+        match: { instituteId, isActive: true },
+      })
+      .sort({ role: 1, name: 1, _id: 1 })
+      .skip(skip)
+      .limit(pageSize)
+      .lean(),
+    User.countDocuments(filter),
+  ]);
+
+  return {
+    canAssignOthers,
+    faculty: users.map((item) => ({
+      id: String(item._id),
+      name: item.name || "",
+      role: item.role,
+      roleLabel:
+        item.role === "admin"
+          ? "Admin"
+          : item.assignedRole?.label || "Staff",
+    })),
+    pagination: {
+      total,
+      page: currentPage,
+      limit: pageSize,
+      totalPages: Math.ceil(total / pageSize),
+    },
+  };
+};
+
 export const getAcademicOptionsService = async ({ instituteId }) => {
   const [courses, batches] = await Promise.all([
     Course.find({ instituteId })
@@ -723,7 +1017,13 @@ export const listLiveClassesService = async ({
         code: "INVALID_COURSE_ID",
       });
     }
-    filter.course_id = new mongoose.Types.ObjectId(String(course_id));
+    const courseObjectId = new mongoose.Types.ObjectId(String(course_id));
+    filter.$and = [
+      ...(filter.$and || []),
+      {
+        $or: [{ course_id: courseObjectId }, { courseIds: courseObjectId }],
+      },
+    ];
   }
 
   if (batch_id) {
@@ -825,7 +1125,7 @@ export const listLiveClassesService = async ({
   ]);
 
   return {
-    liveClasses: items.map(serializeLiveClass),
+    liveClasses: items.map((item) => serializeLiveClass(item, { user })),
     pagination: {
       total,
       page: currentPage,
@@ -878,7 +1178,7 @@ export const getLiveClassByIdService = async ({
     });
   }
 
-  return serializeLiveClass(liveClass);
+  return serializeLiveClass(liveClass, { user });
 };
 
 export const provisionGoogleMeetSpaceForClass = async (
@@ -2287,13 +2587,18 @@ export const STUDENT_VISIBLE_LIVE_CLASS_STATUSES = Object.freeze([
 ]);
 
 const STUDENT_LIVE_CLASS_PROJECTION =
-  "_id title description course_id subject_id batch_id facultyId scheduledStartAt scheduledEndAt actualStartedAt actualEndedAt status provider createdAt updatedAt";
+  "_id title description course_id courseIds subject_id batch_id facultyId conductorIds scheduledStartAt scheduledEndAt actualStartedAt actualEndedAt status provider createdAt updatedAt";
 
 const populateStudentLiveClassQuery = (query, instituteId) =>
   query
     .select(STUDENT_LIVE_CLASS_PROJECTION)
     .populate({
       path: "course_id",
+      select: "courseTitle courseType",
+      match: { instituteId },
+    })
+    .populate({
+      path: "courseIds",
       select: "courseTitle courseType",
       match: { instituteId },
     })
@@ -2311,10 +2616,31 @@ const populateStudentLiveClassQuery = (query, instituteId) =>
       path: "facultyId",
       select: "name role",
       match: { instituteId },
+    })
+    .populate({
+      path: "conductorIds",
+      select: "name role",
+      match: { instituteId },
     });
 
 export const serializeStudentLiveClass = (item) => {
   if (!item) return null;
+
+  const courses = (Array.isArray(item.courseIds) ? item.courseIds : [])
+    .filter(Boolean)
+    .map((course) => ({
+      id: String(course._id || course),
+      title: course.courseTitle || "",
+      type: course.courseType || "",
+    }));
+
+  const conductors = (Array.isArray(item.conductorIds) ? item.conductorIds : [])
+    .filter(Boolean)
+    .map((conductor) => ({
+      id: String(conductor._id || conductor),
+      name: conductor.name || "",
+      role: conductor.role || "",
+    }));
 
   return {
     id: String(item._id),
@@ -2327,6 +2653,8 @@ export const serializeStudentLiveClass = (item) => {
           type: item.course_id.courseType || "",
         }
       : null,
+    courseIds: courses.map((course) => course.id),
+    courses,
     subject: item.subject_id
       ? {
           id: String(item.subject_id._id || item.subject_id),
@@ -2348,6 +2676,9 @@ export const serializeStudentLiveClass = (item) => {
           role: item.facultyId.role || "",
         }
       : null,
+    conductorIds: conductors.map((conductor) => conductor.id),
+    conductors,
+    canJoin: Boolean(item.status === "Live" && item.provider === "google_meet"),
     scheduledStartAt: item.scheduledStartAt,
     scheduledEndAt: item.scheduledEndAt,
     actualStartedAt: item.actualStartedAt || null,
@@ -2359,17 +2690,26 @@ export const serializeStudentLiveClass = (item) => {
   };
 };
 
-const buildStudentEligibilityFilter = ({ instituteId, admissions }) => ({
+const buildStudentEligibilityFilter = ({
+  instituteId,
+  studentId,
+  admissions,
+}) => ({
   instituteId,
   status: { $in: STUDENT_VISIBLE_LIVE_CLASS_STATUSES },
-  $or: admissions.map((adm) => ({
-    course_id: adm.course_id,
-    batch_id: adm.batch_id,
-  })),
+  ...buildStudentAudienceFilter({ studentId, admissions }),
 });
 
-const computeStudentLiveClassSummary = async ({ instituteId, admissions }) => {
-  const baseFilter = buildStudentEligibilityFilter({ instituteId, admissions });
+const computeStudentLiveClassSummary = async ({
+  instituteId,
+  studentId,
+  admissions,
+}) => {
+  const baseFilter = buildStudentEligibilityFilter({
+    instituteId,
+    studentId,
+    admissions,
+  });
 
   const grouped = await LiveClass.aggregate([
     { $match: baseFilter },
@@ -2401,12 +2741,16 @@ export const getStudentLiveClassSummaryService = async ({
   instituteId,
   user,
 }) => {
-  const { admissions } = await resolveActiveStudentAdmissionPairs({
+  const { student, admissions } = await resolveActiveStudentAdmissionPairs({
     instituteId,
     user,
   });
 
-  return computeStudentLiveClassSummary({ instituteId, admissions });
+  return computeStudentLiveClassSummary({
+    instituteId,
+    studentId: student._id,
+    admissions,
+  });
 };
 
 export const listStudentLiveClassesService = async ({
@@ -2414,7 +2758,7 @@ export const listStudentLiveClassesService = async ({
   user,
   query = {},
 }) => {
-  const { admissions } = await resolveActiveStudentAdmissionPairs({
+  const { student, admissions } = await resolveActiveStudentAdmissionPairs({
     instituteId,
     user,
   });
@@ -2433,7 +2777,11 @@ export const listStudentLiveClassesService = async ({
   const pageSize = Math.min(100, Math.max(1, Number(limit) || 10));
   const skip = (currentPage - 1) * pageSize;
 
-  const filter = buildStudentEligibilityFilter({ instituteId, admissions });
+  const filter = buildStudentEligibilityFilter({
+    instituteId,
+    studentId: student._id,
+    admissions,
+  });
 
   if (status) {
     if (!STUDENT_VISIBLE_LIVE_CLASS_STATUSES.includes(status)) {
@@ -2491,7 +2839,11 @@ export const listStudentLiveClassesService = async ({
       instituteId
     ).lean(),
     LiveClass.countDocuments(filter),
-    computeStudentLiveClassSummary({ instituteId, admissions }),
+    computeStudentLiveClassSummary({
+      instituteId,
+      studentId: student._id,
+      admissions,
+    }),
   ]);
 
   return {
