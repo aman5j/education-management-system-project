@@ -1,9 +1,4 @@
-import {
-  createMeetSpace,
-  createMeetSpaceMember,
-  deleteMeetSpaceMember,
-  listMeetSpaceMembers,
-} from "./googleMeetClient.service.js";
+import { createMeetSpace } from "./googleMeetClient.service.js";
 import { LiveClassProviderError } from "./jitsiProvider.adapter.js";
 
 export const GOOGLE_MEET_PROVIDER_CAPABILITIES = Object.freeze({
@@ -52,33 +47,6 @@ export const googleMeetProviderAdapter = Object.freeze({
     deps = {}
   ) {
     return createMeetSpace({ accessToken, accessType }, deps);
-  },
-
-  async createSpaceMember(
-    { accessToken, spaceName, email, role } = {},
-    deps = {}
-  ) {
-    return createMeetSpaceMember(
-      { accessToken, spaceName, email, role },
-      deps
-    );
-  },
-
-  async listSpaceMembers(
-    { accessToken, spaceName, pageSize, pageToken } = {},
-    deps = {}
-  ) {
-    return listMeetSpaceMembers(
-      { accessToken, spaceName, pageSize, pageToken },
-      deps
-    );
-  },
-
-  async deleteSpaceMember(
-    { accessToken, memberName } = {},
-    deps = {}
-  ) {
-    return deleteMeetSpaceMember({ accessToken, memberName }, deps);
   },
 
   async buildJoinSession({ liveClass, user, action = "join" } = {}) {
