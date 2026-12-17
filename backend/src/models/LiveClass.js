@@ -28,6 +28,18 @@ export const GOOGLE_MEET_ACCESS_TYPES = Object.freeze([
   "RESTRICTED",
 ]);
 
+export const LIVE_CLASS_AUDIENCE_STUDENT_MODES = Object.freeze([
+  "all",
+  "selected",
+  "academic",
+]);
+
+export const LIVE_CLASS_AUDIENCE_FACULTY_MODES = Object.freeze([
+  "none",
+  "all",
+  "selected",
+]);
+
 export const ALLOWED_LIVE_CLASS_TRANSITIONS = Object.freeze({
   Draft: ["Scheduled", "Cancelled"],
   Scheduled: ["Draft", "Live", "Cancelled"],
@@ -119,6 +131,54 @@ const googleMeetMetadataSchema = new Schema(
   { _id: false }
 );
 
+const liveClassAudienceSchema = new Schema(
+  {
+    studentMode: {
+      type: String,
+      enum: {
+        values: LIVE_CLASS_AUDIENCE_STUDENT_MODES,
+        message: "Invalid audience.studentMode: {VALUE}.",
+      },
+      default: undefined,
+      validate: {
+        validator: (value) => value !== null,
+        message: "Invalid audience.studentMode: null.",
+      },
+    },
+    studentIds: {
+      type: [
+        {
+          type: Schema.Types.ObjectId,
+          ref: "Student",
+        },
+      ],
+      default: [],
+    },
+    facultyMode: {
+      type: String,
+      enum: {
+        values: LIVE_CLASS_AUDIENCE_FACULTY_MODES,
+        message: "Invalid audience.facultyMode: {VALUE}.",
+      },
+      default: undefined,
+      validate: {
+        validator: (value) => value !== null,
+        message: "Invalid audience.facultyMode: null.",
+      },
+    },
+    facultyIds: {
+      type: [
+        {
+          type: Schema.Types.ObjectId,
+          ref: "User",
+        },
+      ],
+      default: [],
+    },
+  },
+  { _id: false }
+);
+
 const liveClassSchema = new Schema(
   {
     instituteId: {
@@ -144,11 +204,23 @@ const liveClassSchema = new Schema(
       default: "",
     },
 
+    // Legacy single-course field preserved for backward compatibility; optional for new records.
     course_id: {
       type: Schema.Types.ObjectId,
       ref: "Course",
-      required: [true, "course_id is required."],
+      default: null,
       index: true,
+    },
+
+    // Multi-course targeting support; empty when no course is selected.
+    courseIds: {
+      type: [
+        {
+          type: Schema.Types.ObjectId,
+          ref: "Course",
+        },
+      ],
+      default: [],
     },
 
     // Optional subject within the selected course.
@@ -159,19 +231,38 @@ const liveClassSchema = new Schema(
       index: true,
     },
 
+    // Optional single-batch targeting field.
     batch_id: {
       type: Schema.Types.ObjectId,
       ref: "Batch",
-      required: [true, "batch_id is required."],
+      default: null,
       index: true,
     },
 
     // Assigned faculty/staff (or admin) User conducting the class.
+    // Preserved as the primary conductor compatibility field.
     facultyId: {
       type: Schema.Types.ObjectId,
       ref: "User",
       required: [true, "facultyId is required."],
       index: true,
+    },
+
+    // Additional/multi-conductor User IDs for classes with multiple conductors.
+    conductorIds: {
+      type: [
+        {
+          type: Schema.Types.ObjectId,
+          ref: "User",
+        },
+      ],
+      default: [],
+    },
+
+    // Explicit audience targeting configuration; left undefined for legacy records.
+    audience: {
+      type: liveClassAudienceSchema,
+      default: undefined,
     },
 
     // Stored in UTC as Date objects.
