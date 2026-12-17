@@ -668,5 +668,11 @@ test("HallTicketManagement uses unified official Download Hall Ticket PDF while 
   assert.equal(modalSource.includes("dispose()"), true);
   assert.equal(modalSource.includes("issueDocumentVerification"), false);
 
-  assert.equal(studioSource.includes("Default for Hall Tickets"), true);
+  assert.equal(
+    studioSource.includes(
+      'hallTicket: { plural: "Hall Tickets", download: "hall tickets" }'
+    ),
+    true
+  );
+  assert.equal(studioSource.includes("`Default for ${usage.plural}`"), true);
 });
