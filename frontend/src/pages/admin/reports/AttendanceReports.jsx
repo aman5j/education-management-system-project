@@ -1,15 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   FiPrinter,
   FiRefreshCw,
+  FiChevronLeft,
+  FiChevronRight,
+  FiX,
+  FiSearch,
+  FiChevronDown,
 } from "react-icons/fi";
 
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
-import { FaUserClock, FaUserFriends, FaUserTimes } from "react-icons/fa";
+import { FaUserClock, FaUserMinus, FaUserTimes } from "react-icons/fa";
 import { FaUserCheck } from "react-icons/fa6";
 import { FaFilePdf } from "react-icons/fa";
 import { RiFileExcel2Line } from "react-icons/ri";
@@ -31,6 +36,7 @@ import {
 import { getAssetUrl } from "../../../utils/assetUrl";
 
 import "../../../styles/AttendanceReports.css";
+import React from "react";
 
 const STATUSES = ["Present", "Absent", "Leave", "Late"];
 
@@ -85,6 +91,23 @@ const formatDate = (value) => {
   return Number.isNaN(date.getTime())
     ? "-"
     : date.toLocaleDateString("en-IN");
+};
+
+const formatDateLong = (value) => {
+  if (!value) return { date: "-", day: "" };
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return { date: "-", day: "" };
+
+  return {
+    date: date.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }),
+    day: date.toLocaleDateString("en-IN", { weekday: "long" }),
+  };
 };
 
 const formatPercentage = (value) =>
@@ -150,6 +173,684 @@ const getInitials = (student) => {
   );
 };
 
+// --------------------------------------------------
+// Searchable student dropdown (name / roll number)
+// --------------------------------------------------
+
+const StudentSearchSelect = ({
+  id,
+  students,
+  value,
+  onChange,
+  placeholder = "Search by name or roll number...",
+}) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const wrapRef = useRef(null);
+  const listRef = useRef(null);
+
+  const selected = useMemo(
+    () =>
+      students.find(
+        (item) => String(item.studentId) === String(value)
+      ) || null,
+    [students, value]
+  );
+
+  const selectedLabel = selected
+    ? `${getStudentName(selected)}${
+        selected.rollNo ? ` (${selected.rollNo})` : ""
+      }`
+    : "";
+
+  useEffect(() => {
+    const handleOutside = (event) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleOutside);
+
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  const filtered = useMemo(() => {
+    const tokens = query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+
+    if (!tokens.length) return students;
+
+    return students.filter((item) => {
+      const haystack = `${getStudentName(item)} ${
+        item.rollNo || ""
+      }`.toLowerCase();
+
+      return tokens.every((token) => haystack.includes(token));
+    });
+  }, [students, query]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    listRef.current?.children?.[activeIndex]?.scrollIntoView({
+      block: "nearest",
+    });
+  }, [activeIndex, open]);
+
+  const choose = (student) => {
+    onChange(student.studentId);
+    setOpen(false);
+    setQuery("");
+  };
+
+  const handleKeyDown = (event) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setOpen(true);
+      setActiveIndex((index) =>
+        Math.min(index + 1, Math.max(filtered.length - 1, 0))
+      );
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((index) => Math.max(index - 1, 0));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+
+      if (open && filtered[activeIndex]) {
+        choose(filtered[activeIndex]);
+      }
+    } else if (event.key === "Escape") {
+      setOpen(false);
+      event.currentTarget.blur();
+    }
+  };
+
+  return (
+    <div className="sss" ref={wrapRef}>
+
+      <div className="sss-input-wrap input-search">
+        <FiSearch className="sss-icon" />
+
+        <input
+          id={id}
+          type="text"
+          autoComplete="off"
+          value={open ? query : selectedLabel}
+          placeholder={open && selectedLabel ? selectedLabel : placeholder}
+          onFocus={() => {
+            setOpen(true);
+            setQuery("");
+            setActiveIndex(0);
+          }}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActiveIndex(0);
+            setOpen(true);
+          }}
+          onKeyDown={handleKeyDown}
+        />
+      </div>
+
+      {open && (
+        <ul className="sss-list" ref={listRef}>
+          {!filtered.length ? (
+            <li className="sss-empty">
+              No student found for "{query}"
+            </li>
+          ) : (
+            filtered.map((item, index) => (
+              <li
+                key={item.studentId}
+                className={`sss-item ${
+                  index === activeIndex ? "active" : ""
+                } ${
+                  String(item.studentId) === String(value) ? "selected" : ""
+                }`}
+                onMouseEnter={() => setActiveIndex(index)}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  choose(item);
+                }}
+              >
+                <span className="sss-avatar">{getInitials(item)}</span>
+
+                <span className="sss-text">
+                  <strong>{getStudentName(item)}</strong>
+                  <small>Roll No: {item.rollNo || "—"}</small>
+                </span>
+
+                <span
+                  className={`sss-pct ${getPercentageTextClass(
+                    item.attendancePercentage
+                  )}`}
+                >
+                  {Number(item.attendancePercentage || 0).toFixed(0)}%
+                </span>
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+
+    </div>
+  );
+};
+
+// --------------------------------------------------
+// Single student - full month calendar panel
+// --------------------------------------------------
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const STATUS_META = {
+  Present: { cls: "present", short: "P" },
+  Absent: { cls: "absent", short: "A" },
+  Leave: { cls: "leave", short: "L" },
+  Late: { cls: "late", short: "Late" },
+};
+
+// Ek din me multiple records ho to sabse important status dikhao
+const STATUS_PRIORITY = ["Absent", "Leave", "Late", "Present"];
+
+const pad = (n) => String(n).padStart(2, "0");
+
+const toDateKey = (date) =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+const toMonthValue = (date) =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
+
+const formatDayLabel = (key) => {
+  const [y, m, d] = key.split("-").map(Number);
+
+  return new Date(y, m - 1, d).toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+  });
+};
+
+const StudentMonthDetail = ({
+  students,
+  selectedStudentId,
+  onSelectStudent,
+  baseFilters,
+  onClose,
+}) => {
+  const [month, setMonth] = useState(
+    baseFilters.from
+      ? baseFilters.from.slice(0, 7)
+      : toMonthValue(new Date())
+  );
+
+  const [monthRecords, setMonthRecords] = useState([]);
+  const [monthLoading, setMonthLoading] = useState(false);
+  const [issuesOpen, setIssuesOpen] = useState(false);
+
+  const student = useMemo(
+    () =>
+      students.find(
+        (item) => String(item.studentId) === String(selectedStudentId)
+      ) || null,
+    [students, selectedStudentId]
+  );
+
+  // Us student ka poora mahina fetch karo
+  useEffect(() => {
+    if (!student) {
+      setMonthRecords([]);
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    const loadMonth = async () => {
+      setMonthLoading(true);
+
+      try {
+        const [year, mon] = month.split("-").map(Number);
+        const lastDay = new Date(year, mon, 0).getDate();
+
+        const monthFilters = {
+          from: `${month}-01`,
+          to: `${month}-${pad(lastDay)}`,
+          student_search: student.rollNo || getStudentName(student),
+        };
+
+        if (baseFilters.course_id) {
+          monthFilters.course_id = baseFilters.course_id;
+        }
+
+        if (baseFilters.batch_id) {
+          monthFilters.batch_id = baseFilters.batch_id;
+        }
+
+        const { rows } = await fetchAllReportPages({
+          fetchPage: getAttendanceReport,
+          filters: monthFilters,
+          recordsKey: "records",
+        });
+
+        if (cancelled) return;
+
+        // Search galat student na laye, isliye exact ID se filter
+        setMonthRecords(
+          (rows || []).filter(
+            (row) =>
+              String(getId(row.student_id)) === String(student.studentId)
+          )
+        );
+      } catch (err) {
+        if (!cancelled) {
+          notification.error(err?.message || getApiErrorMessage(err));
+          setMonthRecords([]);
+        }
+      } finally {
+        if (!cancelled) setMonthLoading(false);
+      }
+    };
+
+    loadMonth();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [student, month, baseFilters.course_id, baseFilters.batch_id]);
+
+  // Date-wise records
+  const dayMap = useMemo(() => {
+    const map = {};
+
+    monthRecords.forEach((record) => {
+      const date = new Date(record.attendance_date);
+
+      if (Number.isNaN(date.getTime())) return;
+
+      const key = toDateKey(date);
+
+      (map[key] = map[key] || []).push(record);
+    });
+
+    return map;
+  }, [monthRecords]);
+
+  // Date-wise final status
+  const dayStatus = useMemo(() => {
+    const result = {};
+
+    Object.keys(dayMap).forEach((key) => {
+      const list = dayMap[key];
+
+      result[key] =
+        STATUS_PRIORITY.find((status) =>
+          list.some((record) => record.status === status)
+        ) || list[0].status;
+    });
+
+    return result;
+  }, [dayMap]);
+
+  const stats = useMemo(() => {
+    const count = { Present: 0, Absent: 0, Leave: 0, Late: 0 };
+
+    Object.values(dayStatus).forEach((status) => {
+      if (status in count) count[status] += 1;
+    });
+
+    const total =
+      count.Present + count.Absent + count.Leave + count.Late;
+
+    // Late student aaya hua mana gaya hai
+    const percentage = total
+      ? ((count.Present + count.Late) / total) * 100
+      : 0;
+
+    return { ...count, total, percentage };
+  }, [dayStatus]);
+
+  const calendarCells = useMemo(() => {
+    const [year, mon] = month.split("-").map(Number);
+    const firstWeekday = new Date(year, mon - 1, 1).getDay();
+    const daysInMonth = new Date(year, mon, 0).getDate();
+
+    const cells = [];
+
+    for (let i = 0; i < firstWeekday; i += 1) cells.push(null);
+
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const key = `${month}-${pad(day)}`;
+
+      cells.push({
+        day,
+        key,
+        status: dayStatus[key] || null,
+        weekday: new Date(year, mon - 1, day).getDay(),
+        remarks: (dayMap[key] || [])
+          .map((record) => record.remarks)
+          .filter(Boolean),
+      });
+    }
+
+    return cells;
+  }, [month, dayMap, dayStatus]);
+
+  // Sirf Absent / Leave / Late wale din
+  const problemDays = useMemo(
+    () =>
+      Object.keys(dayStatus)
+        .sort()
+        .filter((key) => dayStatus[key] !== "Present")
+        .map((key) => ({
+          key,
+          status: dayStatus[key],
+          remarks: dayMap[key]
+            .map((record) => record.remarks)
+            .filter(Boolean)
+            .join(", "),
+          course: dayMap[key][0]?.course_id?.courseTitle,
+          batch: dayMap[key][0]?.batch_id?.batch_name,
+        })),
+    [dayMap, dayStatus]
+  );
+
+  const shiftMonth = (delta) => {
+    const [year, mon] = month.split("-").map(Number);
+    setMonth(toMonthValue(new Date(year, mon - 1 + delta, 1)));
+  };
+
+  const monthLabel = useMemo(() => {
+    const [year, mon] = month.split("-").map(Number);
+
+    return new Date(year, mon - 1, 1).toLocaleDateString("en-IN", {
+      month: "long",
+      year: "numeric",
+    });
+  }, [month]);
+
+  const pctClass =
+    stats.percentage <= 50
+      ? "sad-pct-red"
+      : stats.percentage <= 80
+      ? "sad-pct-yellow"
+      : "sad-pct-green";
+
+  return (
+    <section className="common-card sad-card" id="student-attendance-detail">
+
+      <div className="cardbody">
+        <div className="sad-top">
+
+        <div className="input-search">
+          <StudentSearchSelect
+            id="sad-student"
+            students={students}
+            value={selectedStudentId}
+            onChange={onSelectStudent}
+          />
+        </div>
+
+       <div className="sd-bar-actions">
+
+            <div className="sd-month">
+              <button
+                type="button"
+                onClick={() => shiftMonth(-1)}
+                title="Previous month"
+              >
+                <FiChevronLeft />
+              </button>
+
+              <input
+                type="month"
+                value={month}
+                onChange={(event) =>
+                  event.target.value && setMonth(event.target.value)
+                }
+                aria-label="Select month"
+              />
+
+              <button
+                type="button"
+                onClick={() => shiftMonth(1)}
+                title="Next month"
+              >
+                <FiChevronRight />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="sd-close"
+              onClick={onClose}
+              title="Close"
+              aria-label="Close student detail"
+            >
+              <FiX />
+            </button>
+
+          </div>
+
+      </div>
+
+      {!student ? (
+        <div className="attendance-report-state">
+          Please select a student.
+        </div>
+      ) : (
+        <>
+          <div className="sad-profile">
+
+            <div className="sad-profile-left">
+
+              {student.profileImage ? (
+                <img
+                  className="sad-avatar"
+                  src={getAssetUrl(student.profileImage)}
+                  alt={getStudentName(student)}
+                  onError={(event) => {
+                    event.currentTarget.style.display = "none";
+                  }}
+                />
+              ) : (
+                <div className="sad-avatar sad-avatar-fallback">
+                  {getInitials(student)}
+                </div>
+              )}
+
+              <div>
+                <h3>{getStudentName(student)}</h3>
+                <p>Roll No: {student.rollNo || "—"}</p>
+                <p className="sad-month-label">{monthLabel}</p>
+              </div>
+
+            </div>
+
+            <div className={`sad-big-pct ${pctClass}`}>
+              <strong>{stats.percentage.toFixed(0)}%</strong>
+              <span>Attendance</span>
+            </div>
+
+          </div>
+
+          <div className="sad-tiles">
+            <div className="sad-tile total">
+              <strong>{stats.total}</strong>
+              <span>Total Days</span>
+            </div>
+
+            <div className="sad-tile present">
+              <strong>{stats.Present}</strong>
+              <span>Present</span>
+            </div>
+
+            <div className="sad-tile absent">
+              <strong>{stats.Absent}</strong>
+              <span>Absent</span>
+            </div>
+
+            <div className="sad-tile leave">
+              <strong>{stats.Leave}</strong>
+              <span>Leave</span>
+            </div>
+
+            <div className="sad-tile late">
+              <strong>{stats.Late}</strong>
+              <span>Late</span>
+            </div>
+          </div>
+
+          {monthLoading ? (
+            <div className="attendance-report-state">
+              Loading {monthLabel} attendance...
+            </div>
+          ) : !stats.total ? (
+            <div className="attendance-report-state">
+              No attendance record found for {monthLabel}.
+            </div>
+          ) : (
+            <>
+              <div className="pc">
+
+  <div className="pc-head">
+    <h4>Attendance Calendar</h4>
+    <span>{monthLabel} · hover a day for remarks</span>
+  </div>
+
+  <div className="pc-grid">
+
+    {WEEKDAYS.map((dayName) => (
+      <div
+        key={dayName}
+        className={`pc-weekday ${dayName === "Sun" ? "sun" : ""}`}
+      >
+        {dayName}
+      </div>
+    ))}
+
+    {calendarCells.map((cell, index) => {
+      if (!cell) {
+        return <div key={`lead-${index}`} className="pc-cell pc-empty" />;
+      }
+
+      const meta = cell.status ? STATUS_META[cell.status] : null;
+      const isToday = cell.key === toDateKey(new Date());
+
+      return (
+        <div
+          key={cell.key}
+          className={`pc-cell ${meta ? meta.cls : "none"} ${
+            cell.weekday === 0 ? "off" : ""
+          } ${isToday ? "today" : ""}`}
+          title={`${formatDayLabel(cell.key)} - ${
+            cell.status || "No record"
+          }${
+            cell.remarks.length
+              ? `\nRemarks: ${cell.remarks.join(", ")}`
+              : ""
+          }`}
+        >
+          <span className="pc-date">{cell.day}</span>
+
+          {meta ? (
+            <span className={`pc-pill ${meta.cls}`}>
+              <i />
+              <em>{cell.status}</em>
+            </span>
+          ) : cell.weekday === 0 ? (
+            <span className="pc-off">Weekly off</span>
+          ) : null}
+
+          {cell.remarks.length > 0 && (
+            <span className="pc-note" aria-hidden="true" />
+          )}
+        </div>
+      );
+    })}
+
+    {Array.from({
+      length: (7 - (calendarCells.length % 7)) % 7,
+    }).map((_, index) => (
+      <div key={`trail-${index}`} className="pc-cell pc-empty" />
+    ))}
+
+  </div>
+
+  <div className="pc-legend">
+    <span className="present"><i /> Present <b>{stats.Present}</b></span>
+    <span className="absent"><i /> Absent <b>{stats.Absent}</b></span>
+    <span className="leave"><i /> Leave <b>{stats.Leave}</b></span>
+    <span className="late"><i /> Late <b>{stats.Late}</b></span>
+    <span className="note"><i /> Has remarks</span>
+  </div>
+
+</div>
+
+              
+
+             <div className={`sad-issues ${issuesOpen ? "open" : ""}`}>
+
+  <button
+    type="button"
+    className="sad-issues-toggle"
+    onClick={() => setIssuesOpen((open) => !open)}
+    aria-expanded={issuesOpen}
+  >
+    <span className="sad-issues-title">
+      Absent / Leave / Late days{" "}
+      <small>({problemDays.length})</small>
+    </span>
+
+    <FiChevronDown className="sad-issues-chevron" />
+  </button>
+
+  {issuesOpen && (
+    <div className="sad-issues-body">
+      {!problemDays.length ? (
+        <p className="sad-good">
+          No absent, leave or late day this month - full attendance!
+        </p>
+      ) : (
+        <ul>
+          {problemDays.map((day) => (
+            <li key={day.key}>
+              <span className="sad-issue-date">
+                {formatDayLabel(day.key)}
+              </span>
+
+              <span
+                className={`attendance-report-status ${day.status.toLowerCase()}`}
+              >
+                {day.status}
+              </span>
+
+              <span className="sad-issue-note">
+                {[day.course, day.batch].filter(Boolean).join(" · ")}
+                {day.remarks ? ` - ${day.remarks}` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )}
+
+</div>
+            </>
+          )}
+        </>
+      )}
+      </div>
+
+    </section>
+  );
+};
+
 const AttendanceReports = () => {
   const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState(INITIAL_FILTERS);
@@ -168,6 +869,21 @@ const AttendanceReports = () => {
   const [exporting, setExporting] = useState(false);
 
   const [error, setError] = useState("");
+
+  // Jis student ka poora mahina dikhana hai
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+
+  const openStudentDetail = (studentId) => {
+    if (!studentId) return;
+
+    setSelectedStudentId(studentId);
+
+    setTimeout(() => {
+      document
+        .getElementById("student-attendance-detail")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 50);
+  };
 
   // --------------------------------------------------
   // Available batches based on selected course
@@ -342,7 +1058,21 @@ const AttendanceReports = () => {
     setAppliedFilters(INITIAL_FILTERS);
     setPage(1);
     setError("");
+    setSelectedStudentId("");
   };
+
+  // History table ke upar ke quick status buttons
+  const handleQuickStatus = (status) => {
+    setFilters((previous) => ({ ...previous, status }));
+    setAppliedFilters((previous) => ({ ...previous, status }));
+    setPage(1);
+  };
+
+  const canOpenStudent = (studentId) =>
+    Boolean(studentId) &&
+    report.studentBreakdown.some(
+      (item) => String(item.studentId) === String(studentId)
+    );
 
   const handleRefresh = () => {
     loadReport(appliedFilters, page);
@@ -735,22 +1465,7 @@ const AttendanceReports = () => {
 
       {/* Summary Cards */}
 
-      <section className="attendance-report-summary-grid">
-
-        <div className="dashboard-stat-card card-purple">
-          <div className="stat-card-top">
-            <div className="stat-icon stat-icon-purple">
-              <FaUserFriends />
-            </div>
-          </div>
-
-          <div className="stat-card-body">
-            <span className="stat-card-title">Total Records</span>
-            <strong className="stat-card-value">
-              {summary.totalRecords || 0}
-            </strong>
-          </div>
-        </div>
+      {/* <section className="attendance-report-summary-grid">
 
         <div className="dashboard-stat-card card-success">
           <div className="stat-card-top">
@@ -782,6 +1497,21 @@ const AttendanceReports = () => {
           </div>
         </div>
 
+        <div className="dashboard-stat-card card-bluewarning">
+          <div className="stat-card-top">
+            <div className="stat-icon stat-icon-bluewarning">
+              <FaUserMinus />
+            </div>
+          </div>
+
+          <div className="stat-card-body">
+            <span className="stat-card-title">Leave</span>
+            <strong className="stat-card-value">
+              {summary.leave || 0}
+            </strong>
+          </div>
+        </div>
+
         <div className="dashboard-stat-card card-warning">
           <div className="stat-card-top">
             <div className="stat-icon stat-icon-warning">
@@ -797,24 +1527,9 @@ const AttendanceReports = () => {
           </div>
         </div>
 
-        <div className="dashboard-stat-card card-bluewarning">
+        <div className="dashboard-stat-card card-purple">
           <div className="stat-card-top">
-            <div className="stat-icon stat-icon-bluewarning">
-              <FaUserTimes />
-            </div>
-          </div>
-
-          <div className="stat-card-body">
-            <span className="stat-card-title">Leave</span>
-            <strong className="stat-card-value">
-              {summary.leave || 0}
-            </strong>
-          </div>
-        </div>
-
-        <div className="dashboard-stat-card card-bluewarning">
-          <div className="stat-card-top">
-            <div className="stat-icon stat-icon-bluewarning">
+            <div className="stat-icon stat-icon-purple">
               <MdOutlineGraphicEq />
             </div>
           </div>
@@ -830,7 +1545,7 @@ const AttendanceReports = () => {
           </div>
         </div>
 
-      </section>
+      </section> */}
 
       {/* Filters */}
 
@@ -840,6 +1555,7 @@ const AttendanceReports = () => {
           <label htmlFor="attendance-from-date">
             From Date
           </label>
+
 
           <input
             id="attendance-from-date"
@@ -916,7 +1632,7 @@ const AttendanceReports = () => {
           <label htmlFor="attendance-student-search">
             Student Details
           </label>
-
+ <FiSearch />
           <input
             id="attendance-student-search"
             type="text"
@@ -973,13 +1689,59 @@ const AttendanceReports = () => {
 
       </div>
 
+      {/* Quick student picker */}
+
+      {!selectedStudentId && report.studentBreakdown.length > 0 && (
+        <div className="common-card sad-quick-pick">
+
+         
+
+            <div className="panel-header">
+                <div>
+                  <h3>Student Attendance Months Wise </h3>
+                  <p>Search by name or roll number to see the full month at a glance.</p>
+                </div>
+
+                 <div className="sad-picker sad-quick-search">
+            <StudentSearchSelect
+              id="sad-quick-student"
+              students={report.studentBreakdown}
+              value=""
+              onChange={openStudentDetail}
+            />
+          </div>
+            </div>
+            
+
+         
+       
+
+        </div>
+      )}
+
+      {/* Student month-wise detail */}
+
+      {selectedStudentId && (
+        <StudentMonthDetail
+          students={report.studentBreakdown}
+          selectedStudentId={selectedStudentId}
+          onSelectStudent={setSelectedStudentId}
+          baseFilters={appliedFilters}
+          onClose={() => setSelectedStudentId("")}
+        />
+      )}
+
       {/* Attendance Records */}
 
       <section className="common-card">
 
         <div className="panel-header">
           <div>
-            <h3>Attendance Records</h3>
+            <h3>Attendance History</h3>
+            <p>
+              Day-wise attendance entries. Click a student's name to open
+              their full month.
+            </p>
           </div>
 
           <div className="attendance-report-export-actions">
@@ -1027,6 +1789,24 @@ const AttendanceReports = () => {
           </div>
         </div>
 
+        <div className="history-chips">
+          <span className="history-chips-label">Show:</span>
+
+          {["", ...STATUSES].map((status) => (
+            <button
+              key={status || "all"}
+              type="button"
+              className={`history-chip ${status.toLowerCase() || "all"} ${
+                (appliedFilters.status || "") === status ? "active" : ""
+              }`}
+              onClick={() => handleQuickStatus(status)}
+              disabled={loading}
+            >
+              {status || "All"}
+            </button>
+          ))}
+        </div>
+
         {loading ? (
           <div className="attendance-report-state">
             Loading Attendance Reports...
@@ -1037,116 +1817,136 @@ const AttendanceReports = () => {
           </div>
         ) : (
           <div className="common-table-wrapper">
-            <table className="common-table">
+            <table className="common-table history-table">
 
               <thead>
                 <tr>
-                  <th>Student/Roll No.</th>
                   <th>Date</th>
-                  <th>Attendance Status</th>
-                  <th>Course</th>
-                  <th>Batch</th>
+                  <th>Student/Roll No.</th>
+                  <th>Status</th>
+                  <th>Course / Batch</th>
                   <th>Remarks</th>
                 </tr>
               </thead>
 
               <tbody>
-                {records.map((record) => (
-                  <tr key={record._id}>
+                {records.map((record) => {
+                  const status = (record.status || "").toLowerCase();
+                  const when = formatDateLong(record.attendance_date);
+                  const studentId = getId(record.student_id);
+                  const clickable = canOpenStudent(studentId);
 
-                    <td className="batch-name-cell">
-                      <div className="student-name-cell">
+                  return (
+                    <tr
+                      key={record._id}
+                      className={`history-row ${status}`}
+                    >
 
-                        <div className="student-avatar-wrapper">
+                      <td>
+                        <div className="history-date">
+                          <strong>{when.date}</strong>
+                          <span>{when.day}</span>
+                        </div>
+                      </td>
 
-                          {record.student_id?.profileImage && (
-                            <img
-                              alt={`${getStudentName(record.student_id)} profile`}
-                              className="student-avatar"
-                              src={getAssetUrl(record.student_id.profileImage)}
-                              loading="lazy"
-                              onError={(event) => {
-                                event.currentTarget.style.display = "none";
+                      <td className="batch-name-cell">
+                        <div className="student-name-cell">
 
-                                const fallback =
-                                  event.currentTarget.parentElement?.querySelector(
-                                    ".attendance-avatar-fallback"
-                                  );
+                          <div className="student-avatar-wrapper">
 
-                                if (fallback) {
-                                  fallback.style.display = "flex";
-                                }
+                            {record.student_id?.profileImage && (
+                              <img
+                                alt={`${getStudentName(record.student_id)} profile`}
+                                className="student-avatar"
+                                src={getAssetUrl(record.student_id.profileImage)}
+                                loading="lazy"
+                                onError={(event) => {
+                                  event.currentTarget.style.display = "none";
+
+                                  const fallback =
+                                    event.currentTarget.parentElement?.querySelector(
+                                      ".attendance-avatar-fallback"
+                                    );
+
+                                  if (fallback) {
+                                    fallback.style.display = "flex";
+                                  }
+                                }}
+                              />
+                            )}
+
+                            <div
+                              className="student-avatar attendance-avatar-fallback"
+                              style={{
+                                display: record.student_id?.profileImage
+                                  ? "none"
+                                  : "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                fontWeight: 700,
+                                background: "#eaf0ff",
+                                color: "#2457c5",
                               }}
-                            />
-                          )}
+                              aria-label={`${getStudentName(record.student_id)} initials`}
+                            >
+                              {getInitials(record.student_id)}
+                            </div>
 
-                          <div
-                            className="student-avatar attendance-avatar-fallback"
-                            style={{
-                              display: record.student_id?.profileImage
-                                ? "none"
-                                : "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              fontWeight: 700,
-                              background: "#eaf0ff",
-                              color: "#2457c5",
-                            }}
-                            aria-label={`${getStudentName(record.student_id)} initials`}
-                          >
-                            {getInitials(record.student_id)}
+                          </div>
+
+                          <div>
+                            <strong
+                              className={clickable ? "history-student-link" : ""}
+                              onClick={
+                                clickable
+                                  ? () => openStudentDetail(studentId)
+                                  : undefined
+                              }
+                            >
+                              {getStudentName(record.student_id)}
+                            </strong>
+
+                            <label className="student-roll">
+                              {record.student_id?.rollNo || "—"}
+                            </label>
                           </div>
 
                         </div>
+                      </td>
 
-                        <div>
+                      <td>
+                        <span
+                          className={`attendance-report-status history-status ${status}`}
+                        >
+                          {record.status || "-"}
+                        </span>
+                      </td>
+
+                      <td>
+                        <div className="history-course">
                           <strong>
-                            {getStudentName(record.student_id)}
+                            {record.course_id?.courseTitle || "-"}
                           </strong>
 
-                          <label className="student-roll">
-                            {record.student_id?.rollNo || "—"}
-                          </label>
-                        </div>
-
-                      </div>
-                    </td>
-
-                    <td>
-                      <div className="contact-details">
-                        <div className="contact-li">
-                          <MdDateRange />
-                          <span>
-                            {formatDate(record.attendance_date)}
+                          <span className="batchtag">
+                            {record.batch_id?.batch_name || "-"}
                           </span>
                         </div>
-                      </div>
-                    </td>
+                      </td>
 
-                    <td>
-                      <span
-                        className={`attendance-report-status ${(record.status || "").toLowerCase()}`}
-                      >
-                        {record.status || "-"}
-                      </span>
-                    </td>
+                      <td>
+                        {record.remarks ? (
+                          <span className="history-remarks">
+                            {record.remarks}
+                          </span>
+                        ) : (
+                          <span className="history-muted">—</span>
+                        )}
+                      </td>
 
-                    <td>
-                      {record.course_id?.courseTitle || "-"}
-                    </td>
-
-                    <td>
-                      <span className="batchtag">
-                        {record.batch_id?.batch_name || "-"}
-                      </span>
-                    </td>
-
-                    <td>
-                      {record.remarks || "-"}
-                    </td>
-
-                  </tr>
-                ))}
+                    </tr>
+                  );
+                })}
               </tbody>
 
             </table>
@@ -1389,14 +2189,14 @@ const AttendanceReports = () => {
 
       {/* Student-wise Attendance */}
 
-      <section className="common-card">
+      {/* <section className="common-card">
 
         <div className="panel-header">
           <div>
             <h3>Student-wise Attendance</h3>
             <p>
               Attendance totals and percentages for each student in the
-              selected report filters.
+              selected report filters. Click a student to see the full month.
             </p>
           </div>
         </div>
@@ -1421,6 +2221,7 @@ const AttendanceReports = () => {
                   <th>Leave</th>
                   <th>Late</th>
                   <th>Attendance %</th>
+                  <th>Action</th>
                 </tr>
               </thead>
 
@@ -1437,6 +2238,8 @@ const AttendanceReports = () => {
                   return (
                     <tr
                       key={student.studentId || student.rollNo}
+                      className="student-row-clickable"
+                      onClick={() => openStudentDetail(student.studentId)}
                     >
 
                       <td>
@@ -1529,6 +2332,19 @@ const AttendanceReports = () => {
                         </div>
                       </td>
 
+                      <td>
+                        <button
+                          type="button"
+                          className="sad-view-btn"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openStudentDetail(student.studentId);
+                          }}
+                        >
+                          View Month
+                        </button>
+                      </td>
+
                     </tr>
                   );
                 })}
@@ -1539,7 +2355,7 @@ const AttendanceReports = () => {
           </div>
         )}
 
-      </section>
+      </section> */}
 
     </div>
   );
