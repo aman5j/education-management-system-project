@@ -7,6 +7,8 @@ import {
 import Batch from "../../models/Batch.js";
 import Course from "../../models/Course.js";
 import LiveClass, {
+  LIVE_CLASS_AUDIENCE_FACULTY_MODES,
+  LIVE_CLASS_AUDIENCE_STUDENT_MODES,
   canTransitionLiveClassStatus,
 } from "../../models/LiveClass.js";
 import Student from "../../models/Student.js";
@@ -28,6 +30,350 @@ export class LiveClassPolicyError extends Error {
 
 const isValidObjectId = (value) =>
   Boolean(value) && mongoose.isValidObjectId(String(value));
+
+const isPlainObject = (value) =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+export const normalizeOptionalObjectId = (
+  value,
+  { fieldName = "id", errorCode = "INVALID_OBJECT_ID" } = {}
+) => {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+
+  if (typeof value === "object") {
+    if (value instanceof mongoose.Types.ObjectId || isValidObjectId(value)) {
+      return String(value);
+    }
+    throw new LiveClassPolicyError(`Invalid ${fieldName}.`, {
+      statusCode: 400,
+      code: errorCode,
+    });
+  }
+
+  const trimmed = String(value).trim();
+  if (!trimmed) return null;
+
+  if (!isValidObjectId(trimmed)) {
+    throw new LiveClassPolicyError(`Invalid ${fieldName}.`, {
+      statusCode: 400,
+      code: errorCode,
+    });
+  }
+
+  return trimmed;
+};
+
+export const normalizeUniqueObjectIdList = (
+  value,
+  { fieldName = "ids", errorCode = "INVALID_OBJECT_ID_LIST" } = {}
+) => {
+  if (value === undefined) return undefined;
+  if (value === null) return [];
+
+  if (!Array.isArray(value)) {
+    throw new LiveClassPolicyError(`${fieldName} must be an array.`, {
+      statusCode: 400,
+      code: errorCode,
+    });
+  }
+
+  const seen = new Set();
+  const normalized = [];
+
+  for (const entry of value) {
+    if (entry === null || entry === undefined) {
+      throw new LiveClassPolicyError(`Invalid entry in ${fieldName}.`, {
+        statusCode: 400,
+        code: errorCode,
+      });
+    }
+
+    const id = normalizeOptionalObjectId(entry, {
+      fieldName,
+      errorCode,
+    });
+
+    if (!id) {
+      throw new LiveClassPolicyError(`Invalid entry in ${fieldName}.`, {
+        statusCode: 400,
+        code: errorCode,
+      });
+    }
+
+    if (!seen.has(id)) {
+      seen.add(id);
+      normalized.push(id);
+    }
+  }
+
+  return normalized;
+};
+
+export const normalizeCourseSelection = ({
+  payload = {},
+  existing = null,
+} = {}) => {
+  const hasCourseIds = payload.courseIds !== undefined;
+  const hasCourseId = payload.course_id !== undefined;
+
+  if (!hasCourseIds && !hasCourseId) {
+    if (existing) {
+      const existingCourseId = existing.course_id
+        ? String(existing.course_id)
+        : null;
+      const existingCourseIds = Array.isArray(existing.courseIds)
+        ? existing.courseIds.filter(Boolean).map((id) => String(id))
+        : [];
+      const effectiveCourseIds =
+        existingCourseIds.length > 0
+          ? Array.from(new Set(existingCourseIds))
+          : existingCourseId
+            ? [existingCourseId]
+            : [];
+
+      return {
+        course_id: existingCourseId,
+        courseIds: existingCourseIds,
+        effectiveCourseIds,
+        modified: false,
+      };
+    }
+
+    return {
+      course_id: null,
+      courseIds: [],
+      effectiveCourseIds: [],
+      modified: false,
+    };
+  }
+
+  const normalizedCourseId = hasCourseId
+    ? normalizeOptionalObjectId(payload.course_id, {
+        fieldName: "course_id",
+        errorCode: "INVALID_COURSE_ID",
+      })
+    : undefined;
+
+  const normalizedCourseIds = hasCourseIds
+    ? normalizeUniqueObjectIdList(payload.courseIds, {
+        fieldName: "courseIds",
+        errorCode: "INVALID_COURSE_ID",
+      })
+    : undefined;
+
+  if (hasCourseIds) {
+    let nextCourseIds = normalizedCourseIds;
+    if (
+      hasCourseId &&
+      normalizedCourseId &&
+      nextCourseIds.length > 0 &&
+      !nextCourseIds.includes(normalizedCourseId)
+    ) {
+      nextCourseIds = [normalizedCourseId, ...nextCourseIds];
+    }
+
+    const nextCourseId =
+      hasCourseId && normalizedCourseId && nextCourseIds.includes(normalizedCourseId)
+        ? normalizedCourseId
+        : nextCourseIds.length === 1
+          ? nextCourseIds[0]
+          : null;
+
+    return {
+      course_id: nextCourseId,
+      courseIds: nextCourseIds,
+      effectiveCourseIds: nextCourseIds,
+      modified: true,
+    };
+  }
+
+  // Only legacy course_id was supplied.
+  const nextCourseId = normalizedCourseId ?? null;
+  const nextCourseIds = nextCourseId ? [nextCourseId] : [];
+  return {
+    course_id: nextCourseId,
+    courseIds: nextCourseIds,
+    effectiveCourseIds: nextCourseIds,
+    modified: true,
+  };
+};
+
+export const normalizeAudiencePayload = ({
+  payload = {},
+  existingAudience = undefined,
+} = {}) => {
+  const hasAudience = Object.prototype.hasOwnProperty.call(payload, "audience");
+
+  if (!hasAudience) {
+    if (!existingAudience) {
+      return {
+        audience: undefined,
+        modified: false,
+      };
+    }
+
+    return {
+      audience: {
+        studentMode: existingAudience.studentMode,
+        studentIds: Array.isArray(existingAudience.studentIds)
+          ? existingAudience.studentIds.filter(Boolean).map((id) => String(id))
+          : [],
+        facultyMode: existingAudience.facultyMode,
+        facultyIds: Array.isArray(existingAudience.facultyIds)
+          ? existingAudience.facultyIds.filter(Boolean).map((id) => String(id))
+          : [],
+      },
+      modified: false,
+    };
+  }
+
+  if (payload.audience === undefined) {
+    return {
+      audience: existingAudience
+        ? {
+            studentMode: existingAudience.studentMode,
+            studentIds: Array.isArray(existingAudience.studentIds)
+              ? existingAudience.studentIds.filter(Boolean).map((id) => String(id))
+              : [],
+            facultyMode: existingAudience.facultyMode,
+            facultyIds: Array.isArray(existingAudience.facultyIds)
+              ? existingAudience.facultyIds.filter(Boolean).map((id) => String(id))
+              : [],
+          }
+        : undefined,
+      modified: false,
+    };
+  }
+
+  if (payload.audience === null) {
+    return {
+      audience: undefined,
+      modified: true,
+    };
+  }
+
+  if (!isPlainObject(payload.audience)) {
+    throw new LiveClassPolicyError("audience must be a plain object.", {
+      statusCode: 400,
+      code: "INVALID_AUDIENCE",
+    });
+  }
+
+  const input = payload.audience;
+  const hasStudentMode = Object.prototype.hasOwnProperty.call(input, "studentMode");
+  const hasStudentIds = Object.prototype.hasOwnProperty.call(input, "studentIds");
+  const hasFacultyMode = Object.prototype.hasOwnProperty.call(input, "facultyMode");
+  const hasFacultyIds = Object.prototype.hasOwnProperty.call(input, "facultyIds");
+
+  let studentMode = existingAudience?.studentMode;
+  if (hasStudentMode) {
+    if (input.studentMode === null || typeof input.studentMode !== "string") {
+      throw new LiveClassPolicyError(
+        `Invalid audience.studentMode: ${String(input.studentMode)}.`,
+        {
+          statusCode: 400,
+          code: "INVALID_AUDIENCE_STUDENT_MODE",
+        }
+      );
+    }
+    const trimmed = input.studentMode.trim();
+    if (!LIVE_CLASS_AUDIENCE_STUDENT_MODES.includes(trimmed)) {
+      throw new LiveClassPolicyError(
+        `Invalid audience.studentMode: "${trimmed}".`,
+        {
+          statusCode: 400,
+          code: "INVALID_AUDIENCE_STUDENT_MODE",
+        }
+      );
+    }
+    studentMode = trimmed;
+  }
+
+  let studentIds = Array.isArray(existingAudience?.studentIds)
+    ? existingAudience.studentIds.filter(Boolean).map((id) => String(id))
+    : [];
+  if (hasStudentIds && input.studentIds !== undefined) {
+    studentIds = normalizeUniqueObjectIdList(input.studentIds, {
+      fieldName: "audience.studentIds",
+      errorCode: "INVALID_AUDIENCE_STUDENT_IDS",
+    });
+  }
+
+  if (studentMode !== "selected") {
+    studentIds = [];
+  } else if (studentIds.length === 0) {
+    throw new LiveClassPolicyError(
+      'audience.studentIds must contain at least one student ID when studentMode is "selected".',
+      {
+        statusCode: 400,
+        code: "AUDIENCE_STUDENT_IDS_REQUIRED",
+      }
+    );
+  }
+
+  let facultyMode = existingAudience?.facultyMode;
+  if (hasFacultyMode) {
+    if (input.facultyMode === null || typeof input.facultyMode !== "string") {
+      throw new LiveClassPolicyError(
+        `Invalid audience.facultyMode: ${String(input.facultyMode)}.`,
+        {
+          statusCode: 400,
+          code: "INVALID_AUDIENCE_FACULTY_MODE",
+        }
+      );
+    }
+    const trimmed = input.facultyMode.trim();
+    if (!LIVE_CLASS_AUDIENCE_FACULTY_MODES.includes(trimmed)) {
+      throw new LiveClassPolicyError(
+        `Invalid audience.facultyMode: "${trimmed}".`,
+        {
+          statusCode: 400,
+          code: "INVALID_AUDIENCE_FACULTY_MODE",
+        }
+      );
+    }
+    facultyMode = trimmed;
+  }
+
+  let facultyIds = Array.isArray(existingAudience?.facultyIds)
+    ? existingAudience.facultyIds.filter(Boolean).map((id) => String(id))
+    : [];
+  if (hasFacultyIds && input.facultyIds !== undefined) {
+    facultyIds = normalizeUniqueObjectIdList(input.facultyIds, {
+      fieldName: "audience.facultyIds",
+      errorCode: "INVALID_AUDIENCE_FACULTY_IDS",
+    });
+  }
+
+  if (facultyMode !== "selected") {
+    facultyIds = [];
+  } else if (facultyIds.length === 0) {
+    throw new LiveClassPolicyError(
+      'audience.facultyIds must contain at least one faculty ID when facultyMode is "selected".',
+      {
+        statusCode: 400,
+        code: "AUDIENCE_FACULTY_IDS_REQUIRED",
+      }
+    );
+  }
+
+  const normalizedAudience = {
+    studentIds,
+    facultyIds,
+  };
+  if (studentMode !== undefined) {
+    normalizedAudience.studentMode = studentMode;
+  }
+  if (facultyMode !== undefined) {
+    normalizedAudience.facultyMode = facultyMode;
+  }
+
+  return {
+    audience: normalizedAudience,
+    modified: true,
+  };
+};
 
 export const requireTrustedInstituteId = (req) => {
   const instituteId = req?.institute?.instituteId;
@@ -170,9 +516,24 @@ export const assertValidLiveClassStatusTransition = (fromStatus, toStatus) => {
 };
 
 export const validateLiveClassReferences = async (
-  { instituteId, course_id, subject_id = null, batch_id, facultyId },
-  models = { Course, Subject, Batch, User }
+  {
+    instituteId,
+    course_id = null,
+    courseIds = [],
+    subject_id = null,
+    batch_id = null,
+    facultyId = null,
+    conductorIds = [],
+    audience = undefined,
+  },
+  models = {}
 ) => {
+  const CourseModel = models.Course || Course;
+  const SubjectModel = models.Subject || Subject;
+  const BatchModel = models.Batch || Batch;
+  const UserModel = models.User || User;
+  const StudentModel = models.Student || Student;
+
   if (!isValidObjectId(instituteId)) {
     throw new LiveClassPolicyError("Valid instituteId is required.", {
       statusCode: 403,
@@ -180,76 +541,235 @@ export const validateLiveClassReferences = async (
     });
   }
 
-  if (!isValidObjectId(course_id)) {
-    throw new LiveClassPolicyError("A valid course_id is required.", {
+  const normalizedCourseId = normalizeOptionalObjectId(course_id, {
+    fieldName: "course_id",
+    errorCode: "INVALID_COURSE_ID",
+  });
+  const normalizedCourseIds =
+    normalizeUniqueObjectIdList(courseIds, {
+      fieldName: "courseIds",
+      errorCode: "INVALID_COURSE_ID",
+    }) || [];
+
+  const effectiveCourseIds =
+    normalizedCourseIds.length > 0
+      ? normalizedCourseIds
+      : normalizedCourseId
+        ? [normalizedCourseId]
+        : [];
+
+  if (
+    normalizedCourseId &&
+    normalizedCourseIds.length > 0 &&
+    !effectiveCourseIds.includes(normalizedCourseId)
+  ) {
+    effectiveCourseIds.unshift(normalizedCourseId);
+  }
+
+  const normalizedBatchId = normalizeOptionalObjectId(batch_id, {
+    fieldName: "batch_id",
+    errorCode: "INVALID_BATCH_ID",
+  });
+
+  if (Array.isArray(subject_id)) {
+    throw new LiveClassPolicyError("Only a single subject_id is supported.", {
       statusCode: 400,
-      code: "INVALID_COURSE_ID",
+      code: "INVALID_SUBJECT_ID",
     });
   }
 
-  if (!isValidObjectId(batch_id)) {
-    throw new LiveClassPolicyError("A valid batch_id is required.", {
-      statusCode: 400,
-      code: "INVALID_BATCH_ID",
-    });
-  }
+  const normalizedSubjectId = normalizeOptionalObjectId(subject_id, {
+    fieldName: "subject_id",
+    errorCode: "INVALID_SUBJECT_ID",
+  });
 
-  if (!isValidObjectId(facultyId)) {
+  const normalizedFacultyId = normalizeOptionalObjectId(facultyId, {
+    fieldName: "facultyId",
+    errorCode: "INVALID_FACULTY_ID",
+  });
+  const normalizedConductorIds =
+    normalizeUniqueObjectIdList(conductorIds, {
+      fieldName: "conductorIds",
+      errorCode: "INVALID_FACULTY_ID",
+    }) || [];
+
+  const effectiveConductorIds = Array.from(
+    new Set(
+      [normalizedFacultyId, ...normalizedConductorIds].filter(Boolean)
+    )
+  );
+
+  if (effectiveConductorIds.length === 0) {
     throw new LiveClassPolicyError("A valid facultyId is required.", {
       statusCode: 400,
       code: "INVALID_FACULTY_ID",
     });
   }
 
-  if (subject_id !== null && subject_id !== undefined && !isValidObjectId(subject_id)) {
-    throw new LiveClassPolicyError("Invalid subject_id.", {
-      statusCode: 400,
-      code: "INVALID_SUBJECT_ID",
-    });
+  let validatedAudienceStudentIds = [];
+  let validatedAudienceFacultyIds = [];
+
+  if (audience !== undefined && audience !== null) {
+    if (!isPlainObject(audience)) {
+      throw new LiveClassPolicyError("audience must be a plain object.", {
+        statusCode: 400,
+        code: "INVALID_AUDIENCE",
+      });
+    }
+
+    if (audience.studentMode !== undefined) {
+      if (
+        typeof audience.studentMode !== "string" ||
+        !LIVE_CLASS_AUDIENCE_STUDENT_MODES.includes(audience.studentMode)
+      ) {
+        throw new LiveClassPolicyError(
+          `Invalid audience.studentMode: "${String(audience.studentMode)}".`,
+          {
+            statusCode: 400,
+            code: "INVALID_AUDIENCE_STUDENT_MODE",
+          }
+        );
+      }
+    }
+
+    if (audience.facultyMode !== undefined) {
+      if (
+        typeof audience.facultyMode !== "string" ||
+        !LIVE_CLASS_AUDIENCE_FACULTY_MODES.includes(audience.facultyMode)
+      ) {
+        throw new LiveClassPolicyError(
+          `Invalid audience.facultyMode: "${String(audience.facultyMode)}".`,
+          {
+            statusCode: 400,
+            code: "INVALID_AUDIENCE_FACULTY_MODE",
+          }
+        );
+      }
+    }
+
+    if (audience.studentMode === "academic") {
+      if (effectiveCourseIds.length === 0 && !normalizedBatchId) {
+        throw new LiveClassPolicyError(
+          'Academic student audience ("academic") requires at least one selected course or batch.',
+          {
+            statusCode: 400,
+            code: "INVALID_AUDIENCE_ACADEMIC_SCOPE",
+          }
+        );
+      }
+    }
+
+    if (audience.studentMode === "selected") {
+      validatedAudienceStudentIds =
+        normalizeUniqueObjectIdList(audience.studentIds, {
+          fieldName: "audience.studentIds",
+          errorCode: "INVALID_AUDIENCE_STUDENT_IDS",
+        }) || [];
+
+      if (validatedAudienceStudentIds.length === 0) {
+        throw new LiveClassPolicyError(
+          'audience.studentIds must contain at least one student ID when studentMode is "selected".',
+          {
+            statusCode: 400,
+            code: "AUDIENCE_STUDENT_IDS_REQUIRED",
+          }
+        );
+      }
+    }
+
+    if (audience.facultyMode === "selected") {
+      validatedAudienceFacultyIds =
+        normalizeUniqueObjectIdList(audience.facultyIds, {
+          fieldName: "audience.facultyIds",
+          errorCode: "INVALID_AUDIENCE_FACULTY_IDS",
+        }) || [];
+
+      if (validatedAudienceFacultyIds.length === 0) {
+        throw new LiveClassPolicyError(
+          'audience.facultyIds must contain at least one faculty ID when facultyMode is "selected".',
+          {
+            statusCode: 400,
+            code: "AUDIENCE_FACULTY_IDS_REQUIRED",
+          }
+        );
+      }
+    }
   }
 
-  const [course, batch, faculty, subject] = await Promise.all([
-    models.Course.findOne({ _id: course_id, instituteId })
-      .select("_id courseTitle subjects status")
-      .lean(),
-    models.Batch.findOne({ _id: batch_id, instituteId })
-      .select("_id course_id batch_name status")
-      .lean(),
-    models.User.findOne({ _id: facultyId, instituteId })
+  const allUserIds = Array.from(
+    new Set([...effectiveConductorIds, ...validatedAudienceFacultyIds])
+  );
+
+  const [courses, batch, users, subject, audienceStudents] = await Promise.all([
+    effectiveCourseIds.length > 0
+      ? CourseModel.find({
+          _id: { $in: effectiveCourseIds },
+          instituteId,
+        })
+          .select("_id courseTitle subjects status")
+          .lean()
+      : Promise.resolve([]),
+    normalizedBatchId
+      ? BatchModel.findOne({ _id: normalizedBatchId, instituteId })
+          .select("_id course_id batch_name status")
+          .lean()
+      : Promise.resolve(null),
+    UserModel.find({ _id: { $in: allUserIds }, instituteId })
       .select("_id name role status assignedRole")
       .lean(),
-    subject_id
-      ? models.Subject.findOne({ _id: subject_id, instituteId })
+    normalizedSubjectId
+      ? SubjectModel.findOne({ _id: normalizedSubjectId, instituteId })
           .select("_id subjectName subjectCode status")
           .lean()
       : Promise.resolve(null),
+    validatedAudienceStudentIds.length > 0
+      ? StudentModel.find({
+          _id: { $in: validatedAudienceStudentIds },
+          instituteId,
+        })
+          .select("_id status")
+          .lean()
+      : Promise.resolve([]),
   ]);
 
-  if (!course) {
-    throw new LiveClassPolicyError("Course not found for this institute.", {
-      statusCode: 404,
-      code: "COURSE_NOT_FOUND",
-    });
+  const courseById = new Map(courses.map((item) => [String(item._id), item]));
+  const orderedCourses = [];
+  for (const id of effectiveCourseIds) {
+    const found = courseById.get(id);
+    if (!found) {
+      throw new LiveClassPolicyError("Course not found for this institute.", {
+        statusCode: 404,
+        code: "COURSE_NOT_FOUND",
+      });
+    }
+    orderedCourses.push(found);
   }
 
-  if (!batch) {
-    throw new LiveClassPolicyError("Batch not found for this institute.", {
-      statusCode: 404,
-      code: "BATCH_NOT_FOUND",
-    });
+  if (normalizedBatchId) {
+    if (!batch) {
+      throw new LiveClassPolicyError("Batch not found for this institute.", {
+        statusCode: 404,
+        code: "BATCH_NOT_FOUND",
+      });
+    }
+
+    if (
+      effectiveCourseIds.length > 0 &&
+      !effectiveCourseIds.includes(String(batch.course_id))
+    ) {
+      throw new LiveClassPolicyError(
+        effectiveCourseIds.length === 1
+          ? "Selected batch does not belong to the selected course."
+          : "Selected batch does not belong to any of the selected courses.",
+        {
+          statusCode: 400,
+          code: "BATCH_COURSE_MISMATCH",
+        }
+      );
+    }
   }
 
-  if (String(batch.course_id) !== String(course._id)) {
-    throw new LiveClassPolicyError(
-      "Selected batch does not belong to the selected course.",
-      {
-        statusCode: 400,
-        code: "BATCH_COURSE_MISMATCH",
-      }
-    );
-  }
-
-  if (subject_id) {
+  if (normalizedSubjectId) {
     if (!subject) {
       throw new LiveClassPolicyError("Subject not found for this institute.", {
         statusCode: 404,
@@ -264,52 +784,148 @@ export const validateLiveClassReferences = async (
       });
     }
 
-    const belongsToCourse = (course.subjects || []).some(
-      (id) => String(id) === String(subject._id)
-    );
-
-    if (!belongsToCourse) {
-      throw new LiveClassPolicyError(
-        "Selected subject does not belong to the selected course.",
-        {
-          statusCode: 400,
-          code: "SUBJECT_COURSE_MISMATCH",
-        }
+    if (orderedCourses.length > 0) {
+      const belongsToAnySelectedCourse = orderedCourses.some((courseItem) =>
+        (courseItem.subjects || []).some(
+          (id) => String(id) === String(subject._id)
+        )
       );
+
+      if (!belongsToAnySelectedCourse) {
+        throw new LiveClassPolicyError(
+          orderedCourses.length === 1
+            ? "Selected subject does not belong to the selected course."
+            : "Selected subject does not belong to any of the selected courses.",
+          {
+            statusCode: 400,
+            code: "SUBJECT_COURSE_MISMATCH",
+          }
+        );
+      }
     }
   }
 
-  if (!faculty) {
-    throw new LiveClassPolicyError(
-      "Assigned faculty user was not found for this institute.",
-      {
-        statusCode: 404,
-        code: "FACULTY_NOT_FOUND",
-      }
-    );
+  const userById = new Map(users.map((item) => [String(item._id), item]));
+  const conductors = [];
+  for (const conductorId of effectiveConductorIds) {
+    const conductor = userById.get(conductorId);
+    if (!conductor) {
+      throw new LiveClassPolicyError(
+        "Assigned faculty user was not found for this institute.",
+        {
+          statusCode: 404,
+          code: "FACULTY_NOT_FOUND",
+        }
+      );
+    }
+
+    if (conductor.status !== "active") {
+      throw new LiveClassPolicyError(
+        "Assigned faculty user account is not active.",
+        {
+          statusCode: 400,
+          code: "INACTIVE_FACULTY",
+        }
+      );
+    }
+
+    if (!["admin", "staff"].includes(conductor.role)) {
+      throw new LiveClassPolicyError(
+        "Assigned faculty user must have an admin or staff role.",
+        {
+          statusCode: 400,
+          code: "INVALID_FACULTY_ROLE",
+        }
+      );
+    }
+
+    conductors.push(conductor);
   }
 
-  if (faculty.status !== "active") {
-    throw new LiveClassPolicyError(
-      "Assigned faculty user account is not active.",
-      {
-        statusCode: 400,
-        code: "INACTIVE_FACULTY",
-      }
-    );
+  const studentById = new Map(
+    audienceStudents.map((item) => [String(item._id), item])
+  );
+  const validatedStudents = [];
+  for (const studentId of validatedAudienceStudentIds) {
+    const studentDoc = studentById.get(studentId);
+    if (!studentDoc) {
+      throw new LiveClassPolicyError(
+        "One or more selected students were not found for this institute.",
+        {
+          statusCode: 404,
+          code: "STUDENT_NOT_FOUND",
+        }
+      );
+    }
+
+    if (studentDoc.status !== "active") {
+      throw new LiveClassPolicyError(
+        "One or more selected students are inactive.",
+        {
+          statusCode: 400,
+          code: "INACTIVE_STUDENT",
+        }
+      );
+    }
+
+    validatedStudents.push(studentDoc);
   }
 
-  if (!["admin", "staff"].includes(faculty.role)) {
-    throw new LiveClassPolicyError(
-      "Assigned faculty user must have an admin or staff role.",
-      {
-        statusCode: 400,
-        code: "INVALID_FACULTY_ROLE",
-      }
-    );
+  const validatedAudienceFaculty = [];
+  for (const audFacultyId of validatedAudienceFacultyIds) {
+    const audUser = userById.get(audFacultyId);
+    if (!audUser) {
+      throw new LiveClassPolicyError(
+        "One or more selected faculty audience users were not found for this institute.",
+        {
+          statusCode: 404,
+          code: "AUDIENCE_FACULTY_NOT_FOUND",
+        }
+      );
+    }
+
+    if (audUser.status !== "active") {
+      throw new LiveClassPolicyError(
+        "One or more selected faculty audience accounts are not active.",
+        {
+          statusCode: 400,
+          code: "INACTIVE_AUDIENCE_FACULTY",
+        }
+      );
+    }
+
+    if (!["admin", "staff"].includes(audUser.role)) {
+      throw new LiveClassPolicyError(
+        "Selected faculty audience users must have an admin or staff role.",
+        {
+          statusCode: 400,
+          code: "INVALID_AUDIENCE_FACULTY_ROLE",
+        }
+      );
+    }
+
+    validatedAudienceFaculty.push(audUser);
   }
 
-  return { course, subject, batch, faculty };
+  const primaryCourse =
+    (normalizedCourseId && courseById.get(normalizedCourseId)) ||
+    orderedCourses[0] ||
+    null;
+  const primaryFaculty =
+    (normalizedFacultyId && userById.get(normalizedFacultyId)) ||
+    conductors[0] ||
+    null;
+
+  return {
+    course: primaryCourse,
+    courses: orderedCourses,
+    subject,
+    batch,
+    faculty: primaryFaculty,
+    conductors,
+    audienceStudents: validatedStudents,
+    audienceFaculty: validatedAudienceFaculty,
+  };
 };
 
 export const canUserAccessLiveClass = ({

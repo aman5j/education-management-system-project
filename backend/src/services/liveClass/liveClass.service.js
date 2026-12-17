@@ -25,6 +25,10 @@ import {
   assertWithinLiveClassStartWindow,
   canUserAccessLiveClass,
   canUserConductLiveClass,
+  normalizeAudiencePayload,
+  normalizeCourseSelection,
+  normalizeOptionalObjectId,
+  normalizeUniqueObjectIdList,
   parseUtcScheduleRange,
   resolveActiveStudentAdmissionPairs,
   validateLiveClassReferences,
@@ -68,6 +72,11 @@ const populateLiveClassQuery = (query, instituteId) =>
       match: { instituteId },
     })
     .populate({
+      path: "courseIds",
+      select: "courseTitle courseType",
+      match: { instituteId },
+    })
+    .populate({
       path: "subject_id",
       select: "subjectName subjectCode",
       match: { instituteId },
@@ -79,6 +88,11 @@ const populateLiveClassQuery = (query, instituteId) =>
     })
     .populate({
       path: "facultyId",
+      select: "name email role",
+      match: { instituteId },
+    })
+    .populate({
+      path: "conductorIds",
       select: "name email role",
       match: { instituteId },
     })
@@ -96,6 +110,40 @@ const populateLiveClassQuery = (query, instituteId) =>
 export const serializeLiveClass = (item) => {
   if (!item) return null;
 
+  const courses = (Array.isArray(item.courseIds) ? item.courseIds : [])
+    .filter(Boolean)
+    .map((course) => ({
+      id: String(course._id || course),
+      title: course.courseTitle || "",
+      type: course.courseType || "",
+    }));
+
+  const conductors = (Array.isArray(item.conductorIds) ? item.conductorIds : [])
+    .filter(Boolean)
+    .map((conductor) => ({
+      id: String(conductor._id || conductor),
+      name: conductor.name || "",
+      email: conductor.email || "",
+      role: conductor.role || "",
+    }));
+
+  const audience = item.audience
+    ? {
+        studentMode: item.audience.studentMode || null,
+        studentIds: Array.isArray(item.audience.studentIds)
+          ? item.audience.studentIds
+              .filter(Boolean)
+              .map((student) => String(student._id || student))
+          : [],
+        facultyMode: item.audience.facultyMode || null,
+        facultyIds: Array.isArray(item.audience.facultyIds)
+          ? item.audience.facultyIds
+              .filter(Boolean)
+              .map((faculty) => String(faculty._id || faculty))
+          : [],
+      }
+    : null;
+
   return {
     id: String(item._id),
     title: item.title,
@@ -107,6 +155,8 @@ export const serializeLiveClass = (item) => {
           type: item.course_id.courseType || "",
         }
       : null,
+    courseIds: courses.map((course) => course.id),
+    courses,
     subject: item.subject_id
       ? {
           id: String(item.subject_id._id || item.subject_id),
@@ -129,6 +179,9 @@ export const serializeLiveClass = (item) => {
           role: item.facultyId.role || "",
         }
       : null,
+    conductorIds: conductors.map((conductor) => conductor.id),
+    conductors,
+    audience,
     scheduledStartAt: item.scheduledStartAt,
     scheduledEndAt: item.scheduledEndAt,
     actualStartedAt: item.actualStartedAt || null,
@@ -202,15 +255,32 @@ const normalizeTitleAndDescription = (body = {}) => {
   return { title, description };
 };
 
-const resolveAssignedFacultyId = ({ user, requestedFacultyId }) => {
+const resolveAssignedConductors = ({
+  user,
+  payload = {},
+  existing = null,
+}) => {
   const hasManageScope = hasLiveClassesManagePermission(user);
-  const trimmed =
-    requestedFacultyId !== undefined && requestedFacultyId !== null
-      ? String(requestedFacultyId).trim()
-      : "";
+  const hasFacultyId = payload.facultyId !== undefined;
+  const hasConductorIds = payload.conductorIds !== undefined;
+
+  const requestedFacultyId = hasFacultyId
+    ? normalizeOptionalObjectId(payload.facultyId, {
+        fieldName: "facultyId",
+        errorCode: "INVALID_FACULTY_ID",
+      })
+    : undefined;
+
+  const requestedConductorIds = hasConductorIds
+    ? normalizeUniqueObjectIdList(payload.conductorIds, {
+        fieldName: "conductorIds",
+        errorCode: "INVALID_FACULTY_ID",
+      })
+    : undefined;
 
   if (!hasManageScope) {
-    if (trimmed && trimmed !== String(user._id)) {
+    const selfId = String(user._id);
+    if (requestedFacultyId && requestedFacultyId !== selfId) {
       throw new LiveClassPolicyError(
         "Staff without institute-wide manage permission can only assign themselves as faculty.",
         {
@@ -220,33 +290,141 @@ const resolveAssignedFacultyId = ({ user, requestedFacultyId }) => {
       );
     }
 
-    return String(user._id);
+    if (
+      Array.isArray(requestedConductorIds) &&
+      requestedConductorIds.some((id) => id !== selfId)
+    ) {
+      throw new LiveClassPolicyError(
+        "Staff without institute-wide manage permission can only assign themselves as faculty.",
+        {
+          statusCode: 403,
+          code: "FACULTY_ASSIGNMENT_FORBIDDEN",
+        }
+      );
+    }
+
+    return {
+      facultyId: selfId,
+      conductorIds: [selfId],
+      effectiveConductorIds: [selfId],
+      modified: true,
+    };
   }
 
-  if (!trimmed) {
+  if (!hasFacultyId && !hasConductorIds) {
+    if (existing) {
+      const existingFacultyId = existing.facultyId
+        ? String(existing.facultyId)
+        : null;
+      const existingConductorIds = Array.isArray(existing.conductorIds)
+        ? existing.conductorIds.filter(Boolean).map((id) => String(id))
+        : [];
+      const effectiveConductorIds = Array.from(
+        new Set([existingFacultyId, ...existingConductorIds].filter(Boolean))
+      );
+
+      return {
+        facultyId: existingFacultyId,
+        conductorIds: existingConductorIds,
+        effectiveConductorIds,
+        modified: false,
+      };
+    }
+
     throw new LiveClassPolicyError("A valid facultyId is required.", {
       statusCode: 400,
       code: "INVALID_FACULTY_ID",
     });
   }
 
-  return trimmed;
+  if (hasConductorIds) {
+    if (requestedConductorIds.length === 0 && !requestedFacultyId) {
+      throw new LiveClassPolicyError("At least one valid conductor is required.", {
+        statusCode: 400,
+        code: "INVALID_FACULTY_ID",
+      });
+    }
+
+    const nextConductorIds = [...requestedConductorIds];
+    let nextFacultyId = null;
+
+    if (hasFacultyId && requestedFacultyId) {
+      nextFacultyId = requestedFacultyId;
+      if (!nextConductorIds.includes(nextFacultyId)) {
+        nextConductorIds.unshift(nextFacultyId);
+      }
+    } else if (
+      !hasFacultyId &&
+      existing?.facultyId &&
+      nextConductorIds.includes(String(existing.facultyId))
+    ) {
+      nextFacultyId = String(existing.facultyId);
+    } else {
+      nextFacultyId = nextConductorIds[0];
+    }
+
+    return {
+      facultyId: nextFacultyId,
+      conductorIds: nextConductorIds,
+      effectiveConductorIds: nextConductorIds,
+      modified: true,
+    };
+  }
+
+  // Only facultyId was provided.
+  if (!requestedFacultyId) {
+    throw new LiveClassPolicyError("A valid facultyId is required.", {
+      statusCode: 400,
+      code: "INVALID_FACULTY_ID",
+    });
+  }
+
+  let nextConductorIds = [requestedFacultyId];
+  if (existing) {
+    const existingFacultyId = existing.facultyId
+      ? String(existing.facultyId)
+      : null;
+    const existingConductorIds = Array.isArray(existing.conductorIds)
+      ? existing.conductorIds.filter(Boolean).map((id) => String(id))
+      : [];
+
+    if (existingConductorIds.length > 1) {
+      nextConductorIds = Array.from(
+        new Set([
+          requestedFacultyId,
+          ...existingConductorIds.filter((id) => id !== existingFacultyId),
+        ])
+      );
+    }
+  }
+
+  return {
+    facultyId: requestedFacultyId,
+    conductorIds: nextConductorIds,
+    effectiveConductorIds: nextConductorIds,
+    modified: true,
+  };
 };
 
 export const checkScheduleConflicts = async ({
   instituteId,
   facultyId,
-  batch_id,
+  batch_id = null,
   scheduledStartAt,
   scheduledEndAt,
   excludeLiveClassId = null,
 }) => {
+  const conflictTargets = [{ facultyId }];
+  if (batch_id) {
+    conflictTargets.push({ batch_id });
+  }
+
   const query = {
     instituteId,
     status: { $in: ["Scheduled", "Live"] },
     scheduledStartAt: { $lt: scheduledEndAt },
     scheduledEndAt: { $gt: scheduledStartAt },
-    $or: [{ facultyId }, { batch_id }],
+    $or: conflictTargets,
   };
 
   if (excludeLiveClassId && isValidObjectId(excludeLiveClassId)) {
@@ -262,7 +440,11 @@ export const checkScheduleConflicts = async ({
   }
 
   const facultyConflict = String(conflict.facultyId) === String(facultyId);
-  const batchConflict = String(conflict.batch_id) === String(batch_id);
+  const batchConflict = Boolean(
+    batch_id &&
+      conflict.batch_id &&
+      String(conflict.batch_id) === String(batch_id)
+  );
 
   let message =
     "Schedule conflict detected with an existing scheduled or live class.";
@@ -1009,29 +1191,51 @@ export const createLiveClassService = async (
     scheduledEndAt: payload.scheduledEndAt,
   });
 
-  const facultyId = resolveAssignedFacultyId({
+  const courseSelection = normalizeCourseSelection({ payload });
+
+  const batch_id =
+    normalizeOptionalObjectId(payload.batch_id, {
+      fieldName: "batch_id",
+      errorCode: "INVALID_BATCH_ID",
+    }) ?? null;
+
+  if (Array.isArray(payload.subject_id)) {
+    throw new LiveClassPolicyError("Only a single subject_id is supported.", {
+      statusCode: 400,
+      code: "INVALID_SUBJECT_ID",
+    });
+  }
+
+  const subject_id =
+    normalizeOptionalObjectId(payload.subject_id, {
+      fieldName: "subject_id",
+      errorCode: "INVALID_SUBJECT_ID",
+    }) ?? null;
+
+  const conductorSelection = resolveAssignedConductors({
     user,
-    requestedFacultyId: payload.facultyId,
+    payload,
   });
 
-  const subject_id = payload.subject_id
-    ? String(payload.subject_id).trim()
-    : null;
+  const audienceSelection = normalizeAudiencePayload({ payload });
 
   await validateLiveClassReferences({
     instituteId,
-    course_id: payload.course_id,
+    course_id: courseSelection.course_id,
+    courseIds: courseSelection.courseIds,
     subject_id,
-    batch_id: payload.batch_id,
-    facultyId,
+    batch_id,
+    facultyId: conductorSelection.facultyId,
+    conductorIds: conductorSelection.effectiveConductorIds,
+    audience: audienceSelection.audience,
   });
 
   let prefetchedAccessToken = "";
   if (requestedStatus === "Scheduled") {
     await checkScheduleConflicts({
       instituteId,
-      facultyId,
-      batch_id: payload.batch_id,
+      facultyId: conductorSelection.facultyId,
+      batch_id,
       scheduledStartAt,
       scheduledEndAt,
     });
@@ -1047,18 +1251,21 @@ export const createLiveClassService = async (
   const providerAdapter = getLiveClassProviderAdapter(DEFAULT_LIVE_CLASS_PROVIDER);
   const roomDescriptor = providerAdapter.generateRoomDescriptor({
     instituteId,
-    courseId: payload.course_id,
-    batchId: payload.batch_id,
+    courseId:
+      courseSelection.course_id || courseSelection.courseIds[0] || "unscoped",
+    batchId: batch_id || "unscoped",
   });
 
-  const created = await LiveClass.create({
+  const createDoc = {
     instituteId,
     title,
     description,
-    course_id: payload.course_id,
+    course_id: courseSelection.course_id,
+    courseIds: courseSelection.courseIds,
     subject_id,
-    batch_id: payload.batch_id,
-    facultyId,
+    batch_id,
+    facultyId: conductorSelection.facultyId,
+    conductorIds: conductorSelection.conductorIds,
     scheduledStartAt,
     scheduledEndAt,
     status: requestedStatus,
@@ -1068,7 +1275,13 @@ export const createLiveClassService = async (
     googleMeet: roomDescriptor.googleMeet,
     createdBy: user._id,
     updatedBy: user._id,
-  });
+  };
+
+  if (audienceSelection.audience !== undefined) {
+    createDoc.audience = audienceSelection.audience;
+  }
+
+  const created = await LiveClass.create(createDoc);
 
   if (requestedStatus === "Scheduled") {
     return provisionGoogleMeetSpaceForClass(
@@ -1166,36 +1379,61 @@ export const updateLiveClassService = async ({
         : liveClass.scheduledEndAt,
   });
 
-  const nextCourseId =
-    payload.course_id !== undefined ? payload.course_id : liveClass.course_id;
-  const nextBatchId =
-    payload.batch_id !== undefined ? payload.batch_id : liveClass.batch_id;
-  const nextSubjectId =
-    payload.subject_id !== undefined
-      ? payload.subject_id
-        ? String(payload.subject_id).trim()
-        : null
-      : liveClass.subject_id;
+  const courseSelection = normalizeCourseSelection({
+    payload,
+    existing: liveClass,
+  });
 
-  const nextFacultyId = resolveAssignedFacultyId({
+  const nextBatchId =
+    payload.batch_id !== undefined
+      ? (normalizeOptionalObjectId(payload.batch_id, {
+          fieldName: "batch_id",
+          errorCode: "INVALID_BATCH_ID",
+        }) ?? null)
+      : liveClass.batch_id;
+
+  let nextSubjectId = liveClass.subject_id;
+  if (payload.subject_id !== undefined) {
+    if (Array.isArray(payload.subject_id)) {
+      throw new LiveClassPolicyError("Only a single subject_id is supported.", {
+        statusCode: 400,
+        code: "INVALID_SUBJECT_ID",
+      });
+    }
+    nextSubjectId =
+      normalizeOptionalObjectId(payload.subject_id, {
+        fieldName: "subject_id",
+        errorCode: "INVALID_SUBJECT_ID",
+      }) ?? null;
+  }
+
+  const conductorSelection = resolveAssignedConductors({
     user,
-    requestedFacultyId:
-      payload.facultyId !== undefined ? payload.facultyId : liveClass.facultyId,
+    payload,
+    existing: liveClass,
+  });
+
+  const audienceSelection = normalizeAudiencePayload({
+    payload,
+    existingAudience: liveClass.audience,
   });
 
   await validateLiveClassReferences({
     instituteId,
-    course_id: nextCourseId,
+    course_id: courseSelection.course_id,
+    courseIds: courseSelection.effectiveCourseIds,
     subject_id: nextSubjectId,
     batch_id: nextBatchId,
-    facultyId: nextFacultyId,
+    facultyId: conductorSelection.facultyId,
+    conductorIds: conductorSelection.effectiveConductorIds,
+    audience: audienceSelection.audience,
   });
 
   let prefetchedAccessToken = "";
   if (nextStatus === "Scheduled") {
     await checkScheduleConflicts({
       instituteId,
-      facultyId: nextFacultyId,
+      facultyId: conductorSelection.facultyId,
       batch_id: nextBatchId,
       scheduledStartAt,
       scheduledEndAt,
@@ -1217,10 +1455,19 @@ export const updateLiveClassService = async ({
 
   liveClass.title = title;
   liveClass.description = description;
-  liveClass.course_id = nextCourseId;
+  if (courseSelection.modified) {
+    liveClass.course_id = courseSelection.course_id;
+    liveClass.courseIds = courseSelection.courseIds;
+  }
   liveClass.subject_id = nextSubjectId;
   liveClass.batch_id = nextBatchId;
-  liveClass.facultyId = nextFacultyId;
+  if (conductorSelection.modified) {
+    liveClass.facultyId = conductorSelection.facultyId;
+    liveClass.conductorIds = conductorSelection.conductorIds;
+  }
+  if (audienceSelection.modified) {
+    liveClass.audience = audienceSelection.audience;
+  }
   liveClass.scheduledStartAt = scheduledStartAt;
   liveClass.scheduledEndAt = scheduledEndAt;
   liveClass.status = nextStatus;
@@ -1307,9 +1554,12 @@ export const scheduleLiveClassService = async (
   await validateLiveClassReferences({
     instituteId,
     course_id: liveClass.course_id,
+    courseIds: liveClass.courseIds,
     subject_id: liveClass.subject_id,
     batch_id: liveClass.batch_id,
     facultyId: liveClass.facultyId,
+    conductorIds: liveClass.conductorIds,
+    audience: liveClass.audience,
   });
 
   await checkScheduleConflicts({
