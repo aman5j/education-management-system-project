@@ -4,10 +4,16 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
+  LIVE_CLASSES_ROUTE_PERMISSIONS,
   canAccessPermissionSpec,
+  getUserPermissions,
   hasAnyPermission,
   hasPermission,
 } from "../src/utils/permissions.js";
+import {
+  STAFF_ROUTE_PERMISSIONS,
+  evaluateStaffRouteAccess,
+} from "../src/components/auth/staffRoutePermissions.js";
 import {
   buildFormStateFromLiveClass,
   formatAudienceSummary,
@@ -411,4 +417,125 @@ test("Package C viewer role badges, backend-driven row permissions, and option-p
   assert.match(studentSrc, /typeof item\.canJoin === "boolean"/);
   assert.match(studentSrc, /formatCourseSummary/);
   assert.match(studentSrc, /formatConductorSummary/);
+});
+
+test("StaffRouteGuard allows Teacher with any accepted Live Classes permission and denies unauthorized or inactive roles", async () => {
+  const makeStaff = (permissions, { isActive = true } = {}) => ({
+    id: "teacher-1",
+    role: "staff",
+    assignedRole: {
+      id: "role-teacher",
+      name: "teacher",
+      label: "Teacher",
+      isActive,
+      permissions,
+    },
+  });
+
+  // 1-4: Teacher with view, create, conduct, join, or manage can open /staff/live-classes
+  for (const perm of LIVE_CLASSES_ROUTE_PERMISSIONS) {
+    const teacher = makeStaff([perm]);
+    assert.deepEqual(evaluateStaffRouteAccess(teacher, "/staff/live-classes"), {
+      allowed: true,
+      reason: null,
+    });
+    assert.deepEqual(evaluateStaffRouteAccess(teacher, "/staff/live-classes/"), {
+      allowed: true,
+      reason: null,
+    });
+  }
+
+  // Teacher with view + create + conduct + join can open page and still does not get manage
+  const fullTeacher = makeStaff([
+    "live_classes.view",
+    "live_classes.create",
+    "live_classes.conduct",
+    "live_classes.join",
+  ]);
+  assert.equal(
+    evaluateStaffRouteAccess(fullTeacher, "/staff/live-classes").allowed,
+    true
+  );
+  assert.equal(hasPermission(fullTeacher, "live_classes.manage"), false);
+
+  // 7: Teacher without any accepted Live Classes permission is denied
+  for (const perms of [[], ["notes.view"], ["attendance.view"]]) {
+    const access = evaluateStaffRouteAccess(
+      makeStaff(perms),
+      "/staff/live-classes"
+    );
+    assert.equal(access.allowed, false);
+    assert.equal(access.reason, "missing_permission");
+  }
+
+  // 8: Inactive or invalid assigned roles remain denied even with live_classes.* permissions
+  assert.deepEqual(
+    evaluateStaffRouteAccess(
+      makeStaff(["live_classes.view", "live_classes.create"], { isActive: false }),
+      "/staff/live-classes"
+    ),
+    { allowed: false, reason: "role_missing_or_inactive" }
+  );
+  assert.deepEqual(
+    evaluateStaffRouteAccess(
+      { id: "teacher-2", role: "staff", assignedRole: null },
+      "/staff/live-classes"
+    ),
+    { allowed: false, reason: "role_missing_or_inactive" }
+  );
+  assert.deepEqual(
+    evaluateStaffRouteAccess(
+      {
+        id: "teacher-3",
+        role: "staff",
+        assignedRole: { permissions: ["live_classes.view"] },
+      },
+      "/staff/live-classes"
+    ),
+    { allowed: false, reason: "role_missing_or_inactive" }
+  );
+  assert.deepEqual(
+    getUserPermissions(
+      makeStaff(["live_classes.view", "live_classes.create"], { isActive: false })
+    ),
+    []
+  );
+
+  // 10: Non-staff (student/admin) cannot enter /staff routes via StaffRouteGuard,
+  // while admin retains full permission helpers and student does not.
+  assert.equal(
+    evaluateStaffRouteAccess({ id: "stu-1", role: "student" }, "/staff/live-classes")
+      .allowed,
+    false
+  );
+  assert.equal(
+    evaluateStaffRouteAccess({ id: "adm-1", role: "admin" }, "/staff/live-classes")
+      .allowed,
+    false
+  );
+  assert.equal(
+    hasAnyPermission({ role: "admin" }, LIVE_CLASSES_ROUTE_PERMISSIONS),
+    true
+  );
+  assert.equal(
+    hasAnyPermission({ role: "student" }, LIVE_CLASSES_ROUTE_PERMISSIONS),
+    false
+  );
+
+  // Verify StaffRouteGuard, PermissionRoute, and Sidebar wire up the same guard rules
+  const [guardSrc, permRouteSrc, sidebarSrc] = await Promise.all([
+    fs.readFile(path.resolve("src/components/auth/StaffRouteGuard.jsx"), "utf8"),
+    fs.readFile(path.resolve("src/components/auth/PermissionRoute.jsx"), "utf8"),
+    fs.readFile(path.resolve("src/layout/Sidebar.jsx"), "utf8"),
+  ]);
+
+  assert.match(guardSrc, /evaluateStaffRouteAccess/);
+  assert.match(permRouteSrc, /assignedRole\.isActive\s*!==\s*true/);
+  assert.match(sidebarSrc, /assignedRole\?\.isActive\s*===\s*true/);
+
+  const liveClassRule = STAFF_ROUTE_PERMISSIONS.find(([pattern]) =>
+    pattern.test("/staff/live-classes")
+  );
+  assert.ok(liveClassRule);
+  assert.deepEqual(liveClassRule[1], LIVE_CLASSES_ROUTE_PERMISSIONS);
 });

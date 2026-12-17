@@ -34,7 +34,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import instituteSettingsService from "../services/instituteSettingsService";
 import { getAssetUrl } from "../utils/assetUrl";
-import { canAccessPermissionSpec } from "../utils/permissions";
+import { canAccessPermissionSpec, getUserPermissions } from "../utils/permissions";
 import "./Sidebar.css";
 
 const DEFAULT_INSTITUTE_LOGO = "/Default%20Institute%20logo.png";
@@ -277,9 +277,8 @@ const getVisibleSections = (user, dashboardPath) => {
   if (user?.role === "admin") return menuSections;
 
   if (user?.role === "staff") {
-    const permissions = Array.isArray(user?.assignedRole?.permissions)
-      ? user.assignedRole.permissions
-      : [];
+    const permissions =
+      user?.assignedRole?.isActive === true ? getUserPermissions(user) : [];
 
     return menuSections
       .map((section) => ({

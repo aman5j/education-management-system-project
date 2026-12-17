@@ -6,10 +6,15 @@ import ProtectedRoute from "./ProtectedRoute";
 
 const PermissionRoute = ({ permission, anyPermissions, children }) => {
   const { user } = useAuth();
+  const hasInvalidStaffRole =
+    user?.role === "staff" &&
+    (!user?.assignedRole || user.assignedRole.isActive !== true);
+
   const isAllowed =
-    Array.isArray(anyPermissions) && anyPermissions.length > 0
+    !hasInvalidStaffRole &&
+    (Array.isArray(anyPermissions) && anyPermissions.length > 0
       ? hasAnyPermission(user, anyPermissions)
-      : hasPermission(user, permission);
+      : hasPermission(user, permission));
 
   return (
     <ProtectedRoute>
