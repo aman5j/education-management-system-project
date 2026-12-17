@@ -3,6 +3,7 @@ import {
   FiCalendar,
   FiCheckCircle,
   FiClock,
+  FiEdit2,
   FiExternalLink,
   FiEye,
   FiLayers,
@@ -11,6 +12,8 @@ import {
   FiRadio,
   FiRefreshCw,
   FiSearch,
+  FiSend,
+  FiSlash,
   FiSquare,
   FiVideo,
 } from "react-icons/fi";
@@ -18,6 +21,7 @@ import {
 import Pagination from "../../components/common/Pagination";
 import { useAuth } from "../../context/AuthContext";
 import {
+  cancelLiveClass,
   createLiveClass,
   endLiveClass,
   getLiveClass,
@@ -25,18 +29,26 @@ import {
   getLiveClassFacultyOptions,
   getLiveClasses,
   joinLiveClass,
+  provisionLiveClassMeeting,
+  scheduleLiveClass,
   startLiveClass,
+  updateLiveClass,
 } from "../../services/liveClassService";
 import notification, { getApiErrorMessage } from "../../utils/notification";
-import { hasPermission } from "../../utils/permissions";
+import { hasAnyPermission, hasPermission } from "../../utils/permissions";
+import CancelLiveClassModal from "../admin/liveClasses/CancelLiveClassModal";
 import LiveClassFormModal from "../admin/liveClasses/LiveClassFormModal";
 import ViewLiveClassModal from "../admin/liveClasses/ViewLiveClassModal";
 import {
   DEFAULT_LIVE_CLASS_SUMMARY,
   DEFAULT_PAGINATION,
   buildLocalDateBoundsUtc,
+  formatAudienceSummary,
+  formatConductorSummary,
+  formatCourseSummary,
   formatProviderLabel,
   formatScheduleDateTime,
+  getClassRowPermissions,
   getProvisioningMeta,
   getResponseData,
   getStartWindowState,
@@ -53,6 +65,13 @@ export default function StaffLiveClasses() {
   const canManage = hasPermission(user, "live_classes.manage");
   const canConduct =
     hasPermission(user, "live_classes.conduct") || canManage;
+  const canJoinRole = hasPermission(user, "live_classes.join");
+  const canViewList = hasAnyPermission(user, [
+    "live_classes.view",
+    "live_classes.conduct",
+    "live_classes.join",
+    "live_classes.manage",
+  ]);
 
   const [liveClasses, setLiveClasses] = useState([]);
   const [summary, setSummary] = useState(DEFAULT_LIVE_CLASS_SUMMARY);
@@ -75,11 +94,13 @@ export default function StaffLiveClasses() {
   const [saving, setSaving] = useState(false);
   const [actionId, setActionId] = useState("");
   const [viewingClass, setViewingClass] = useState(null);
+  const [editingClass, setEditingClass] = useState(null);
+  const [cancellingClass, setCancellingClass] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [blockedSession, setBlockedSession] = useState(null);
 
   const loadReferenceData = useCallback(async () => {
-    if (!canCreate) return;
+    if (!canCreate && !canManage) return;
 
     try {
       const [academicRes, facultyRes] = await Promise.all([
@@ -103,9 +124,13 @@ export default function StaffLiveClasses() {
     } catch (error) {
       notification.error(getApiErrorMessage(error));
     }
-  }, [canCreate]);
+  }, [canCreate, canManage]);
 
   const loadLiveClasses = useCallback(async () => {
+    if (!canViewList) {
+      setLiveClasses([]);
+      return;
+    }
     setLoading(true);
     try {
       const params = { page, limit };
@@ -134,7 +159,7 @@ export default function StaffLiveClasses() {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, statusFilter, debouncedSearch, dateFilter]);
+  }, [canViewList, page, limit, statusFilter, debouncedSearch, dateFilter]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -205,20 +230,138 @@ export default function StaffLiveClasses() {
     }
   };
 
-  const handleCreateSubmit = async (payload) => {
+  const handleOpenCreate = () => {
+    setEditingClass(null);
+    setFormOpen(true);
+  };
+
+  const handleOpenEdit = async (item) => {
+    if (actionId) return;
+    setActionId(item.id);
+    try {
+      const response = await getLiveClass(item.id);
+      const data = getResponseData(response);
+      setEditingClass(data?.liveClass || item);
+      setFormOpen(true);
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+    } finally {
+      setActionId("");
+    }
+  };
+
+  const handleFormSubmit = async (payload) => {
+    if (saving) return;
     setSaving(true);
     try {
-      await createLiveClass(payload);
-      notification.success(
-        payload.status === "Scheduled"
-          ? "Live class scheduled successfully."
-          : "Live class saved as draft."
-      );
+      if (editingClass) {
+        await updateLiveClass(editingClass.id, payload);
+        notification.success("Live class updated successfully.");
+      } else {
+        await createLiveClass(payload);
+        notification.success(
+          payload.status === "Scheduled"
+            ? "Live class scheduled successfully."
+            : "Live class saved as draft."
+        );
+      }
       setFormOpen(false);
+      setEditingClass(null);
       await loadLiveClasses();
     } catch (error) {
       notification.error(getApiErrorMessage(error));
       await loadLiveClasses();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleStartNow = async (payload) => {
+    if (saving) return;
+    setSaving(true);
+    let savedClass = null;
+    try {
+      if (editingClass) {
+        const res = await updateLiveClass(editingClass.id, {
+          ...payload,
+          status: "Scheduled",
+        });
+        savedClass = getResponseData(res)?.liveClass;
+      } else {
+        const res = await createLiveClass({
+          ...payload,
+          status: "Scheduled",
+        });
+        savedClass = getResponseData(res)?.liveClass;
+      }
+
+      if (!savedClass?.id) {
+        throw new Error("Unable to schedule live class before starting.");
+      }
+
+      if (savedClass.meetingProvisioning?.status !== "ready") {
+        const provRes = await provisionLiveClassMeeting(savedClass.id);
+        savedClass = getResponseData(provRes)?.liveClass || savedClass;
+      }
+
+      if (savedClass.meetingProvisioning?.status !== "ready") {
+        throw new Error(
+          "Google Meet space is not ready yet. The class remains Scheduled."
+        );
+      }
+
+      const startRes = await startLiveClass(savedClass.id);
+      const startData = getResponseData(startRes);
+      notification.success("Live class started. Opening Google Meet...");
+      setFormOpen(false);
+      setEditingClass(null);
+      launchMeetingSession(
+        startData?.liveClass || savedClass,
+        startData?.meetingSession
+      );
+      await loadLiveClasses();
+    } catch (error) {
+      const message = getApiErrorMessage(error);
+      if (savedClass?.id) {
+        setFormOpen(false);
+        setEditingClass(null);
+        notification.warning(
+          `Class was scheduled, but could not start immediately: ${message}`
+        );
+      } else {
+        notification.error(message);
+      }
+      await loadLiveClasses();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleScheduleDraft = async (item) => {
+    if (actionId) return;
+    setActionId(item.id);
+    try {
+      await scheduleLiveClass(item.id);
+      notification.success("Live class scheduled successfully.");
+      await loadLiveClasses();
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
+      await loadLiveClasses();
+    } finally {
+      setActionId("");
+    }
+  };
+
+  const handleConfirmCancel = async (item, reason) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await cancelLiveClass(item.id, reason);
+      notification.success("Live class cancelled.");
+      setCancellingClass(null);
+      await loadLiveClasses();
+    } catch (error) {
+      notification.error(getApiErrorMessage(error));
     } finally {
       setSaving(false);
     }
@@ -328,23 +471,31 @@ export default function StaffLiveClasses() {
 
         <div className="staff-lc__header-actions">
           <span className="staff-lc__scope-badge">
-            {canManage ? "Institute-wide access" : "Assigned classes only"}
+            {canManage
+              ? "Institute-wide access"
+              : canConduct
+                ? "Assigned classes"
+                : canJoinRole
+                  ? "Invited attendee access"
+                  : "Create access"}
           </span>
 
-          <button
-            type="button"
-            className="lc-btn"
-            onClick={loadLiveClasses}
-            disabled={loading}
-          >
-            <FiRefreshCw className={loading ? "lc-spin" : ""} /> Refresh
-          </button>
+          {canViewList && (
+            <button
+              type="button"
+              className="lc-btn"
+              onClick={loadLiveClasses}
+              disabled={loading}
+            >
+              <FiRefreshCw className={loading ? "lc-spin" : ""} /> Refresh
+            </button>
+          )}
 
           {canCreate && (
             <button
               type="button"
               className="lc-btn lc-primary"
-              onClick={() => setFormOpen(true)}
+              onClick={handleOpenCreate}
             >
               <FiPlus /> Create Live Class
             </button>
@@ -499,7 +650,16 @@ export default function StaffLiveClasses() {
           </div>
         </div>
 
-        {loading ? (
+        {!canViewList ? (
+          <div className="lc-empty">
+            <FiVideo />
+            <strong>Create Live Class Access Enabled</strong>
+            <span>
+              Your role allows creating new live classes. Viewing class lists
+              requires view, conduct, join, or manage permission.
+            </span>
+          </div>
+        ) : loading ? (
           <div className="lc-empty">Loading your live classes...</div>
         ) : liveClasses.length === 0 ? (
           <div className="lc-empty">
@@ -507,34 +667,38 @@ export default function StaffLiveClasses() {
             <strong>
               {statusFilter || debouncedSearch || dateFilter
                 ? "No matching live classes"
-                : "No live classes assigned to you"}
+                : "No live classes available for your account"}
             </strong>
             <span>
               {statusFilter || debouncedSearch || dateFilter
                 ? "Try clearing filters or switching tabs."
-                : "Upcoming, live, and completed classes assigned to you will appear here."}
+                : canCreate
+                  ? "Click Create Live Class to schedule a session, or wait for sessions assigned to you."
+                  : "Upcoming, live, and completed classes you can conduct or join will appear here."}
             </span>
           </div>
         ) : (
           <div className="staff-lc__list">
             {liveClasses.map((item) => {
               const busy = actionId === item.id;
+              const editable = ["Draft", "Scheduled"].includes(item.status);
               const provMeta = getProvisioningMeta(item);
               const isGoogleMeet = item.provider === "google_meet";
               const isReady = provMeta.status === "ready";
               const windowState = getStartWindowState(item, nowTick);
+              const rowPerms = getClassRowPermissions(user, item);
               const canStartNow =
-                canConduct &&
+                rowPerms.canStartClass &&
                 item.status === "Scheduled" &&
                 isGoogleMeet &&
                 isReady &&
                 windowState.canStart;
               const canJoinNow =
-                canConduct &&
+                rowPerms.canJoinClass &&
                 item.status === "Live" &&
                 isGoogleMeet &&
                 isReady;
-              const canEndNow = canConduct && item.status === "Live";
+              const canEndNow = rowPerms.canEndClass && item.status === "Live";
 
               return (
                 <article key={item.id} className="staff-lc__item">
@@ -557,14 +721,21 @@ export default function StaffLiveClasses() {
 
                     <div className="staff-lc__meta">
                       <span>
-                        <strong>Course:</strong> {item.course?.title || "—"}
+                        <strong>Courses:</strong> {formatCourseSummary(item)}
                       </span>
                       <span>
                         <strong>Subject:</strong>{" "}
-                        {item.subject?.name || "General course session"}
+                        {item.subject?.name || "Optional"}
                       </span>
                       <span>
-                        <strong>Batch:</strong> {item.batch?.name || "—"}
+                        <strong>Batch:</strong> {item.batch?.name || "Optional"}
+                      </span>
+                      <span>
+                        <strong>Conductors:</strong>{" "}
+                        {formatConductorSummary(item)}
+                      </span>
+                      <span>
+                        <strong>Audience:</strong> {formatAudienceSummary(item)}
                       </span>
                       <span>
                         <strong>Provider:</strong>{" "}
@@ -628,7 +799,29 @@ export default function StaffLiveClasses() {
                       <FiEye /> View
                     </button>
 
-                    {canConduct &&
+                    {canManage && editable && (
+                      <button
+                        type="button"
+                        className="tablebtn accept"
+                        onClick={() => handleOpenEdit(item)}
+                        disabled={busy || Boolean(actionId)}
+                      >
+                        <FiEdit2 /> Edit
+                      </button>
+                    )}
+
+                    {canManage && item.status === "Draft" && (
+                      <button
+                        type="button"
+                        className="tablebtn pending"
+                        onClick={() => handleScheduleDraft(item)}
+                        disabled={busy || Boolean(actionId)}
+                      >
+                        <FiSend /> Schedule
+                      </button>
+                    )}
+
+                    {rowPerms.canStartClass &&
                       item.status === "Scheduled" &&
                       isGoogleMeet && (
                         <button
@@ -670,6 +863,17 @@ export default function StaffLiveClasses() {
                         <FiSquare /> End Class
                       </button>
                     )}
+
+                    {canManage && editable && (
+                      <button
+                        type="button"
+                        className="tablebtn cancle"
+                        onClick={() => setCancellingClass(item)}
+                        disabled={busy || Boolean(actionId)}
+                      >
+                        <FiSlash /> Cancel
+                      </button>
+                    )}
                   </div>
                 </article>
               );
@@ -698,24 +902,41 @@ export default function StaffLiveClasses() {
         </div>
       </section>
 
-      {canCreate && (
+      {(canCreate || canManage) && (
         <LiveClassFormModal
           open={formOpen}
-          onClose={() => setFormOpen(false)}
-          onSubmit={handleCreateSubmit}
+          editingClass={editingClass}
+          onClose={() => {
+            if (!saving) {
+              setFormOpen(false);
+              setEditingClass(null);
+            }
+          }}
+          onSubmit={handleFormSubmit}
+          onStartNow={handleStartNow}
           saving={saving}
           courses={courses}
           batches={batches}
           facultyOptions={facultyOptions}
           canAssignOthers={canAssignOthers}
-          canScheduleDirectly={canManage}
+          canConduct={canConduct}
           currentUserId={user?._id || user?.id}
+          currentUserName={user?.name}
         />
       )}
 
       <ViewLiveClassModal
         liveClass={viewingClass}
         onClose={() => setViewingClass(null)}
+      />
+
+      <CancelLiveClassModal
+        liveClass={cancellingClass}
+        saving={saving}
+        onClose={() => {
+          if (!saving) setCancellingClass(null);
+        }}
+        onConfirm={handleConfirmCancel}
       />
     </main>
   );

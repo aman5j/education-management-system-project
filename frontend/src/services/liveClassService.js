@@ -21,6 +21,16 @@ export const getLiveClassAcademicOptions = () =>
     silent: true,
   });
 
+export const searchLiveClassStudentOptions = (params = {}) =>
+  api.get("/students", {
+    params: {
+      status: "active",
+      limit: 20,
+      ...params,
+    },
+    silent: true,
+  });
+
 export const getLiveClass = (id) =>
   api.get(`/live-classes/${id}`, {
     silent: true,

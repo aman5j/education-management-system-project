@@ -36,6 +36,7 @@ const GROUP_LABELS = {
   website: "Website Management",
   reports: "Reports",
   expenses: "Expenses",
+  live_classes: "Live Classes",
   settings: "Settings",
 };
 

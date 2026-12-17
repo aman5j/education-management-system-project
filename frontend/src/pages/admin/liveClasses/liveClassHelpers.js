@@ -1,13 +1,56 @@
+import { hasPermission } from "../../../utils/permissions.js";
+
 export const EMPTY_LIVE_CLASS_FORM = {
   title: "",
   description: "",
-  course_id: "",
+  courseIds: [],
   subject_id: "",
   batch_id: "",
-  facultyId: "",
+  conductorIds: [],
+  studentMode: "all",
+  studentIds: [],
+  facultyMode: "none",
+  facultyIds: [],
   scheduledStartAt: "",
   scheduledEndAt: "",
 };
+
+export const STUDENT_AUDIENCE_MODE_OPTIONS = [
+  {
+    value: "all",
+    label: "All active students",
+    description: "Every active student in the institute can view and join.",
+  },
+  {
+    value: "selected",
+    label: "Selected students",
+    description: "Search and choose specific active, admitted students.",
+  },
+  {
+    value: "academic",
+    label: "Academic audience",
+    description:
+      "Target students with an active admission in the selected courses and/or batch.",
+  },
+];
+
+export const FACULTY_AUDIENCE_MODE_OPTIONS = [
+  {
+    value: "none",
+    label: "None",
+    description: "Only assigned conductors can join.",
+  },
+  {
+    value: "all",
+    label: "All eligible faculty/staff",
+    description: "Active staff with join permission can attend (read-only join).",
+  },
+  {
+    value: "selected",
+    label: "Selected faculty/staff",
+    description: "Invite specific faculty/staff as attendees (never conductors).",
+  },
+];
 
 export const DEFAULT_LIVE_CLASS_SUMMARY = {
   total: 0,
@@ -29,6 +72,404 @@ export const getResponseData = (response) =>
   response?.data?.data ?? response?.data ?? {};
 
 export const getId = (item) => String(item?._id || item?.id || item || "");
+
+export const uniqueIds = (values = []) => {
+  const seen = new Set();
+  const result = [];
+  for (const val of values) {
+    const id = getId(val).trim();
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  return result;
+};
+
+export const getEffectiveCourseIds = (item) => {
+  if (!item) return [];
+  const list = Array.isArray(item.courseIds)
+    ? uniqueIds(item.courseIds)
+    : Array.isArray(item.courses)
+      ? uniqueIds(item.courses)
+      : [];
+  if (list.length > 0) return list;
+
+  const legacyId = getId(item.course?.id || item.course_id);
+  return legacyId ? [legacyId] : [];
+};
+
+export const getEffectiveConductorIds = (item) => {
+  if (!item) return [];
+  const list = Array.isArray(item.conductorIds)
+    ? uniqueIds(item.conductorIds)
+    : Array.isArray(item.conductors)
+      ? uniqueIds(item.conductors)
+      : [];
+  const primaryId = getId(item.faculty?.id || item.facultyId);
+  return uniqueIds([primaryId, ...list].filter(Boolean));
+};
+
+export const buildFormStateFromLiveClass = (
+  editingClass,
+  { canAssignOthers = false, currentUserId = "", facultyOptions = [] } = {}
+) => {
+  if (editingClass) {
+    const courseIds = getEffectiveCourseIds(editingClass);
+    const conductorIds = getEffectiveConductorIds(editingClass);
+    const hasAudience = Boolean(editingClass.audience);
+
+    return {
+      title: editingClass.title || "",
+      description: editingClass.description || "",
+      courseIds,
+      subject_id: getId(editingClass.subject?.id || editingClass.subject_id),
+      batch_id: getId(editingClass.batch?.id || editingClass.batch_id),
+      conductorIds,
+      studentMode: hasAudience ? editingClass.audience.studentMode || "" : "",
+      studentIds: hasAudience
+        ? uniqueIds(editingClass.audience.studentIds || [])
+        : [],
+      facultyMode: hasAudience ? editingClass.audience.facultyMode || "" : "",
+      facultyIds: hasAudience
+        ? uniqueIds(editingClass.audience.facultyIds || [])
+        : [],
+      scheduledStartAt: toDateTimeLocal(editingClass.scheduledStartAt),
+      scheduledEndAt: toDateTimeLocal(editingClass.scheduledEndAt),
+    };
+  }
+
+  const selfId = currentUserId ? String(currentUserId) : "";
+  const defaultConductorIds = !canAssignOthers
+    ? selfId
+      ? [selfId]
+      : facultyOptions[0]?.id
+        ? [String(facultyOptions[0].id)]
+        : []
+    : selfId && facultyOptions.some((f) => String(f.id) === selfId)
+      ? [selfId]
+      : facultyOptions.length === 1
+        ? [String(facultyOptions[0].id)]
+        : [];
+
+  return {
+    ...EMPTY_LIVE_CLASS_FORM,
+    conductorIds: defaultConductorIds,
+  };
+};
+
+export const getAvailableSubjectOptions = (
+  courses = [],
+  selectedCourseIds = [],
+  editingClass = null
+) => {
+  const selectedSet = new Set(uniqueIds(selectedCourseIds));
+  const sourceCourses =
+    selectedSet.size > 0
+      ? courses.filter((course) => selectedSet.has(getId(course)))
+      : courses.filter((course) => course?.status !== "Archived");
+
+  const map = new Map();
+  for (const course of sourceCourses) {
+    const list = Array.isArray(course?.subjects) ? course.subjects : [];
+    for (const subject of list) {
+      if (!subject) continue;
+      if (subject.status && subject.status !== "Active") continue;
+      const id = getId(subject);
+      if (id && !map.has(id)) {
+        map.set(id, subject);
+      }
+    }
+  }
+
+  if (
+    editingClass?.subject?.id &&
+    !map.has(String(editingClass.subject.id)) &&
+    selectedSet.size === 0
+  ) {
+    map.set(String(editingClass.subject.id), {
+      _id: editingClass.subject.id,
+      id: editingClass.subject.id,
+      subjectName: editingClass.subject.name || "Selected Subject",
+      subjectCode: editingClass.subject.code || "",
+      status: "Active",
+    });
+  }
+
+  return Array.from(map.values());
+};
+
+export const getAvailableBatchOptions = (
+  allBatches = [],
+  selectedCourseIds = [],
+  editingClass = null
+) => {
+  const selectedSet = new Set(uniqueIds(selectedCourseIds));
+  const editingBatchId = getId(editingClass?.batch?.id || editingClass?.batch_id);
+
+  return allBatches.filter((batch) => {
+    const batchId = getId(batch);
+    if (batch?.status === "Closed" && batchId !== editingBatchId) {
+      return false;
+    }
+    if (selectedSet.size === 0) return true;
+    return selectedSet.has(getId(batch.course_id));
+  });
+};
+
+export const reconcileCourseDependentSelections = ({
+  nextCourseIds = [],
+  courses = [],
+  allBatches = [],
+  currentSubjectId = "",
+  currentBatchId = "",
+  editingClass = null,
+}) => {
+  const normalizedCourseIds = uniqueIds(nextCourseIds);
+  if (normalizedCourseIds.length === 0) {
+    return {
+      subject_id: currentSubjectId,
+      batch_id: currentBatchId,
+    };
+  }
+
+  const nextSubjects = getAvailableSubjectOptions(
+    courses,
+    normalizedCourseIds,
+    editingClass
+  );
+  const nextBatches = getAvailableBatchOptions(
+    allBatches,
+    normalizedCourseIds,
+    editingClass
+  );
+
+  const subjectValid = nextSubjects.some(
+    (subject) => getId(subject) === String(currentSubjectId)
+  );
+  const batchValid = nextBatches.some(
+    (batch) => getId(batch) === String(currentBatchId)
+  );
+
+  return {
+    subject_id: subjectValid ? currentSubjectId : "",
+    batch_id: batchValid ? currentBatchId : "",
+  };
+};
+
+export const validateAndBuildLiveClassPayload = (
+  form,
+  {
+    editingClass = null,
+    canAssignOthers = false,
+    currentUserId = "",
+    targetStatus = "",
+    audienceTouched = false,
+  } = {}
+) => {
+  const title = (form.title || "").trim();
+  if (title.length < 2 || title.length > 200) {
+    return {
+      error: "Class title must contain between 2 and 200 characters.",
+    };
+  }
+
+  const description = (form.description || "").trim();
+  if (description.length > 5000) {
+    return {
+      error: "Description cannot exceed 5000 characters.",
+    };
+  }
+
+  const courseIds = uniqueIds(form.courseIds || []);
+  const subject_id = form.subject_id ? String(form.subject_id).trim() : null;
+  const batch_id = form.batch_id ? String(form.batch_id).trim() : null;
+
+  const selfId = currentUserId ? String(currentUserId) : "";
+  const effectiveConductorIds = canAssignOthers
+    ? uniqueIds(form.conductorIds || [])
+    : selfId
+      ? [selfId]
+      : uniqueIds(form.conductorIds || []);
+
+  if (effectiveConductorIds.length === 0) {
+    return {
+      error: "Please select at least one conductor for this live class.",
+    };
+  }
+
+  if (!form.scheduledStartAt || !form.scheduledEndAt) {
+    return {
+      error: "Scheduled start and end date/time are required.",
+    };
+  }
+
+  const startDate = new Date(form.scheduledStartAt);
+  const endDate = new Date(form.scheduledEndAt);
+
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+    return {
+      error: "Please enter valid start and end date/time values.",
+    };
+  }
+
+  if (endDate <= startDate) {
+    return {
+      error: "Scheduled end date/time must be after start date/time.",
+    };
+  }
+
+  const isLegacyWithoutAudience =
+    Boolean(editingClass) && !editingClass.audience && !audienceTouched;
+
+  let audiencePayload;
+  if (!isLegacyWithoutAudience) {
+    const studentMode = form.studentMode || "";
+    const facultyMode = form.facultyMode || "";
+    const studentIds =
+      studentMode === "selected" ? uniqueIds(form.studentIds || []) : [];
+    const facultyIds =
+      facultyMode === "selected" ? uniqueIds(form.facultyIds || []) : [];
+
+    if (studentMode === "selected" && studentIds.length === 0) {
+      return {
+        error: "Please select at least one student for Selected Students mode.",
+      };
+    }
+
+    if (
+      studentMode === "academic" &&
+      courseIds.length === 0 &&
+      !batch_id
+    ) {
+      return {
+        error:
+          "Academic student audience requires at least one selected course or batch.",
+      };
+    }
+
+    if (facultyMode === "selected" && facultyIds.length === 0) {
+      return {
+        error:
+          "Please select at least one faculty/staff member for Selected Faculty audience mode.",
+      };
+    }
+
+    if (studentMode || facultyMode) {
+      audiencePayload = {
+        ...(studentMode ? { studentMode, studentIds } : {}),
+        ...(facultyMode ? { facultyMode, facultyIds } : {}),
+      };
+    }
+  }
+
+  const payload = {
+    title,
+    description,
+    courseIds,
+    course_id: courseIds.length === 1 ? courseIds[0] : null,
+    subject_id,
+    batch_id,
+    conductorIds: effectiveConductorIds,
+    facultyId: effectiveConductorIds[0],
+    scheduledStartAt: startDate.toISOString(),
+    scheduledEndAt: endDate.toISOString(),
+    ...(audiencePayload !== undefined ? { audience: audiencePayload } : {}),
+    ...(targetStatus ? { status: targetStatus } : {}),
+  };
+
+  return { payload };
+};
+
+export const isUserConductorForClass = (user, item) => {
+  if (!user || !item) return false;
+  const userId = String(user._id || user.id || "");
+  if (!userId) return false;
+  return getEffectiveConductorIds(item).includes(userId);
+};
+
+export const isUserFacultyAttendeeForClass = (user, item) => {
+  if (!user || !item?.audience) return false;
+  const userId = String(user._id || user.id || "");
+  if (!userId) return false;
+
+  if (item.audience.facultyMode === "all") return true;
+  if (item.audience.facultyMode === "selected") {
+    return uniqueIds(item.audience.facultyIds || []).includes(userId);
+  }
+  return false;
+};
+
+export const getClassRowPermissions = (user, item) => {
+  const canManage = hasPermission(user, "live_classes.manage");
+  const hasConduct = hasPermission(user, "live_classes.conduct");
+  const hasJoin = hasPermission(user, "live_classes.join");
+  const isConductor = isUserConductorForClass(user, item);
+  const isAttendee = isUserFacultyAttendeeForClass(user, item);
+
+  return {
+    canManage,
+    isConductor,
+    isAttendee,
+    canStartClass: canManage || (hasConduct && isConductor),
+    canJoinClass:
+      canManage ||
+      (hasConduct && isConductor) ||
+      (hasJoin && isAttendee),
+    canEndClass: canManage || (hasConduct && isConductor),
+  };
+};
+
+export const formatCourseSummary = (item) => {
+  if (!item) return "—";
+  if (Array.isArray(item.courses) && item.courses.length > 0) {
+    return item.courses
+      .map((course) => course.title)
+      .filter(Boolean)
+      .join(", ");
+  }
+  return item.course?.title || "No course selected";
+};
+
+export const formatConductorSummary = (item) => {
+  if (!item) return "—";
+  if (Array.isArray(item.conductors) && item.conductors.length > 0) {
+    return item.conductors
+      .map((conductor) => conductor.name)
+      .filter(Boolean)
+      .join(", ");
+  }
+  return item.faculty?.name || "—";
+};
+
+export const formatAudienceSummary = (item) => {
+  if (!item?.audience) {
+    return "Legacy (course/batch admissions)";
+  }
+
+  const { studentMode, studentIds = [], facultyMode, facultyIds = [] } =
+    item.audience;
+
+  const studentText =
+    studentMode === "all"
+      ? "All students"
+      : studentMode === "selected"
+        ? `${studentIds.length} selected student${studentIds.length === 1 ? "" : "s"}`
+        : studentMode === "academic"
+          ? "Academic scope"
+          : "Unspecified";
+
+  const facultyText =
+    facultyMode === "all"
+      ? "All faculty"
+      : facultyMode === "selected"
+        ? `${facultyIds.length} faculty attendee${facultyIds.length === 1 ? "" : "s"}`
+        : facultyMode === "none"
+          ? "No extra faculty"
+          : "Unspecified";
+
+  return `${studentText} • ${facultyText}`;
+};
 
 export const toDateTimeLocal = (value) => {
   if (!value) return "";

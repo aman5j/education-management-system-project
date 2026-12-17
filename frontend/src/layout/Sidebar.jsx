@@ -222,7 +222,9 @@ const PATH_PERMISSION_MAP = {
   "/admin/assignments": "assignments.view",
   "/admin/live-classes": [
     "live_classes.view",
+    "live_classes.create",
     "live_classes.conduct",
+    "live_classes.join",
     "live_classes.manage",
   ],
   "/admin/support": "settings.manage",

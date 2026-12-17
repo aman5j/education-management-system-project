@@ -1,5 +1,8 @@
 import { FiX } from "react-icons/fi";
 import {
+  formatAudienceSummary,
+  formatConductorSummary,
+  formatCourseSummary,
   formatProviderLabel,
   formatScheduleDateTime,
   getProvisioningMeta,
@@ -10,6 +13,18 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
   if (!liveClass) return null;
 
   const provMeta = getProvisioningMeta(liveClass);
+  const courseList =
+    Array.isArray(liveClass.courses) && liveClass.courses.length > 0
+      ? liveClass.courses
+      : liveClass.course
+        ? [liveClass.course]
+        : [];
+  const conductorList =
+    Array.isArray(liveClass.conductors) && liveClass.conductors.length > 0
+      ? liveClass.conductors
+      : liveClass.faculty
+        ? [liveClass.faculty]
+        : [];
 
   return (
     <div
@@ -49,8 +64,10 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
         <div className="lc-modal-body">
           <div className="lc-detail-grid">
             <div className="lc-detail-item">
-              <span>Course</span>
-              <strong>{liveClass.course?.title || "—"}</strong>
+              <span>
+                {courseList.length > 1 ? "Courses" : "Course"}
+              </span>
+              <strong>{formatCourseSummary(liveClass)}</strong>
             </div>
 
             <div className="lc-detail-item">
@@ -62,24 +79,28 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
                         ? ` (${liveClass.subject.code})`
                         : ""
                     }`
-                  : "General course session"}
+                  : "Optional / Not restricted"}
               </strong>
             </div>
 
             <div className="lc-detail-item">
               <span>Batch</span>
               <strong>
-                {liveClass.batch?.name || "—"}
+                {liveClass.batch?.name || "Optional / Not restricted"}
                 {liveClass.batch?.status ? ` (${liveClass.batch.status})` : ""}
               </strong>
             </div>
 
             <div className="lc-detail-item">
-              <span>Assigned Faculty</span>
-              <strong>
-                {liveClass.faculty?.name || "—"}
-                {liveClass.faculty?.role ? ` (${liveClass.faculty.role})` : ""}
-              </strong>
+              <span>
+                {conductorList.length > 1 ? "Conductors" : "Conductor"}
+              </span>
+              <strong>{formatConductorSummary(liveClass)}</strong>
+            </div>
+
+            <div className="lc-detail-item is-full">
+              <span>Audience Configuration</span>
+              <strong>{formatAudienceSummary(liveClass)}</strong>
             </div>
 
             <div className="lc-detail-item">

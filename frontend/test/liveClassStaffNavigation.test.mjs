@@ -8,18 +8,43 @@ import {
   hasAnyPermission,
   hasPermission,
 } from "../src/utils/permissions.js";
+import {
+  buildFormStateFromLiveClass,
+  formatAudienceSummary,
+  formatConductorSummary,
+  formatCourseSummary,
+  getAvailableBatchOptions,
+  getAvailableSubjectOptions,
+  getClassRowPermissions,
+  reconcileCourseDependentSelections,
+  validateAndBuildLiveClassPayload,
+} from "../src/pages/admin/liveClasses/liveClassHelpers.js";
 
-const LIVE_CLASSES_ROUTE_PERMS = ["live_classes.view", "live_classes.manage"];
+const LIVE_CLASSES_ROUTE_PERMS = [
+  "live_classes.view",
+  "live_classes.create",
+  "live_classes.conduct",
+  "live_classes.join",
+  "live_classes.manage",
+];
 
-test("frontend permission helpers enforce Staff vs Admin access for Live Classes", () => {
+test("frontend permission helpers enforce Staff vs Admin access for Live Classes including create-only and join-only", () => {
   const adminUser = { role: "admin" };
   const staffViewUser = {
     role: "staff",
     assignedRole: { permissions: ["live_classes.view"] },
   };
-  const staffCreateUser = {
+  const staffCreateOnlyUser = {
     role: "staff",
-    assignedRole: { permissions: ["live_classes.view", "live_classes.create"] },
+    assignedRole: { permissions: ["live_classes.create"] },
+  };
+  const staffJoinOnlyUser = {
+    role: "staff",
+    assignedRole: { permissions: ["live_classes.join"] },
+  };
+  const staffConductUser = {
+    role: "staff",
+    assignedRole: { permissions: ["live_classes.conduct"] },
   };
   const staffManageUser = {
     role: "staff",
@@ -39,22 +64,28 @@ test("frontend permission helpers enforce Staff vs Admin access for Live Classes
   assert.equal(hasPermission(staffViewUser, "live_classes.create"), false);
   assert.equal(hasPermission(staffViewUser, "live_classes.manage"), false);
 
-  assert.equal(hasAnyPermission(staffCreateUser, LIVE_CLASSES_ROUTE_PERMS), true);
-  assert.equal(hasPermission(staffCreateUser, "live_classes.create"), true);
-  assert.equal(hasPermission(staffCreateUser, "live_classes.manage"), false);
+  assert.equal(hasAnyPermission(staffCreateOnlyUser, LIVE_CLASSES_ROUTE_PERMS), true);
+  assert.equal(hasPermission(staffCreateOnlyUser, "live_classes.create"), true);
+  assert.equal(hasPermission(staffCreateOnlyUser, "live_classes.manage"), false);
+  assert.equal(hasPermission(staffCreateOnlyUser, "live_classes.conduct"), false);
 
+  assert.equal(hasAnyPermission(staffJoinOnlyUser, LIVE_CLASSES_ROUTE_PERMS), true);
+  assert.equal(hasPermission(staffJoinOnlyUser, "live_classes.join"), true);
+  assert.equal(hasPermission(staffJoinOnlyUser, "live_classes.create"), false);
+  assert.equal(hasPermission(staffJoinOnlyUser, "live_classes.conduct"), false);
+  assert.equal(hasPermission(staffJoinOnlyUser, "live_classes.manage"), false);
+
+  assert.equal(hasAnyPermission(staffConductUser, LIVE_CLASSES_ROUTE_PERMS), true);
   assert.equal(hasAnyPermission(staffManageUser, LIVE_CLASSES_ROUTE_PERMS), true);
-  assert.equal(hasPermission(staffManageUser, "live_classes.manage"), true);
-
   assert.equal(hasAnyPermission(staffNotesOnly, LIVE_CLASSES_ROUTE_PERMS), false);
   assert.equal(hasAnyPermission(staffNoPermissions, LIVE_CLASSES_ROUTE_PERMS), false);
 
   assert.equal(
-    canAccessPermissionSpec(["live_classes.view"], LIVE_CLASSES_ROUTE_PERMS),
+    canAccessPermissionSpec(["live_classes.create"], LIVE_CLASSES_ROUTE_PERMS),
     true
   );
   assert.equal(
-    canAccessPermissionSpec(["live_classes.manage"], LIVE_CLASSES_ROUTE_PERMS),
+    canAccessPermissionSpec(["live_classes.join"], LIVE_CLASSES_ROUTE_PERMS),
     true
   );
   assert.equal(
@@ -67,7 +98,7 @@ test("frontend permission helpers enforce Staff vs Admin access for Live Classes
   );
 });
 
-test("Sidebar and App.jsx expose Staff Live Classes cleanly without exposing adminOnly routes", async () => {
+test("Sidebar, App.jsx, and RoleManagement expose Live Classes permissions properly", async () => {
   const sidebarSource = await fs.readFile(
     path.resolve(process.cwd(), "src/layout/Sidebar.jsx"),
     "utf8"
@@ -76,28 +107,248 @@ test("Sidebar and App.jsx expose Staff Live Classes cleanly without exposing adm
     path.resolve(process.cwd(), "src/App.jsx"),
     "utf8"
   );
+  const roleMgmtSource = await fs.readFile(
+    path.resolve(process.cwd(), "src/pages/admin/RoleManagement.jsx"),
+    "utf8"
+  );
 
-  // Live Classes sidebar item is no longer adminOnly and maps to live_classes view/manage
   assert.ok(
     sidebarSource.includes(
       '{ label: "Live Classes", path: "/admin/live-classes", icon: FiVideo }'
     )
   );
-  assert.ok(
-    sidebarSource.includes(
-      '"/admin/live-classes": ["live_classes.view", "live_classes.manage"]'
-    )
+  assert.match(
+    sidebarSource,
+    /"\/admin\/live-classes":\s*\[\s*"live_classes\.view",\s*"live_classes\.create",\s*"live_classes\.conduct",\s*"live_classes\.join",\s*"live_classes\.manage",?\s*\]/
   );
-  // Admin-only items remain protected from staff
   assert.ok(
     sidebarSource.includes(
       '{ label: "Alert Notice", path: "/admin/alert-notices", icon: FiBell, adminOnly: true }'
     )
   );
 
-  // Both Admin and Staff routes in App.jsx guard Live Classes with PermissionRoute
-  const matches = appSource.match(
-    /<PermissionRoute\s+anyPermissions=\{\["live_classes\.view",\s*"live_classes\.manage"\]\}>/g
+  const routeMatches = appSource.match(
+    /<PermissionRoute\s+anyPermissions=\{\[\s*"live_classes\.view",\s*"live_classes\.create",\s*"live_classes\.conduct",\s*"live_classes\.join",\s*"live_classes\.manage",?\s*\]\}\s*>/g
   );
-  assert.equal(matches?.length, 2);
+  assert.equal(routeMatches?.length, 2);
+
+  assert.ok(roleMgmtSource.includes('live_classes: "Live Classes"'));
+});
+
+test("liveClassHelpers handle multi-course, optional subject/batch, multi-conductor, audience modes, and legacy edit", () => {
+  const courses = [
+    {
+      id: "c1",
+      courseTitle: "Course 1",
+      status: "Published",
+      subjects: [
+        { id: "s1", subjectName: "Subject 1", status: "Active" },
+        { id: "s2", subjectName: "Inactive Subject", status: "Inactive" },
+      ],
+    },
+    {
+      id: "c2",
+      courseTitle: "Course 2",
+      status: "Published",
+      subjects: [{ id: "s3", subjectName: "Subject 3", status: "Active" }],
+    },
+    {
+      id: "c3",
+      courseTitle: "Archived Course",
+      status: "Archived",
+      subjects: [{ id: "s4", subjectName: "Subject 4", status: "Active" }],
+    },
+  ];
+  const batches = [
+    { id: "b1", course_id: "c1", batch_name: "Batch 1", status: "Ongoing" },
+    { id: "b2", course_id: "c2", batch_name: "Batch 2", status: "Upcoming" },
+    { id: "b3", course_id: "c1", batch_name: "Closed Batch", status: "Closed" },
+  ];
+
+  // Multi-course subject & batch filtering
+  assert.deepEqual(
+    getAvailableSubjectOptions(courses, ["c1", "c2"]).map((s) => s.id),
+    ["s1", "s3"]
+  );
+  assert.deepEqual(
+    getAvailableBatchOptions(batches, ["c1", "c2"]).map((b) => b.id),
+    ["b1", "b2"]
+  );
+
+  // Changing courses clears invalid subject/batch
+  assert.deepEqual(
+    reconcileCourseDependentSelections({
+      nextCourseIds: ["c2"],
+      courses,
+      allBatches: batches,
+      currentSubjectId: "s1",
+      currentBatchId: "b1",
+    }),
+    { subject_id: "", batch_id: "" }
+  );
+
+  // No course and no batch supported with all/none audience
+  const noScopeResult = validateAndBuildLiveClassPayload(
+    {
+      title: "Institute Orientation",
+      description: "",
+      courseIds: [],
+      subject_id: "",
+      batch_id: "",
+      conductorIds: ["u1", "u2"],
+      studentMode: "all",
+      studentIds: [],
+      facultyMode: "none",
+      facultyIds: [],
+      scheduledStartAt: "2027-03-01T09:00",
+      scheduledEndAt: "2027-03-01T10:00",
+    },
+    {
+      canAssignOthers: true,
+      currentUserId: "u1",
+      targetStatus: "Draft",
+    }
+  );
+  assert.equal(noScopeResult.error, undefined);
+  assert.deepEqual(noScopeResult.payload.courseIds, []);
+  assert.equal(noScopeResult.payload.course_id, null);
+  assert.equal(noScopeResult.payload.batch_id, null);
+  assert.deepEqual(noScopeResult.payload.conductorIds, ["u1", "u2"]);
+  assert.equal(noScopeResult.payload.facultyId, "u1");
+  assert.equal(noScopeResult.payload.status, "Draft");
+
+  // Unauthorized staff cannot assign other conductors even if passed in form
+  const selfForcedResult = validateAndBuildLiveClassPayload(
+    {
+      title: "Self Session",
+      description: "",
+      courseIds: ["c1"],
+      subject_id: "s1",
+      batch_id: "b1",
+      conductorIds: ["u2", "u3"],
+      studentMode: "academic",
+      studentIds: [],
+      facultyMode: "all",
+      facultyIds: [],
+      scheduledStartAt: "2027-03-01T09:00",
+      scheduledEndAt: "2027-03-01T10:00",
+    },
+    {
+      canAssignOthers: false,
+      currentUserId: "uSelf",
+      targetStatus: "Scheduled",
+    }
+  );
+  assert.deepEqual(selfForcedResult.payload.conductorIds, ["uSelf"]);
+  assert.equal(selfForcedResult.payload.facultyId, "uSelf");
+  assert.equal(selfForcedResult.payload.course_id, "c1");
+  assert.equal(selfForcedResult.payload.status, "Scheduled");
+
+  // Validation rejects selected student/faculty without IDs and academic without scope
+  assert.match(
+    validateAndBuildLiveClassPayload(
+      {
+        title: "Missing Students",
+        courseIds: [],
+        conductorIds: ["u1"],
+        studentMode: "selected",
+        studentIds: [],
+        facultyMode: "none",
+        scheduledStartAt: "2027-03-01T09:00",
+        scheduledEndAt: "2027-03-01T10:00",
+      },
+      { canAssignOthers: true }
+    ).error,
+    /at least one student/i
+  );
+
+  assert.match(
+    validateAndBuildLiveClassPayload(
+      {
+        title: "Empty Academic",
+        courseIds: [],
+        batch_id: "",
+        conductorIds: ["u1"],
+        studentMode: "academic",
+        facultyMode: "none",
+        scheduledStartAt: "2027-03-01T09:00",
+        scheduledEndAt: "2027-03-01T10:00",
+      },
+      { canAssignOthers: true }
+    ).error,
+    /course or batch/i
+  );
+
+  assert.match(
+    validateAndBuildLiveClassPayload(
+      {
+        title: "Missing Faculty Audience",
+        courseIds: [],
+        conductorIds: ["u1"],
+        studentMode: "all",
+        facultyMode: "selected",
+        facultyIds: [],
+        scheduledStartAt: "2027-03-01T09:00",
+        scheduledEndAt: "2027-03-01T10:00",
+      },
+      { canAssignOthers: true }
+    ).error,
+    /faculty\/staff/i
+  );
+
+  // Legacy class edit without audience preserves omitted audience
+  const legacyClass = {
+    id: "lcLegacy",
+    title: "Legacy Class",
+    description: "Old desc",
+    course: { id: "c1", title: "Course 1" },
+    batch: { id: "b1", name: "Batch 1" },
+    faculty: { id: "u1", name: "Faculty 1" },
+    audience: null,
+    scheduledStartAt: "2027-03-02T09:00:00.000Z",
+    scheduledEndAt: "2027-03-02T10:00:00.000Z",
+  };
+  const legacyForm = buildFormStateFromLiveClass(legacyClass, {
+    canAssignOthers: true,
+  });
+  assert.deepEqual(legacyForm.courseIds, ["c1"]);
+  assert.deepEqual(legacyForm.conductorIds, ["u1"]);
+  assert.equal(legacyForm.studentMode, "");
+  assert.equal(legacyForm.facultyMode, "");
+
+  const legacyUpdate = validateAndBuildLiveClassPayload(legacyForm, {
+    editingClass: legacyClass,
+    canAssignOthers: true,
+    audienceTouched: false,
+  });
+  assert.equal("audience" in legacyUpdate.payload, false);
+
+  // Faculty audience does not grant conductor privileges
+  const classWithAttendee = {
+    faculty: { id: "uCond", name: "Conductor" },
+    conductorIds: ["uCond"],
+    audience: {
+      studentMode: "all",
+      studentIds: [],
+      facultyMode: "selected",
+      facultyIds: ["uAtt"],
+    },
+  };
+  const attendeePerms = getClassRowPermissions(
+    {
+      _id: "uAtt",
+      role: "staff",
+      assignedRole: { permissions: ["live_classes.join", "live_classes.conduct"] },
+    },
+    classWithAttendee
+  );
+  assert.equal(attendeePerms.isConductor, false);
+  assert.equal(attendeePerms.isAttendee, true);
+  assert.equal(attendeePerms.canStartClass, false);
+  assert.equal(attendeePerms.canEndClass, false);
+  assert.equal(attendeePerms.canJoinClass, true);
+
+  assert.equal(formatCourseSummary({ courses: [{ title: "A" }, { title: "B" }] }), "A, B");
+  assert.equal(formatConductorSummary({ conductors: [{ name: "F1" }, { name: "F2" }] }), "F1, F2");
+  assert.match(formatAudienceSummary(legacyClass), /Legacy/);
 });

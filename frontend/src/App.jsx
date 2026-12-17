@@ -527,7 +527,9 @@ const App = () => {
             <PermissionRoute
               anyPermissions={[
                 "live_classes.view",
+                "live_classes.create",
                 "live_classes.conduct",
+                "live_classes.join",
                 "live_classes.manage",
               ]}
             >
@@ -796,7 +798,9 @@ const App = () => {
             <PermissionRoute
               anyPermissions={[
                 "live_classes.view",
+                "live_classes.create",
                 "live_classes.conduct",
+                "live_classes.join",
                 "live_classes.manage",
               ]}
             >
