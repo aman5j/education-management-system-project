@@ -206,10 +206,7 @@ router.patch(
 
 router.post(
   "/:id/provision-meeting",
-  requireAnyLiveClassPermission(
-    PERMISSIONS.LIVE_CLASSES_MANAGE,
-    PERMISSIONS.LIVE_CLASSES_ASSIGN_COHOSTS
-  ),
+  requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
   provisionLiveClassMeeting
 );
 

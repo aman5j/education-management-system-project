@@ -106,7 +106,7 @@ export default function StaffLiveClasses() {
   const [blockedSession, setBlockedSession] = useState(null);
 
   const loadReferenceData = useCallback(async () => {
-    if (!canCreate && !canManage && !canAssignCohosts) return;
+    if (!canCreate && !canManage) return;
 
     try {
       const [academicRes, facultyRes] = await Promise.all([
@@ -350,29 +350,6 @@ export default function StaffLiveClasses() {
     try {
       await scheduleLiveClass(item.id);
       notification.success("Live class scheduled successfully.");
-      await loadLiveClasses();
-    } catch (error) {
-      notification.error(getApiErrorMessage(error));
-      await loadLiveClasses();
-    } finally {
-      setActionId("");
-    }
-  };
-
-  const handleProvisionMeeting = async (item) => {
-    if (actionId) return;
-    setActionId(item.id);
-    try {
-      const response = await provisionLiveClassMeeting(item.id);
-      const updated = getResponseData(response)?.liveClass;
-      const syncStatus = updated?.meetingProvisioning?.cohostSync?.status;
-      if (syncStatus && syncStatus !== "synced") {
-        notification.warning(
-          `Google Meet space is ready, but co-host sync status is "${syncStatus}".`
-        );
-      } else {
-        notification.success("Google Meet space and co-hosts synchronized.");
-      }
       await loadLiveClasses();
     } catch (error) {
       notification.error(getApiErrorMessage(error));
@@ -725,29 +702,12 @@ export default function StaffLiveClasses() {
                 isGoogleMeet &&
                 isReady &&
                 windowState.canStart;
-              const canRejoinNow =
-                rowPerms.canStartClass &&
-                item.status === "Live" &&
-                isGoogleMeet &&
-                isReady;
               const canJoinNow =
-                !canRejoinNow &&
                 rowPerms.canJoinClass &&
                 item.status === "Live" &&
                 isGoogleMeet &&
                 isReady;
               const canEndNow = rowPerms.canEndClass && item.status === "Live";
-              const canRetryProvision =
-                canManage &&
-                item.status === "Scheduled" &&
-                isGoogleMeet &&
-                ["not_started", "failed"].includes(provMeta.status);
-              const canRetryCohostSync =
-                (canManage || (canAssignCohosts && rowPerms.isConductor)) &&
-                item.status === "Scheduled" &&
-                isGoogleMeet &&
-                isReady &&
-                ["partial", "failed", "unknown"].includes(cohostMeta?.status);
 
               return (
                 <article key={item.id} className="staff-lc__item">
@@ -769,14 +729,8 @@ export default function StaffLiveClasses() {
                       <span className={`lc-prov-badge ${provMeta.className}`}>
                         {provMeta.label}
                       </span>
-                      {cohostMeta && (
-                        <span
-                          className={`lc-prov-badge ${cohostMeta.className}`}
-                          title={
-                            item.meetingProvisioning?.cohostSync
-                              ?.lastErrorMessage || ""
-                          }
-                        >
+                      {cohostMeta && isReady && (
+                        <span className={`lc-prov-badge ${cohostMeta.className}`}>
                           {cohostMeta.label}
                         </span>
                       )}
@@ -917,39 +871,6 @@ export default function StaffLiveClasses() {
                           <FiPlay /> {busy ? "Starting..." : "Start Class"}
                         </button>
                       )}
-
-                    {canRetryProvision && (
-                      <button
-                        type="button"
-                        className="tablebtn pending"
-                        onClick={() => handleProvisionMeeting(item)}
-                        disabled={busy || Boolean(actionId)}
-                      >
-                        <FiRefreshCw /> Retry Meet
-                      </button>
-                    )}
-
-                    {canRetryCohostSync && (
-                      <button
-                        type="button"
-                        className="tablebtn pending"
-                        onClick={() => handleProvisionMeeting(item)}
-                        disabled={busy || Boolean(actionId)}
-                      >
-                        <FiRefreshCw /> Retry Co-Hosts
-                      </button>
-                    )}
-
-                    {canRejoinNow && (
-                      <button
-                        type="button"
-                        className="tablebtn staff-lc__btn-start"
-                        onClick={() => handleStartClass(item)}
-                        disabled={busy || Boolean(actionId)}
-                      >
-                        <FiPlay /> {busy ? "Opening..." : "Rejoin Class"}
-                      </button>
-                    )}
 
                     {canJoinNow && (
                       <button
