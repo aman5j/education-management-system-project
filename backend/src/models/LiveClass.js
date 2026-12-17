@@ -21,22 +21,6 @@ export const LIVE_CLASS_PROVISIONING_STATUSES = Object.freeze([
   "unknown",
 ]);
 
-export const GOOGLE_MEET_COHOST_ASSIGNMENT_STATUSES = Object.freeze([
-  "pending",
-  "assigned",
-  "failed",
-  "unknown",
-]);
-
-export const GOOGLE_MEET_COHOST_SYNC_STATUSES = Object.freeze([
-  "not_started",
-  "pending",
-  "synced",
-  "partial",
-  "failed",
-  "unknown",
-]);
-
 export const GOOGLE_MEET_ACCESS_TYPES = Object.freeze([
   "",
   "OPEN",
@@ -75,63 +59,6 @@ export const canTransitionLiveClassStatus = (fromStatus, toStatus) => {
 
 const generateDefaultProviderRoomId = () =>
   `ems_lc_${crypto.randomBytes(16).toString("hex")}`;
-
-const googleMeetCohostAssignmentSchema = new Schema(
-  {
-    userId: {
-      type: Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-    },
-    email: {
-      type: String,
-      trim: true,
-      lowercase: true,
-      maxlength: 254,
-      required: true,
-    },
-    memberName: {
-      type: String,
-      trim: true,
-      maxlength: 256,
-      default: "",
-    },
-    role: {
-      type: String,
-      enum: ["COHOST"],
-      default: "COHOST",
-    },
-    status: {
-      type: String,
-      enum: {
-        values: GOOGLE_MEET_COHOST_ASSIGNMENT_STATUSES,
-        message: "Invalid googleMeet cohost status: {VALUE}.",
-      },
-      default: "pending",
-    },
-    lastErrorCode: {
-      type: String,
-      trim: true,
-      maxlength: 120,
-      default: "",
-    },
-    lastErrorMessage: {
-      type: String,
-      trim: true,
-      maxlength: 300,
-      default: "",
-    },
-    lastAttemptAt: {
-      type: Date,
-      default: null,
-    },
-    assignedAt: {
-      type: Date,
-      default: null,
-    },
-  },
-  { _id: false }
-);
 
 const googleMeetMetadataSchema = new Schema(
   {
@@ -199,34 +126,6 @@ const googleMeetMetadataSchema = new Schema(
     lockExpiresAt: {
       type: Date,
       default: null,
-    },
-    cohostSyncStatus: {
-      type: String,
-      enum: {
-        values: GOOGLE_MEET_COHOST_SYNC_STATUSES,
-        message: "Invalid googleMeet cohostSyncStatus: {VALUE}.",
-      },
-      default: "not_started",
-    },
-    cohostSyncUpdatedAt: {
-      type: Date,
-      default: null,
-    },
-    cohostSyncErrorCode: {
-      type: String,
-      trim: true,
-      maxlength: 120,
-      default: "",
-    },
-    cohostSyncErrorMessage: {
-      type: String,
-      trim: true,
-      maxlength: 500,
-      default: "",
-    },
-    cohosts: {
-      type: [googleMeetCohostAssignmentSchema],
-      default: [],
     },
   },
   { _id: false }

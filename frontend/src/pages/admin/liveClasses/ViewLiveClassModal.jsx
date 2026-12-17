@@ -5,7 +5,6 @@ import {
   formatCourseSummary,
   formatProviderLabel,
   formatScheduleDateTime,
-  getCohostSyncMeta,
   getProvisioningMeta,
   getStatusClassName,
 } from "./liveClassHelpers";
@@ -14,10 +13,6 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
   if (!liveClass) return null;
 
   const provMeta = getProvisioningMeta(liveClass);
-  const cohostMeta = getCohostSyncMeta(liveClass);
-  const cohostList = Array.isArray(liveClass.meetingProvisioning?.cohostSync?.cohosts)
-    ? liveClass.meetingProvisioning.cohostSync.cohosts
-    : [];
   const courseList =
     Array.isArray(liveClass.courses) && liveClass.courses.length > 0
       ? liveClass.courses
@@ -150,55 +145,6 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
                 )}
               </div>
             </div>
-
-            {cohostMeta && (
-              <div className="lc-detail-item is-full">
-                <span>Google Meet Co-Host Sync</span>
-                <div>
-                  <span className={`lc-prov-badge ${cohostMeta.className}`}>
-                    {cohostMeta.label}
-                  </span>
-                  {liveClass.meetingProvisioning?.cohostSync?.lastErrorMessage && (
-                    <p style={{ marginTop: 6, color: "#b42318", fontSize: 12 }}>
-                      {liveClass.meetingProvisioning.cohostSync.lastErrorMessage}
-                    </p>
-                  )}
-                  {cohostList.length > 0 && (
-                    <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
-                      {cohostList.map((entry) => (
-                        <div
-                          key={`${entry.userId}-${entry.email}`}
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 8,
-                            fontSize: 12,
-                            padding: "6px 8px",
-                            borderRadius: 6,
-                            background: "#f8fafc",
-                            border: "1px solid #e2e8f0",
-                          }}
-                        >
-                          <span>
-                            <strong>{entry.email}</strong> ({entry.role || "COHOST"})
-                          </span>
-                          <span>
-                            {entry.status === "assigned"
-                              ? "Assigned"
-                              : entry.status === "unknown"
-                                ? "Uncertain"
-                                : entry.status === "failed"
-                                  ? `Failed${entry.lastErrorCode ? ` (${entry.lastErrorCode})` : ""}`
-                                  : "Pending"}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
 
             <div className="lc-detail-item is-full">
               <span>Last Updated</span>

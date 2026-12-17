@@ -54,7 +54,6 @@ import {
   formatProviderLabel,
   formatScheduleDateTime,
   getClassRowPermissions,
-  getCohostSyncMeta,
   getId,
   getProvisioningMeta,
   getResponseData,
@@ -69,7 +68,6 @@ export default function LiveClasses() {
 
   const canCreate = hasPermission(user, "live_classes.create");
   const canManage = hasPermission(user, "live_classes.manage");
-  const hasAssignCohostsPerm = hasPermission(user, "live_classes.assign_cohosts");
   const canConduct =
     hasPermission(user, "live_classes.conduct") || canManage;
   const canViewList = hasAnyPermission(user, [
@@ -88,9 +86,6 @@ export default function LiveClasses() {
   const [batches, setBatches] = useState([]);
   const [facultyOptions, setFacultyOptions] = useState([]);
   const [canAssignOthers, setCanAssignOthers] = useState(false);
-  const [canAssignCohostsFromServer, setCanAssignCohostsFromServer] =
-    useState(false);
-  const canAssignCohosts = hasAssignCohostsPerm || canAssignCohostsFromServer;
 
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -134,7 +129,6 @@ export default function LiveClasses() {
         Array.isArray(facultyRoot?.faculty) ? facultyRoot.faculty : []
       );
       setCanAssignOthers(Boolean(facultyRoot?.canAssignOthers));
-      setCanAssignCohostsFromServer(Boolean(facultyRoot?.canAssignCohosts));
     } catch (error) {
       notification.error(getApiErrorMessage(error));
     }
@@ -819,7 +813,6 @@ export default function LiveClasses() {
                   const busy = actionId === item.id;
                   const editable = ["Draft", "Scheduled"].includes(item.status);
                   const provMeta = getProvisioningMeta(item);
-                  const cohostMeta = getCohostSyncMeta(item);
                   const isGoogleMeetScheduled =
                     item.provider === "google_meet" &&
                     item.status === "Scheduled";
@@ -841,11 +834,6 @@ export default function LiveClasses() {
                     canManage &&
                     isGoogleMeetScheduled &&
                     ["not_started", "failed"].includes(provMeta.status);
-                  const canRetryCohostSync =
-                    canManage &&
-                    isGoogleMeetScheduled &&
-                    provMeta.status === "ready" &&
-                    ["partial", "failed", "unknown"].includes(cohostMeta?.status);
                   const canRecoverProvision =
                     user?.role === "admin" &&
                     isGoogleMeetScheduled &&
@@ -921,19 +909,6 @@ export default function LiveClasses() {
                             {provMeta.label}
                           </span>
                         </div>
-                        {cohostMeta && provMeta.status === "ready" && (
-                          <div style={{ marginTop: 4 }}>
-                            <span
-                              className={`lc-prov-badge ${cohostMeta.className}`}
-                              title={
-                                item.meetingProvisioning?.cohostSync
-                                  ?.lastErrorMessage || ""
-                              }
-                            >
-                              {cohostMeta.label}
-                            </span>
-                          </div>
-                        )}
                         <small className="lc-sub">
                           {formatProviderLabel(item.provider)}
                         </small>
@@ -991,17 +966,6 @@ export default function LiveClasses() {
                               disabled={busy}
                             >
                               <FiRefreshCw /> Retry Meet
-                            </button>
-                          )}
-
-                          {canRetryCohostSync && (
-                            <button
-                              type="button"
-                              className="tablebtn pending"
-                              onClick={() => handleProvisionMeeting(item)}
-                              disabled={busy}
-                            >
-                              <FiRefreshCw /> Retry Co-Hosts
                             </button>
                           )}
 
@@ -1092,7 +1056,6 @@ export default function LiveClasses() {
         batches={batches}
         facultyOptions={facultyOptions}
         canAssignOthers={canAssignOthers}
-        canAssignCohosts={canAssignCohosts}
         canConduct={canConduct}
         currentUserId={user?._id || user?.id}
         currentUserName={user?.name}

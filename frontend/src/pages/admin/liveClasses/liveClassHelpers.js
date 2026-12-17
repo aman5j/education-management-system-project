@@ -112,18 +112,8 @@ export const getEffectiveConductorIds = (item) => {
 
 export const buildFormStateFromLiveClass = (
   editingClass,
-  {
-    canAssignOthers = false,
-    canAssignCohosts = undefined,
-    currentUserId = "",
-    facultyOptions = [],
-  } = {}
+  { canAssignOthers = false, currentUserId = "", facultyOptions = [] } = {}
 ) => {
-  const canDelegateConductors =
-    canAssignCohosts === undefined
-      ? canAssignOthers
-      : Boolean(canAssignCohosts);
-
   if (editingClass) {
     const courseIds = getEffectiveCourseIds(editingClass);
     const conductorIds = getEffectiveConductorIds(editingClass);
@@ -150,7 +140,7 @@ export const buildFormStateFromLiveClass = (
   }
 
   const selfId = currentUserId ? String(currentUserId) : "";
-  const defaultConductorIds = !canDelegateConductors
+  const defaultConductorIds = !canAssignOthers
     ? selfId
       ? [selfId]
       : facultyOptions[0]?.id
@@ -272,16 +262,11 @@ export const validateAndBuildLiveClassPayload = (
   {
     editingClass = null,
     canAssignOthers = false,
-    canAssignCohosts = undefined,
     currentUserId = "",
     targetStatus = "",
     audienceTouched = false,
   } = {}
 ) => {
-  const canDelegateConductors =
-    canAssignCohosts === undefined
-      ? canAssignOthers
-      : Boolean(canAssignCohosts);
   const title = (form.title || "").trim();
   if (title.length < 2 || title.length > 200) {
     return {
@@ -301,18 +286,11 @@ export const validateAndBuildLiveClassPayload = (
   const batch_id = form.batch_id ? String(form.batch_id).trim() : null;
 
   const selfId = currentUserId ? String(currentUserId) : "";
-  const preserveExistingScheduledConductors =
-    !canDelegateConductors &&
-    canAssignOthers &&
-    editingClass?.status === "Scheduled";
-
-  const effectiveConductorIds = canDelegateConductors
+  const effectiveConductorIds = canAssignOthers
     ? uniqueIds(form.conductorIds || [])
-    : preserveExistingScheduledConductors
-      ? getEffectiveConductorIds(editingClass)
-      : selfId
-        ? [selfId]
-        : uniqueIds(form.conductorIds || []);
+    : selfId
+      ? [selfId]
+      : uniqueIds(form.conductorIds || []);
 
   if (effectiveConductorIds.length === 0) {
     return {
@@ -392,12 +370,8 @@ export const validateAndBuildLiveClassPayload = (
     course_id: courseIds.length === 1 ? courseIds[0] : null,
     subject_id,
     batch_id,
-    ...(preserveExistingScheduledConductors
-      ? {}
-      : {
-          conductorIds: effectiveConductorIds,
-          facultyId: effectiveConductorIds[0],
-        }),
+    conductorIds: effectiveConductorIds,
+    facultyId: effectiveConductorIds[0],
     scheduledStartAt: startDate.toISOString(),
     scheduledEndAt: endDate.toISOString(),
     ...(audiencePayload !== undefined ? { audience: audiencePayload } : {}),
@@ -606,61 +580,6 @@ export const getProvisioningMeta = (item) => {
       return {
         status: "not_started",
         label: "Not created",
-        className: "is-not-started",
-      };
-  }
-};
-
-export const getCohostSyncMeta = (item) => {
-  if (!item || item.provider !== "google_meet") {
-    return null;
-  }
-
-  const cohostSync = item.meetingProvisioning?.cohostSync;
-  if (!cohostSync) {
-    return null;
-  }
-
-  const status = cohostSync.status || "not_started";
-  const assignedCount = Number(cohostSync.assignedCount) || 0;
-  const totalCount = Number(cohostSync.totalCount) || 0;
-  const countSuffix = totalCount > 0 ? ` (${assignedCount}/${totalCount})` : "";
-
-  switch (status) {
-    case "synced":
-      return {
-        status,
-        label: `Co-hosts synced${countSuffix}`,
-        className: "is-ready",
-      };
-    case "partial":
-      return {
-        status,
-        label: `Co-hosts partial${countSuffix}`,
-        className: "is-unknown",
-      };
-    case "failed":
-      return {
-        status,
-        label: `Co-hosts failed${countSuffix}`,
-        className: "is-failed",
-      };
-    case "unknown":
-      return {
-        status,
-        label: `Co-hosts uncertain${countSuffix}`,
-        className: "is-unknown",
-      };
-    case "pending":
-      return {
-        status,
-        label: `Syncing co-hosts${countSuffix}`,
-        className: "is-pending",
-      };
-    default:
-      return {
-        status: "not_started",
-        label: "Co-hosts pending",
         className: "is-not-started",
       };
   }
