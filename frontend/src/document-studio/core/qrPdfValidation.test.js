@@ -235,39 +235,42 @@ test("embeds lossless high-resolution QR PNG into generated PDFs for all 4 gener
   }
 });
 
-test("embeds lossless integer-scaled QR PNG into Certificate PDF and decodes cleanly with ZXing", async () => {
-  const certUrl =
-    "https://verify.ems.test/verify-certificate/ABCDEF0123456789ABCDEF0123456789ABCDEF01";
-  const qrDataUrl = await buildQrDataUrl(certUrl);
+test("embeds lossless integer-scaled QR PNG into Certificate PDF (both legacy and shared Document Studio URL) and decodes cleanly with ZXing", async () => {
+  for (const certUrl of [
+    "https://verify.ems.test/verify-certificate/ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+    "https://verify.ems.test/verify-document/v1.65f1a2b3c4d5e6f7a8b90001.8e7d6c5b4a39281726354453627180a9b8c7d6e5f4a3b2c1.EfGhIjKlMnOpQrStUvWxYz0123456789_-EfGhI",
+  ]) {
+    const qrDataUrl = await buildQrDataUrl(certUrl);
 
-  const stubCanvas = {
-    getWidth: () => 1123,
-    getHeight: () => 794,
-    toDataURL: () =>
-      `data:image/png;base64,${SAMPLE_PNG_1X1_BYTES.toString("base64")}`,
-  };
+    const stubCanvas = {
+      getWidth: () => 1123,
+      getHeight: () => 794,
+      toDataURL: () =>
+        `data:image/png;base64,${SAMPLE_PNG_1X1_BYTES.toString("base64")}`,
+    };
 
-  const pdfBlob = await createCertificatePdfBlob({
-    canvas: stubCanvas,
-    fileName: "CERT-QR-CHECK.pdf",
-    multiplier: 3,
-    qrOverlays: [
-      {
-        qrDataUrl,
-        x: 920,
-        y: 590,
-        width: 140,
-        height: 140,
-        angle: 0,
-      },
-    ],
-  });
+    const pdfBlob = await createCertificatePdfBlob({
+      canvas: stubCanvas,
+      fileName: "CERT-QR-CHECK.pdf",
+      multiplier: 3,
+      qrOverlays: [
+        {
+          qrDataUrl,
+          x: 920,
+          y: 590,
+          width: 140,
+          height: 140,
+          angle: 0,
+        },
+      ],
+    });
 
-  const pdfBuffer = Buffer.from(await pdfBlob.arrayBuffer());
-  const decoded = decodeQrFromPdfBuffer(pdfBuffer);
-  assert.equal(decoded.length, 1);
-  assert.equal(decoded[0].text, certUrl);
-  assert.ok(decoded[0].width >= 450 && decoded[0].width === decoded[0].height);
+    const pdfBuffer = Buffer.from(await pdfBlob.arrayBuffer());
+    const decoded = decodeQrFromPdfBuffer(pdfBuffer);
+    assert.equal(decoded.length, 1);
+    assert.equal(decoded[0].text, certUrl);
+    assert.ok(decoded[0].width >= 450 && decoded[0].width === decoded[0].height);
+  }
 });
 
 test("authSessionEpoch increments on session rotation and orchestrator invalidates stale design cache on cross-admin version drift", async () => {

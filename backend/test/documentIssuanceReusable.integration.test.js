@@ -1361,6 +1361,65 @@ test("15. Certificate shared issuance reuses matching fingerprint, supersedes on
     new Date(bundleA.certificate.issueDate).toISOString()
   );
 
+  // Unauthenticated & cross-tenant certificate requests are rejected
+  const unauthCtx = await request(
+    bundleA.institute,
+    `/api/certificates/${bundleA.certificate._id}/document-studio-context`
+  );
+  assert.equal(unauthCtx.status, 401);
+
+  const unauthPrep = await request(
+    bundleA.institute,
+    "/api/document-issuances/prepare",
+    {
+      method: "POST",
+      body: {
+        documentType: "certificate",
+        sourceRecordId: bundleA.certificate._id,
+      },
+    }
+  );
+  assert.equal(unauthPrep.status, 401);
+
+  const unauthPdf = await request(
+    bundleA.institute,
+    `/api/document-issuances/${certIssId2}/pdf`
+  );
+  assert.equal(unauthPdf.status, 401);
+
+  const crossCertCtx = await request(
+    bundleB.institute,
+    `/api/certificates/${bundleA.certificate._id}/document-studio-context?instituteId=${bundleA.institute._id}`,
+    {
+      token: tokenB,
+      headers: { "x-institute-id": String(bundleA.institute._id) },
+    }
+  );
+  assert.equal(crossCertCtx.status, 404);
+
+  const crossCertPrep = await request(
+    bundleB.institute,
+    `/api/document-issuances/prepare?instituteId=${bundleA.institute._id}`,
+    {
+      token: tokenB,
+      method: "POST",
+      headers: { "x-institute-id": String(bundleA.institute._id) },
+      body: {
+        documentType: "certificate",
+        sourceRecordId: bundleA.certificate._id,
+        instituteId: bundleA.institute._id,
+      },
+    }
+  );
+  assert.equal(crossCertPrep.status, 404);
+
+  const crossCertPdf = await request(
+    bundleB.institute,
+    `/api/document-issuances/${certIssId2}/pdf`,
+    { token: tokenB }
+  );
+  assert.equal(crossCertPdf.status, 404);
+
   // Revoked certificate cannot be prepared or downloaded
   await Certificate.updateOne(
     { _id: bundleA.certificate._id, instituteId: bundleA.institute._id },
