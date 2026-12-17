@@ -38,6 +38,7 @@ import {
   normalizeUniqueObjectIdList,
   parseUtcScheduleRange,
   resolveActiveStudentAdmissionPairs,
+  resolveGoogleMeetCohostTargets,
   validateLiveClassReferences,
 } from "./liveClassPolicy.service.js";
 import {
@@ -69,6 +70,26 @@ export const hasLiveClassesManagePermission = (user) => {
   }
 
   return hasPermission(assignedRole.permissions, PERMISSIONS.LIVE_CLASSES_MANAGE);
+};
+
+export const hasLiveClassesAssignCohostsPermission = (user) => {
+  if (!user) return false;
+  if (user.role === "admin") return true;
+  if (user.role !== "staff") return false;
+
+  const assignedRole = user.assignedRole;
+  if (
+    !assignedRole ||
+    assignedRole.isActive !== true ||
+    !Array.isArray(assignedRole.permissions)
+  ) {
+    return false;
+  }
+
+  return hasPermission(
+    assignedRole.permissions,
+    PERMISSIONS.LIVE_CLASSES_ASSIGN_COHOSTS
+  );
 };
 
 export const hasLiveClassesJoinPermission = (user) => {
@@ -238,14 +259,56 @@ export const serializeLiveClass = (item, { user = null } = {}) => {
     provider: item.provider,
     meetingProvisioning:
       item.provider === "google_meet"
-        ? {
-            status: item.googleMeet?.provisioningStatus || "not_started",
-            hasSpace: Boolean(item.googleMeet?.spaceName),
-            accessType: item.googleMeet?.accessType || "",
-            provisionedAt: item.googleMeet?.provisionedAt || null,
-            lastErrorCode: item.googleMeet?.lastErrorCode || "",
-            lastErrorMessage: item.googleMeet?.lastErrorMessage || "",
-          }
+        ? (() => {
+            const cohostAssignments = Array.isArray(item.googleMeet?.cohosts)
+              ? item.googleMeet.cohosts
+              : [];
+            const cohostSyncStatus =
+              item.googleMeet?.cohostSyncStatus || "not_started";
+            return {
+              status: item.googleMeet?.provisioningStatus || "not_started",
+              hasSpace: Boolean(item.googleMeet?.spaceName),
+              accessType: item.googleMeet?.accessType || "",
+              provisionedAt: item.googleMeet?.provisionedAt || null,
+              lastErrorCode: item.googleMeet?.lastErrorCode || "",
+              lastErrorMessage: item.googleMeet?.lastErrorMessage || "",
+              cohostSync: {
+                status: cohostSyncStatus,
+                ready:
+                  item.googleMeet?.provisioningStatus === "ready" &&
+                  cohostSyncStatus === "synced",
+                updatedAt: item.googleMeet?.cohostSyncUpdatedAt || null,
+                lastErrorCode: item.googleMeet?.cohostSyncErrorCode || "",
+                lastErrorMessage: item.googleMeet?.cohostSyncErrorMessage || "",
+                totalCount: cohostAssignments.length,
+                assignedCount: cohostAssignments.filter(
+                  (entry) => entry.status === "assigned"
+                ).length,
+                failedCount: cohostAssignments.filter(
+                  (entry) => entry.status === "failed"
+                ).length,
+                unknownCount: cohostAssignments.filter(
+                  (entry) => entry.status === "unknown"
+                ).length,
+                pendingCount: cohostAssignments.filter(
+                  (entry) => entry.status === "pending"
+                ).length,
+                cohosts: cohostAssignments.map((entry) => ({
+                  userId: entry.userId
+                    ? String(entry.userId._id || entry.userId)
+                    : "",
+                  email: entry.email || "",
+                  role: entry.role || "COHOST",
+                  status: entry.status || "pending",
+                  hasMemberResource: Boolean(entry.memberName),
+                  lastErrorCode: entry.lastErrorCode || "",
+                  lastErrorMessage: entry.lastErrorMessage || "",
+                  lastAttemptAt: entry.lastAttemptAt || null,
+                  assignedAt: entry.assignedAt || null,
+                })),
+              },
+            };
+          })()
         : {
             status: item.providerRoomId ? "ready" : "not_started",
             hasSpace: Boolean(item.providerRoomId),
@@ -253,6 +316,7 @@ export const serializeLiveClass = (item, { user = null } = {}) => {
             provisionedAt: item.createdAt || null,
             lastErrorCode: "",
             lastErrorMessage: "",
+            cohostSync: null,
           },
     cancellationReason: item.cancellationReason || "",
     cancelledAt: item.cancelledAt || null,
@@ -307,8 +371,10 @@ const resolveAssignedConductors = ({
   user,
   payload = {},
   existing = null,
+  isUpdate = false,
 }) => {
   const hasManageScope = hasLiveClassesManagePermission(user);
+  const hasAssignCohosts = hasLiveClassesAssignCohostsPermission(user);
   const hasFacultyId = payload.facultyId !== undefined;
   const hasConductorIds = payload.conductorIds !== undefined;
 
@@ -326,7 +392,7 @@ const resolveAssignedConductors = ({
       })
     : undefined;
 
-  if (!hasManageScope) {
+  if (!hasManageScope && !hasAssignCohosts) {
     const selfId = String(user._id);
     if (requestedFacultyId && requestedFacultyId !== selfId) {
       throw new LiveClassPolicyError(
@@ -383,6 +449,34 @@ const resolveAssignedConductors = ({
       statusCode: 400,
       code: "INVALID_FACULTY_ID",
     });
+  }
+
+  if (!hasAssignCohosts) {
+    const selfId = String(user._id);
+    const candidateIds = Array.from(
+      new Set([
+        ...(requestedFacultyId ? [requestedFacultyId] : []),
+        ...(Array.isArray(requestedConductorIds) ? requestedConductorIds : []),
+      ])
+    );
+    const assignsOtherUser = candidateIds.some((id) => id !== selfId);
+    const isLegacyScheduledFacultyEdit =
+      isUpdate &&
+      existing &&
+      existing.status === "Scheduled" &&
+      !hasConductorIds &&
+      Boolean(requestedFacultyId) &&
+      !payload.assignCohosts;
+
+    if (assignsOtherUser && !isLegacyScheduledFacultyEdit) {
+      throw new LiveClassPolicyError(
+        "Assigning other Google Meet co-hosts requires live_classes.assign_cohosts permission.",
+        {
+          statusCode: 403,
+          code: "COHOST_ASSIGNMENT_FORBIDDEN",
+        }
+      );
+    }
   }
 
   if (hasConductorIds) {
@@ -632,7 +726,9 @@ export const getLiveClassSummaryService = async ({ instituteId, user }) => {
 };
 
 export const getFacultyOptionsService = async ({ instituteId, user }) => {
-  const canAssignOthers = hasLiveClassesManagePermission(user);
+  const canAssignCohosts = hasLiveClassesAssignCohostsPermission(user);
+  const canAssignOthers =
+    hasLiveClassesManagePermission(user) || canAssignCohosts;
 
   const filter = canAssignOthers
     ? {
@@ -659,6 +755,7 @@ export const getFacultyOptionsService = async ({ instituteId, user }) => {
 
   return {
     canAssignOthers,
+    canAssignCohosts,
     faculty: users.map((item) => ({
       id: String(item._id),
       name: item.name,
@@ -1181,6 +1278,361 @@ export const getLiveClassByIdService = async ({
   return serializeLiveClass(liveClass, { user });
 };
 
+const MAX_LIST_MEMBER_PAGES = 20;
+
+const sanitizeCohostErrorMessage = (message, fallback = "Co-host assignment failed.") =>
+  String(message || fallback)
+    .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+    .slice(0, 300);
+
+const listAllMeetSpaceMembers = async ({
+  providerAdapter,
+  accessToken,
+  spaceName,
+  fetchImpl,
+}) => {
+  const byEmail = new Map();
+  let pageToken = "";
+
+  for (let page = 0; page < MAX_LIST_MEMBER_PAGES; page += 1) {
+    const listed = await providerAdapter.listSpaceMembers(
+      {
+        accessToken,
+        spaceName,
+        pageSize: 100,
+        ...(pageToken ? { pageToken } : {}),
+      },
+      { fetchImpl }
+    );
+
+    const members = Array.isArray(listed?.members) ? listed.members : [];
+    for (const member of members) {
+      const email =
+        typeof member?.email === "string"
+          ? member.email.trim().toLowerCase()
+          : "";
+      if (!email) continue;
+
+      const existing = byEmail.get(email);
+      if (!existing || member.role === "COHOST") {
+        byEmail.set(email, member);
+      }
+    }
+
+    if (!listed?.nextPageToken) {
+      break;
+    }
+    pageToken = listed.nextPageToken;
+  }
+
+  return byEmail;
+};
+
+const buildCohostSyncFailureSummary = (cohosts = []) => {
+  const failing = cohosts.find((entry) => entry.status !== "assigned");
+  if (!failing) {
+    return {
+      code: "",
+      message: "",
+    };
+  }
+  return {
+    code: String(failing.lastErrorCode || "GOOGLE_MEET_COHOST_SYNC_FAILED").slice(
+      0,
+      120
+    ),
+    message: sanitizeCohostErrorMessage(
+      failing.lastErrorMessage ||
+        "One or more Google Meet co-hosts could not be verified.",
+      "One or more Google Meet co-hosts could not be verified."
+    ).slice(0, 500),
+  };
+};
+
+const syncGoogleMeetCohostsForClass = async ({
+  instituteId,
+  liveClassId,
+  spaceName,
+  existingGoogleMeet = {},
+  user,
+  accessToken,
+  targets = [],
+  fetchImpl = fetch,
+  isRetry = false,
+}) => {
+  const providerAdapter = getLiveClassProviderAdapter("google_meet");
+  const existingEntries = Array.isArray(existingGoogleMeet?.cohosts)
+    ? existingGoogleMeet.cohosts
+    : [];
+  const existingByEmail = new Map(
+    existingEntries
+      .filter((entry) => typeof entry?.email === "string" && entry.email.trim())
+      .map((entry) => [entry.email.trim().toLowerCase(), entry])
+  );
+
+  const working = targets.map((target) => {
+    const prev = existingByEmail.get(target.email);
+    const alreadyVerified =
+      prev?.status === "assigned" &&
+      prev?.role === "COHOST" &&
+      typeof prev?.memberName === "string" &&
+      prev.memberName.startsWith(`${spaceName}/members/`);
+
+    if (alreadyVerified) {
+      return {
+        userId: target.userId,
+        email: target.email,
+        memberName: prev.memberName,
+        role: "COHOST",
+        status: "assigned",
+        lastErrorCode: "",
+        lastErrorMessage: "",
+        lastAttemptAt: prev.lastAttemptAt || null,
+        assignedAt: prev.assignedAt || new Date(),
+      };
+    }
+
+    return {
+      userId: target.userId,
+      email: target.email,
+      memberName: "",
+      role: "COHOST",
+      status: ["unknown", "failed", "pending"].includes(prev?.status)
+        ? prev.status
+        : "pending",
+      lastErrorCode: prev?.lastErrorCode || "",
+      lastErrorMessage: prev?.lastErrorMessage || "",
+      lastAttemptAt: prev?.lastAttemptAt || null,
+      assignedAt: null,
+    };
+  });
+
+  const persistCohostState = async () => {
+    const assignedCount = working.filter((c) => c.status === "assigned").length;
+    const unknownCount = working.filter((c) => c.status === "unknown").length;
+
+    let cohostSyncStatus = "synced";
+    if (working.length > 0 && assignedCount < working.length) {
+      if (assignedCount > 0) {
+        cohostSyncStatus = "partial";
+      } else if (unknownCount > 0) {
+        cohostSyncStatus = "unknown";
+      } else {
+        cohostSyncStatus = "failed";
+      }
+    }
+
+    const summary = buildCohostSyncFailureSummary(working);
+
+    await LiveClass.findOneAndUpdate(
+      {
+        _id: liveClassId,
+        instituteId,
+        "googleMeet.spaceName": spaceName,
+      },
+      {
+        $set: {
+          "googleMeet.cohosts": working,
+          "googleMeet.cohostSyncStatus": cohostSyncStatus,
+          "googleMeet.cohostSyncUpdatedAt": new Date(),
+          "googleMeet.cohostSyncErrorCode":
+            cohostSyncStatus === "synced" ? "" : summary.code,
+          "googleMeet.cohostSyncErrorMessage":
+            cohostSyncStatus === "synced" ? "" : summary.message,
+          updatedBy: user._id,
+        },
+      }
+    );
+
+    return { cohostSyncStatus, cohosts: working };
+  };
+
+  if (working.every((entry) => entry.status === "assigned")) {
+    return persistCohostState();
+  }
+
+  const needsListBeforeCreate =
+    isRetry ||
+    working.some((entry) =>
+      ["unknown", "failed"].includes(entry.status)
+    );
+
+  let listedByEmail = null;
+  if (needsListBeforeCreate) {
+    try {
+      listedByEmail = await listAllMeetSpaceMembers({
+        providerAdapter,
+        accessToken,
+        spaceName,
+        fetchImpl,
+      });
+
+      const verifiedAt = new Date();
+      for (const entry of working) {
+        if (entry.status === "assigned") continue;
+        const listed = listedByEmail.get(entry.email);
+        if (!listed) continue;
+
+        if (
+          listed.role === "COHOST" &&
+          typeof listed.memberName === "string" &&
+          listed.memberName.startsWith(`${spaceName}/members/`)
+        ) {
+          entry.status = "assigned";
+          entry.memberName = listed.memberName;
+          entry.role = "COHOST";
+          entry.lastErrorCode = "";
+          entry.lastErrorMessage = "";
+          entry.lastAttemptAt = verifiedAt;
+          entry.assignedAt = verifiedAt;
+        } else {
+          entry.status = "failed";
+          entry.memberName = "";
+          entry.lastErrorCode = "GOOGLE_MEET_MEMBER_ROLE_MISMATCH";
+          entry.lastErrorMessage =
+            "Existing Google Meet space member does not have COHOST role.";
+          entry.lastAttemptAt = verifiedAt;
+        }
+      }
+    } catch (error) {
+      const attemptAt = new Date();
+      const isUncertain =
+        error instanceof GoogleMeetClientError &&
+        error.outcomeCertainty === "uncertain";
+      const safeMessage = sanitizeCohostErrorMessage(
+        error?.message,
+        "Unable to verify existing Google Meet space members."
+      );
+      const safeCode =
+        error?.code ||
+        (isUncertain
+          ? "GOOGLE_MEET_MEMBER_OPERATION_UNKNOWN"
+          : "GOOGLE_MEET_MEMBER_LIST_FAILED");
+
+      for (const entry of working) {
+        if (entry.status === "assigned") continue;
+        entry.lastAttemptAt = attemptAt;
+        entry.lastErrorCode = safeCode;
+        entry.lastErrorMessage = safeMessage;
+        if (entry.status !== "unknown") {
+          entry.status = isUncertain ? "unknown" : "failed";
+        }
+      }
+
+      return persistCohostState();
+    }
+  }
+
+  let authRejected = false;
+  for (const entry of working) {
+    if (entry.status === "assigned") continue;
+    if (entry.lastErrorCode === "GOOGLE_MEET_MEMBER_ROLE_MISMATCH") continue;
+
+    const attemptAt = new Date();
+    entry.lastAttemptAt = attemptAt;
+
+    if (authRejected) {
+      entry.status = "failed";
+      entry.lastErrorCode = "GOOGLE_MEET_RECONNECT_REQUIRED";
+      entry.lastErrorMessage =
+        "Google authorization was rejected. Please reconnect your Google account.";
+      continue;
+    }
+
+    try {
+      const created = await providerAdapter.createSpaceMember(
+        {
+          accessToken,
+          spaceName,
+          email: entry.email,
+          role: "COHOST",
+        },
+        { fetchImpl }
+      );
+
+      if (
+        !created?.memberName ||
+        !created.memberName.startsWith(`${spaceName}/members/`) ||
+        created.role !== "COHOST"
+      ) {
+        entry.status = "unknown";
+        entry.lastErrorCode = "GOOGLE_MEET_MEMBER_ROLE_UNVERIFIED";
+        entry.lastErrorMessage =
+          "Google Meet did not confirm COHOST membership for the selected space.";
+        continue;
+      }
+
+      entry.status = "assigned";
+      entry.memberName = created.memberName;
+      entry.role = "COHOST";
+      entry.lastErrorCode = "";
+      entry.lastErrorMessage = "";
+      entry.assignedAt = attemptAt;
+    } catch (error) {
+      if (error?.code === "GOOGLE_MEET_MEMBER_CONFLICT") {
+        try {
+          const freshList = await listAllMeetSpaceMembers({
+            providerAdapter,
+            accessToken,
+            spaceName,
+            fetchImpl,
+          });
+          const listed = freshList.get(entry.email);
+          if (
+            listed &&
+            listed.role === "COHOST" &&
+            typeof listed.memberName === "string" &&
+            listed.memberName.startsWith(`${spaceName}/members/`)
+          ) {
+            entry.status = "assigned";
+            entry.memberName = listed.memberName;
+            entry.role = "COHOST";
+            entry.lastErrorCode = "";
+            entry.lastErrorMessage = "";
+            entry.assignedAt = attemptAt;
+          } else if (listed) {
+            entry.status = "failed";
+            entry.lastErrorCode = "GOOGLE_MEET_MEMBER_ROLE_MISMATCH";
+            entry.lastErrorMessage =
+              "Existing Google Meet space member does not have COHOST role.";
+          } else {
+            entry.status = "failed";
+            entry.lastErrorCode = "GOOGLE_MEET_MEMBER_CONFLICT";
+            entry.lastErrorMessage = sanitizeCohostErrorMessage(error?.message);
+          }
+        } catch (listError) {
+          const isListUncertain =
+            listError instanceof GoogleMeetClientError &&
+            listError.outcomeCertainty === "uncertain";
+          entry.status = isListUncertain ? "unknown" : "failed";
+          entry.lastErrorCode =
+            listError?.code || "GOOGLE_MEET_MEMBER_CONFLICT";
+          entry.lastErrorMessage = sanitizeCohostErrorMessage(
+            listError?.message || error?.message
+          );
+        }
+        continue;
+      }
+
+      const isUncertain =
+        error instanceof GoogleMeetClientError &&
+        error.outcomeCertainty === "uncertain";
+      if (error?.code === "GOOGLE_MEET_RECONNECT_REQUIRED") {
+        authRejected = true;
+      }
+      entry.status = isUncertain ? "unknown" : "failed";
+      entry.lastErrorCode =
+        error?.code ||
+        (isUncertain
+          ? "GOOGLE_MEET_MEMBER_OPERATION_UNKNOWN"
+          : "GOOGLE_MEET_COHOST_ASSIGNMENT_FAILED");
+      entry.lastErrorMessage = sanitizeCohostErrorMessage(error?.message);
+    }
+  }
+
+  return persistCohostState();
+};
+
 export const provisionGoogleMeetSpaceForClass = async (
   {
     instituteId,
@@ -1235,11 +1687,45 @@ export const provisionGoogleMeetSpaceForClass = async (
     liveClass.googleMeet?.spaceName &&
     liveClass.googleMeet?.meetingUri
   ) {
-    const hydratedReady = await populateLiveClassQuery(
+    if (liveClass.googleMeet?.cohostSyncStatus === "synced") {
+      const hydratedReady = await populateLiveClassQuery(
+        LiveClass.findOne({ _id: liveClass._id, instituteId }),
+        instituteId
+      ).lean();
+      return serializeLiveClass(hydratedReady);
+    }
+
+    const cohostTargets = await resolveGoogleMeetCohostTargets({
+      instituteId,
+      facultyId: liveClass.facultyId,
+      conductorIds: liveClass.conductorIds,
+    });
+
+    let accessToken = prefetchedAccessToken;
+    if (!accessToken) {
+      ({ accessToken } = await getValidGoogleMeetAccessToken(
+        { instituteId },
+        { fetchImpl }
+      ));
+    }
+
+    await syncGoogleMeetCohostsForClass({
+      instituteId,
+      liveClassId: liveClass._id,
+      spaceName: liveClass.googleMeet.spaceName,
+      existingGoogleMeet: liveClass.googleMeet,
+      user,
+      accessToken,
+      targets: cohostTargets,
+      fetchImpl,
+      isRetry: true,
+    });
+
+    const hydratedSynced = await populateLiveClassQuery(
       LiveClass.findOne({ _id: liveClass._id, instituteId }),
       instituteId
     ).lean();
-    return serializeLiveClass(hydratedReady);
+    return serializeLiveClass(hydratedSynced);
   }
 
   if (liveClass.googleMeet?.provisioningStatus === "unknown") {
@@ -1273,6 +1759,12 @@ export const provisionGoogleMeetSpaceForClass = async (
       );
     }
   }
+
+  const cohostTargets = await resolveGoogleMeetCohostTargets({
+    instituteId,
+    facultyId: liveClass.facultyId,
+    conductorIds: liveClass.conductorIds,
+  });
 
   let accessToken = prefetchedAccessToken;
   if (!accessToken) {
@@ -1481,41 +1973,12 @@ export const provisionGoogleMeetSpaceForClass = async (
 
   const providerAdapter = getLiveClassProviderAdapter("google_meet");
 
+  let space;
   try {
-    const space = await providerAdapter.provisionSpace(
+    space = await providerAdapter.provisionSpace(
       { accessToken, accessType },
       { fetchImpl }
     );
-
-    await LiveClass.findOneAndUpdate(
-      {
-        _id: liveClass._id,
-        instituteId,
-        "googleMeet.provisionRequestId": requestId,
-      },
-      {
-        $set: {
-          "googleMeet.spaceName": space.spaceName,
-          "googleMeet.meetingUri": space.meetingUri,
-          "googleMeet.meetingCode": space.meetingCode || "",
-          "googleMeet.accessType": space.accessType || "",
-          "googleMeet.provisioningStatus": "ready",
-          "googleMeet.provisionedAt": new Date(),
-          "googleMeet.provisionedBy": user._id,
-          "googleMeet.lockExpiresAt": null,
-          "googleMeet.lastErrorCode": "",
-          "googleMeet.lastErrorMessage": "",
-          updatedBy: user._id,
-        },
-      }
-    );
-
-    const hydrated = await populateLiveClassQuery(
-      LiveClass.findOne({ _id: liveClass._id, instituteId }),
-      instituteId
-    ).lean();
-
-    return serializeLiveClass(hydrated);
   } catch (error) {
     const isUncertain =
       error instanceof GoogleMeetClientError &&
@@ -1546,6 +2009,65 @@ export const provisionGoogleMeetSpaceForClass = async (
 
     throw error;
   }
+
+  const pendingCohosts = cohostTargets.map((target) => ({
+    userId: target.userId,
+    email: target.email,
+    memberName: "",
+    role: "COHOST",
+    status: "pending",
+    lastErrorCode: "",
+    lastErrorMessage: "",
+    lastAttemptAt: null,
+    assignedAt: null,
+  }));
+
+  await LiveClass.findOneAndUpdate(
+    {
+      _id: liveClass._id,
+      instituteId,
+      "googleMeet.provisionRequestId": requestId,
+    },
+    {
+      $set: {
+        "googleMeet.spaceName": space.spaceName,
+        "googleMeet.meetingUri": space.meetingUri,
+        "googleMeet.meetingCode": space.meetingCode || "",
+        "googleMeet.accessType": space.accessType || "",
+        "googleMeet.provisioningStatus": "ready",
+        "googleMeet.provisionedAt": new Date(),
+        "googleMeet.provisionedBy": user._id,
+        "googleMeet.lockExpiresAt": null,
+        "googleMeet.lastErrorCode": "",
+        "googleMeet.lastErrorMessage": "",
+        "googleMeet.cohostSyncStatus": "pending",
+        "googleMeet.cohostSyncUpdatedAt": new Date(),
+        "googleMeet.cohostSyncErrorCode": "",
+        "googleMeet.cohostSyncErrorMessage": "",
+        "googleMeet.cohosts": pendingCohosts,
+        updatedBy: user._id,
+      },
+    }
+  );
+
+  await syncGoogleMeetCohostsForClass({
+    instituteId,
+    liveClassId: liveClass._id,
+    spaceName: space.spaceName,
+    existingGoogleMeet: { cohosts: pendingCohosts },
+    user,
+    accessToken,
+    targets: cohostTargets,
+    fetchImpl,
+    isRetry: false,
+  });
+
+  const hydrated = await populateLiveClassQuery(
+    LiveClass.findOne({ _id: liveClass._id, instituteId }),
+    instituteId
+  ).lean();
+
+  return serializeLiveClass(hydrated);
 };
 
 export const createLiveClassService = async (
@@ -1602,7 +2124,7 @@ export const createLiveClassService = async (
 
   const audienceSelection = normalizeAudiencePayload({ payload });
 
-  await validateLiveClassReferences({
+  const references = await validateLiveClassReferences({
     instituteId,
     course_id: courseSelection.course_id,
     courseIds: courseSelection.courseIds,
@@ -1611,6 +2133,11 @@ export const createLiveClassService = async (
     facultyId: conductorSelection.facultyId,
     conductorIds: conductorSelection.effectiveConductorIds,
     audience: audienceSelection.audience,
+  });
+
+  await resolveGoogleMeetCohostTargets({
+    instituteId,
+    conductors: references.conductors,
   });
 
   let prefetchedAccessToken = "";
@@ -1795,6 +2322,7 @@ export const updateLiveClassService = async ({
     user,
     payload,
     existing: liveClass,
+    isUpdate: true,
   });
 
   const audienceSelection = normalizeAudiencePayload({
@@ -1802,7 +2330,7 @@ export const updateLiveClassService = async ({
     existingAudience: liveClass.audience,
   });
 
-  await validateLiveClassReferences({
+  const references = await validateLiveClassReferences({
     instituteId,
     course_id: courseSelection.course_id,
     courseIds: courseSelection.effectiveCourseIds,
@@ -1812,6 +2340,16 @@ export const updateLiveClassService = async ({
     conductorIds: conductorSelection.effectiveConductorIds,
     audience: audienceSelection.audience,
   });
+
+  if (
+    liveClass.provider === "google_meet" &&
+    (conductorSelection.modified || nextStatus === "Scheduled")
+  ) {
+    await resolveGoogleMeetCohostTargets({
+      instituteId,
+      conductors: references.conductors,
+    });
+  }
 
   let prefetchedAccessToken = "";
   if (nextStatus === "Scheduled") {
@@ -1936,7 +2474,7 @@ export const scheduleLiveClassService = async (
     scheduledEndAt: liveClass.scheduledEndAt,
   });
 
-  await validateLiveClassReferences({
+  const references = await validateLiveClassReferences({
     instituteId,
     course_id: liveClass.course_id,
     courseIds: liveClass.courseIds,
@@ -1946,6 +2484,13 @@ export const scheduleLiveClassService = async (
     conductorIds: liveClass.conductorIds,
     audience: liveClass.audience,
   });
+
+  if (liveClass.provider === "google_meet") {
+    await resolveGoogleMeetCohostTargets({
+      instituteId,
+      conductors: references.conductors,
+    });
+  }
 
   await checkScheduleConflicts({
     instituteId,

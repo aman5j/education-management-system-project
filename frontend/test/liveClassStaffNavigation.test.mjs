@@ -22,6 +22,7 @@ import {
   getAvailableBatchOptions,
   getAvailableSubjectOptions,
   getClassRowPermissions,
+  getCohostSyncMeta,
   getViewerRoleMeta,
   reconcileCourseDependentSelections,
   validateAndBuildLiveClassPayload,
@@ -538,4 +539,120 @@ test("StaffRouteGuard allows Teacher with any accepted Live Classes permission a
   );
   assert.ok(liveClassRule);
   assert.deepEqual(liveClassRule[1], LIVE_CLASSES_ROUTE_PERMISSIONS);
+});
+
+test("Phase 3 co-host delegation permission, status badges, and modal UI guards", async () => {
+  // User with live_classes.manage but WITHOUT live_classes.assign_cohosts cannot delegate other co-hosts
+  const staffManageOnly = {
+    role: "staff",
+    assignedRole: {
+      isActive: true,
+      permissions: ["live_classes.create", "live_classes.manage"],
+    },
+  };
+  const staffCohostDelegator = {
+    role: "staff",
+    assignedRole: {
+      isActive: true,
+      permissions: ["live_classes.create", "live_classes.assign_cohosts"],
+    },
+  };
+
+  assert.equal(hasPermission(staffManageOnly, "live_classes.assign_cohosts"), false);
+  assert.equal(hasPermission(staffCohostDelegator, "live_classes.assign_cohosts"), true);
+  assert.equal(hasPermission({ role: "admin" }, "live_classes.assign_cohosts"), true);
+  assert.equal(hasPermission({ role: "student" }, "live_classes.assign_cohosts"), false);
+
+  const blockedDelegation = validateAndBuildLiveClassPayload(
+    {
+      title: "Blocked Delegation",
+      courseIds: [],
+      conductorIds: ["uSelf", "uOther"],
+      studentMode: "all",
+      facultyMode: "none",
+      scheduledStartAt: "2027-04-01T09:00",
+      scheduledEndAt: "2027-04-01T10:00",
+    },
+    {
+      canAssignOthers: true,
+      canAssignCohosts: false,
+      currentUserId: "uSelf",
+      targetStatus: "Scheduled",
+    }
+  );
+  assert.deepEqual(blockedDelegation.payload.conductorIds, ["uSelf"]);
+  assert.equal(blockedDelegation.payload.facultyId, "uSelf");
+
+  const allowedDelegation = validateAndBuildLiveClassPayload(
+    {
+      title: "Allowed Delegation",
+      courseIds: [],
+      conductorIds: ["uSelf", "uOther"],
+      studentMode: "all",
+      facultyMode: "none",
+      scheduledStartAt: "2027-04-01T09:00",
+      scheduledEndAt: "2027-04-01T10:00",
+    },
+    {
+      canAssignOthers: true,
+      canAssignCohosts: true,
+      currentUserId: "uSelf",
+      targetStatus: "Scheduled",
+    }
+  );
+  assert.deepEqual(allowedDelegation.payload.conductorIds, ["uSelf", "uOther"]);
+
+  assert.equal(getCohostSyncMeta({ provider: "jitsi" }), null);
+  assert.deepEqual(
+    getCohostSyncMeta({
+      provider: "google_meet",
+      meetingProvisioning: {
+        cohostSync: { status: "synced", assignedCount: 2, totalCount: 2 },
+      },
+    }),
+    { status: "synced", label: "Co-hosts synced (2/2)", className: "is-ready" }
+  );
+  assert.deepEqual(
+    getCohostSyncMeta({
+      provider: "google_meet",
+      meetingProvisioning: {
+        cohostSync: { status: "partial", assignedCount: 1, totalCount: 2 },
+      },
+    }),
+    { status: "partial", label: "Co-hosts partial (1/2)", className: "is-unknown" }
+  );
+  assert.deepEqual(
+    getCohostSyncMeta({
+      provider: "google_meet",
+      meetingProvisioning: {
+        cohostSync: { status: "failed", assignedCount: 0, totalCount: 2 },
+      },
+    }),
+    { status: "failed", label: "Co-hosts failed (0/2)", className: "is-failed" }
+  );
+
+  const [formSrc, viewSrc, adminSrc, staffSrc] = await Promise.all([
+    fs.readFile(
+      path.resolve("src/pages/admin/liveClasses/LiveClassFormModal.jsx"),
+      "utf8"
+    ),
+    fs.readFile(
+      path.resolve("src/pages/admin/liveClasses/ViewLiveClassModal.jsx"),
+      "utf8"
+    ),
+    fs.readFile(
+      path.resolve("src/pages/admin/liveClasses/LiveClasses.jsx"),
+      "utf8"
+    ),
+    fs.readFile(
+      path.resolve("src/pages/staff/StaffLiveClasses.jsx"),
+      "utf8"
+    ),
+  ]);
+
+  assert.match(formSrc, /canAssignCohosts/);
+  assert.match(formSrc, /Google Meet co-host/i);
+  assert.match(viewSrc, /Google Meet Co-Host Sync/);
+  assert.match(adminSrc, /live_classes\.assign_cohosts/);
+  assert.match(staffSrc, /live_classes\.assign_cohosts/);
 });

@@ -49,6 +49,7 @@ import {
   formatProviderLabel,
   formatScheduleDateTime,
   getClassRowPermissions,
+  getCohostSyncMeta,
   getProvisioningMeta,
   getResponseData,
   getStartWindowState,
@@ -64,6 +65,7 @@ export default function StaffLiveClasses() {
 
   const canCreate = hasPermission(user, "live_classes.create");
   const canManage = hasPermission(user, "live_classes.manage");
+  const hasAssignCohostsPerm = hasPermission(user, "live_classes.assign_cohosts");
   const canConduct =
     hasPermission(user, "live_classes.conduct") || canManage;
   const canJoinRole = hasPermission(user, "live_classes.join");
@@ -82,6 +84,9 @@ export default function StaffLiveClasses() {
   const [batches, setBatches] = useState([]);
   const [facultyOptions, setFacultyOptions] = useState([]);
   const [canAssignOthers, setCanAssignOthers] = useState(false);
+  const [canAssignCohostsFromServer, setCanAssignCohostsFromServer] =
+    useState(false);
+  const canAssignCohosts = hasAssignCohostsPerm || canAssignCohostsFromServer;
 
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -122,6 +127,7 @@ export default function StaffLiveClasses() {
         Array.isArray(facultyRoot?.faculty) ? facultyRoot.faculty : []
       );
       setCanAssignOthers(Boolean(facultyRoot?.canAssignOthers));
+      setCanAssignCohostsFromServer(Boolean(facultyRoot?.canAssignCohosts));
     } catch (error) {
       notification.error(getApiErrorMessage(error));
     }
@@ -684,6 +690,7 @@ export default function StaffLiveClasses() {
               const busy = actionId === item.id;
               const editable = ["Draft", "Scheduled"].includes(item.status);
               const provMeta = getProvisioningMeta(item);
+              const cohostMeta = getCohostSyncMeta(item);
               const isGoogleMeet = item.provider === "google_meet";
               const isReady = provMeta.status === "ready";
               const windowState = getStartWindowState(item, nowTick);
@@ -722,6 +729,11 @@ export default function StaffLiveClasses() {
                       <span className={`lc-prov-badge ${provMeta.className}`}>
                         {provMeta.label}
                       </span>
+                      {cohostMeta && isReady && (
+                        <span className={`lc-prov-badge ${cohostMeta.className}`}>
+                          {cohostMeta.label}
+                        </span>
+                      )}
                     </div>
 
                     {item.description && (
@@ -938,6 +950,7 @@ export default function StaffLiveClasses() {
           batches={batches}
           facultyOptions={facultyOptions}
           canAssignOthers={canAssignOthers}
+          canAssignCohosts={canAssignCohosts}
           canConduct={canConduct}
           currentUserId={user?._id || user?.id}
           currentUserName={user?.name}

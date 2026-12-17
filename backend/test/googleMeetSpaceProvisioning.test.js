@@ -440,7 +440,7 @@ test("4-10, 15-16. Default provider, schema/index compatibility, draft vs schedu
         },
       };
     }
-    if (target.startsWith("https://meet.googleapis.com/v2/spaces")) {
+    if (target === "https://meet.googleapis.com/v2/spaces") {
       googleCreateCalls += 1;
       return {
         ok: true,
@@ -451,6 +451,21 @@ test("4-10, 15-16. Default provider, schema/index compatibility, draft vs schedu
             meetingUri: `https://meet.google.com/aaa-bbbb-00${googleCreateCalls}`,
             meetingCode: `aaa-bbbb-00${googleCreateCalls}`,
             config: { accessType: "TRUSTED" },
+          });
+        },
+      };
+    }
+    if (/^https:\/\/meet\.googleapis\.com\/v2\/spaces\/[^/]+\/members$/.test(target)) {
+      const body = opts?.body ? JSON.parse(opts.body) : {};
+      const spacePrefix = target.replace("https://meet.googleapis.com/v2/", "");
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify({
+            name: `${spacePrefix}/member-1`,
+            email: body.email,
+            role: body.role || "COHOST",
           });
         },
       };
@@ -658,7 +673,7 @@ test("11-14. Concurrent duplicate prevention, timeout unknown state, expired-loc
   await LiveClass.findByIdAndUpdate(classId, { $set: { status: "Scheduled" } });
 
   let spaceApiCalls = 0;
-  mockGoogleHandler = async (target) => {
+  mockGoogleHandler = async (target, opts) => {
     if (target.startsWith("https://oauth2.googleapis.com/token")) {
       return {
         ok: true,
@@ -668,7 +683,7 @@ test("11-14. Concurrent duplicate prevention, timeout unknown state, expired-loc
         },
       };
     }
-    if (target.startsWith("https://meet.googleapis.com/v2/spaces")) {
+    if (target === "https://meet.googleapis.com/v2/spaces") {
       spaceApiCalls += 1;
       await new Promise((r) => setTimeout(r, 80));
       return {
@@ -679,6 +694,21 @@ test("11-14. Concurrent duplicate prevention, timeout unknown state, expired-loc
             name: "spaces/concurrentSpace1",
             meetingUri: "https://meet.google.com/con-curr-ent",
             meetingCode: "con-curr-ent",
+          });
+        },
+      };
+    }
+    if (/^https:\/\/meet\.googleapis\.com\/v2\/spaces\/[^/]+\/members$/.test(target)) {
+      const body = opts?.body ? JSON.parse(opts.body) : {};
+      const spacePrefix = target.replace("https://meet.googleapis.com/v2/", "");
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify({
+            name: `${spacePrefix}/member-1`,
+            email: body.email,
+            role: body.role || "COHOST",
           });
         },
       };
@@ -763,7 +793,7 @@ test("11-14. Concurrent duplicate prevention, timeout unknown state, expired-loc
 
   // Even when Google is healthy again, blind retry or expired-lock retry does NOT auto-create
   let recoveryCalls = 0;
-  mockGoogleHandler = async (target) => {
+  mockGoogleHandler = async (target, opts) => {
     if (target.startsWith("https://oauth2.googleapis.com/token")) {
       return {
         ok: true,
@@ -773,7 +803,7 @@ test("11-14. Concurrent duplicate prevention, timeout unknown state, expired-loc
         },
       };
     }
-    if (target.startsWith("https://meet.googleapis.com/v2/spaces")) {
+    if (target === "https://meet.googleapis.com/v2/spaces") {
       recoveryCalls += 1;
       return {
         ok: true,
@@ -783,6 +813,21 @@ test("11-14. Concurrent duplicate prevention, timeout unknown state, expired-loc
             name: "spaces/recoveredSpace1",
             meetingUri: "https://meet.google.com/rec-over-ed1",
             meetingCode: "rec-over-ed1",
+          });
+        },
+      };
+    }
+    if (/^https:\/\/meet\.googleapis\.com\/v2\/spaces\/[^/]+\/members$/.test(target)) {
+      const body = opts?.body ? JSON.parse(opts.body) : {};
+      const spacePrefix = target.replace("https://meet.googleapis.com/v2/", "");
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify({
+            name: `${spacePrefix}/member-1`,
+            email: body.email,
+            role: body.role || "COHOST",
           });
         },
       };

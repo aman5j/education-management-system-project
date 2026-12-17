@@ -16,6 +16,10 @@ import Student from "../../models/Student.js";
 import StudentAdmission from "../../models/StudentAdmission.js";
 import Subject from "../../models/Subject.js";
 import User from "../../models/User.js";
+import {
+  GoogleMeetClientError,
+  normalizeMeetMemberEmail,
+} from "./googleMeetClient.service.js";
 
 export class LiveClassPolicyError extends Error {
   constructor(
@@ -719,7 +723,7 @@ export const validateLiveClassReferences = async (
             .lean()
         : Promise.resolve(null),
       UserModel.find({ _id: { $in: allUserIds }, instituteId })
-        .select("_id name role status assignedRole")
+        .select("_id name email role status assignedRole")
         .lean(),
       normalizedSubjectId
         ? SubjectModel.findOne({ _id: normalizedSubjectId, instituteId })
@@ -1055,6 +1059,151 @@ export const validateLiveClassReferences = async (
     audienceStudents: validatedStudents,
     audienceFaculty: validatedAudienceFaculty,
   };
+};
+
+export const resolveGoogleMeetCohostTargets = async (
+  { instituteId, facultyId = null, conductorIds = [], conductors = null },
+  models = {}
+) => {
+  const UserModel = models.User || User;
+  const RoleModel = models.Role || Role;
+
+  if (!isValidObjectId(instituteId)) {
+    throw new LiveClassPolicyError("Valid instituteId is required.", {
+      statusCode: 403,
+      code: "INSTITUTE_CONTEXT_REQUIRED",
+    });
+  }
+
+  let orderedUsers = Array.isArray(conductors) ? conductors : null;
+
+  if (!orderedUsers) {
+    const normalizedFacultyId = normalizeOptionalObjectId(facultyId, {
+      fieldName: "facultyId",
+      errorCode: "INVALID_FACULTY_ID",
+    });
+    const normalizedConductorIds =
+      normalizeUniqueObjectIdList(conductorIds, {
+        fieldName: "conductorIds",
+        errorCode: "INVALID_FACULTY_ID",
+      }) || [];
+
+    const effectiveConductorIds = Array.from(
+      new Set([normalizedFacultyId, ...normalizedConductorIds].filter(Boolean))
+    );
+
+    if (effectiveConductorIds.length === 0) {
+      throw new LiveClassPolicyError("At least one valid conductor is required.", {
+        statusCode: 400,
+        code: "INVALID_FACULTY_ID",
+      });
+    }
+
+    const users = await UserModel.find({
+      _id: { $in: effectiveConductorIds },
+      instituteId,
+    })
+      .select("_id name email role status assignedRole")
+      .lean();
+
+    const assignedRoleIds = Array.from(
+      new Set(
+        users
+          .filter((u) => u.role === "staff" && u.assignedRole)
+          .map((u) => String(u.assignedRole))
+      )
+    );
+    const assignedRoles =
+      assignedRoleIds.length > 0
+        ? await RoleModel.find({ _id: { $in: assignedRoleIds }, instituteId })
+            .select("_id isActive")
+            .lean()
+        : [];
+    const roleById = new Map(assignedRoles.map((r) => [String(r._id), r]));
+    const userById = new Map(users.map((u) => [String(u._id), u]));
+
+    orderedUsers = [];
+    for (const conductorId of effectiveConductorIds) {
+      const conductor = userById.get(conductorId);
+      if (!conductor) {
+        throw new LiveClassPolicyError(
+          "Assigned faculty user was not found for this institute.",
+          {
+            statusCode: 404,
+            code: "FACULTY_NOT_FOUND",
+          }
+        );
+      }
+
+      if (conductor.status !== "active") {
+        throw new LiveClassPolicyError(
+          "Assigned faculty user account is not active.",
+          {
+            statusCode: 400,
+            code: "INACTIVE_FACULTY",
+          }
+        );
+      }
+
+      if (!["admin", "staff"].includes(conductor.role)) {
+        throw new LiveClassPolicyError(
+          "Assigned faculty user must have an admin or staff role.",
+          {
+            statusCode: 400,
+            code: "INVALID_FACULTY_ROLE",
+          }
+        );
+      }
+
+      if (conductor.role === "staff" && conductor.assignedRole) {
+        const assignedRoleDoc = roleById.get(String(conductor.assignedRole));
+        if (!assignedRoleDoc || assignedRoleDoc.isActive !== true) {
+          throw new LiveClassPolicyError(
+            "Assigned faculty user's staff role is missing or inactive.",
+            {
+              statusCode: 400,
+              code: "INACTIVE_FACULTY_ROLE",
+            }
+          );
+        }
+      }
+
+      orderedUsers.push(conductor);
+    }
+  }
+
+  const seenEmails = new Set();
+  const targets = [];
+
+  for (const conductor of orderedUsers) {
+    let normalizedEmail = "";
+    try {
+      normalizedEmail = normalizeMeetMemberEmail(conductor.email);
+    } catch (error) {
+      if (error instanceof GoogleMeetClientError) {
+        throw new LiveClassPolicyError(
+          `Selected conductor "${conductor.name || conductor._id}" does not have a valid Google account email address.`,
+          {
+            statusCode: 400,
+            code: "INVALID_CONDUCTOR_EMAIL",
+          }
+        );
+      }
+      throw error;
+    }
+
+    if (seenEmails.has(normalizedEmail)) {
+      continue;
+    }
+    seenEmails.add(normalizedEmail);
+
+    targets.push({
+      userId: conductor._id,
+      email: normalizedEmail,
+    });
+  }
+
+  return targets;
 };
 
 export const isUserAssignedConductor = ({ user, liveClass }) => {

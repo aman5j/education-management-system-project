@@ -44,6 +44,7 @@ export default function LiveClassFormModal({
   batches: allBatches = [],
   facultyOptions = [],
   canAssignOthers = false,
+  canAssignCohosts = false,
   canConduct = false,
   currentUserId = "",
   currentUserName = "",
@@ -91,11 +92,19 @@ export default function LiveClassFormModal({
     setForm(
       buildFormStateFromLiveClass(editingClass, {
         canAssignOthers,
+        canAssignCohosts,
         currentUserId,
         facultyOptions,
       })
     );
-  }, [open, editingClass, canAssignOthers, currentUserId, facultyOptions]);
+  }, [
+    open,
+    editingClass,
+    canAssignOthers,
+    canAssignCohosts,
+    currentUserId,
+    facultyOptions,
+  ]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -377,7 +386,7 @@ export default function LiveClassFormModal({
   };
 
   const toggleConductorId = (userId) => {
-    if (!canAssignOthers) return;
+    if (!canAssignCohosts) return;
     setValidationError("");
     setForm((prev) => {
       const exists = prev.conductorIds.includes(userId);
@@ -427,6 +436,7 @@ export default function LiveClassFormModal({
     const { error, payload } = validateAndBuildLiveClassPayload(form, {
       editingClass,
       canAssignOthers,
+      canAssignCohosts,
       currentUserId,
       targetStatus,
       audienceTouched,
@@ -478,8 +488,8 @@ export default function LiveClassFormModal({
             <p>
               {editingClass
                 ? "Update academic scope, conductors, audience targeting, or schedule."
-                : canAssignOthers
-                  ? "Configure courses, conductors, and audience, then save draft, schedule, or start."
+                : canAssignCohosts
+                  ? "Configure courses, Google Meet co-host conductors, and audience, then save draft, schedule, or start."
                   : "Configure your session details. Classes you create are assigned to your account."}
             </p>
           </div>
@@ -689,15 +699,28 @@ export default function LiveClassFormModal({
           <section className="lc-form-section">
             <div className="lc-section-head">
               <h3 className="lc-section-title">
-                Conductors <span>*</span>
+                {canAssignCohosts ? "Conductors & Google Meet Co-Hosts" : "Conductors"}{" "}
+                <span>*</span>
               </h3>
               <span className="lc-section-hint">
-                Authorized hosts who can start, conduct, and end this class
+                {canAssignCohosts
+                  ? "Selected conductors will receive Google Meet co-host privileges"
+                  : "Authorized host for this class"}
               </span>
             </div>
 
-            {canAssignOthers ? (
+            {canAssignCohosts ? (
               <>
+                <div className="lc-info-box" style={{ marginBottom: 12 }}>
+                  <div>
+                    <strong>Google Meet Co-Host Assignment:</strong> Selected
+                    conductors will receive Google Meet co-host (<code>COHOST</code>)
+                    privileges using their registered institute user email when
+                    the meeting is provisioned. The institute Google account
+                    remains the organizer.
+                  </div>
+                </div>
+
                 {form.conductorIds.length > 0 && (
                   <div className="lc-chip-list">
                     {form.conductorIds.map((uid, index) => {
@@ -762,6 +785,25 @@ export default function LiveClassFormModal({
                   </div>
                 </div>
               </>
+            ) : canAssignOthers && editingClass?.status === "Scheduled" ? (
+              <div className="lc-field" style={{ marginBottom: 0 }}>
+                <input
+                  type="text"
+                  readOnly
+                  value={
+                    (editingClass.conductors || [])
+                      .map((c) => c.name)
+                      .filter(Boolean)
+                      .join(", ") ||
+                    editingClass.faculty?.name ||
+                    selfFacultyLabel
+                  }
+                />
+                <small className="lc-help-text">
+                  Assigning or delegating Google Meet co-hosts requires{" "}
+                  <code>live_classes.assign_cohosts</code> permission.
+                </small>
+              </div>
             ) : (
               <div className="lc-field" style={{ marginBottom: 0 }}>
                 <input
@@ -770,8 +812,8 @@ export default function LiveClassFormModal({
                   value={`${selfFacultyLabel} (Assigned to your account)`}
                 />
                 <small className="lc-help-text">
-                  Assigning other conductors requires institute management
-                  permission.
+                  Delegating Google Meet co-host privileges to other conductors
+                  requires <code>live_classes.assign_cohosts</code> permission.
                 </small>
               </div>
             )}
