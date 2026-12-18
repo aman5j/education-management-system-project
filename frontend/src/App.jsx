@@ -182,6 +182,7 @@ import PermissionRoute from "./components/auth/PermissionRoute";
 import VerifyReceipt from "./pages/public/VerifyReceipt";
 
 import RoleRoute from "./components/auth/RoleRoute";
+import TenantHostGuard from "./components/routing/TenantHostGuard";
 import AdminLayout from "./layout/AdminLayout";
 import { ROLES } from "./constants/roles";
 
@@ -243,7 +244,8 @@ const AppRedirect = () => {
 
 const App = () => {
   return (
-    <Routes>
+    <TenantHostGuard>
+      <Routes>
       {/* Application entry */}
       <Route path="/" element={<AppRedirect />} />
 
@@ -1052,7 +1054,8 @@ const App = () => {
 
       {/* Unknown application route */}
       
-    </Routes>
+      </Routes>
+    </TenantHostGuard>
     
   );
 

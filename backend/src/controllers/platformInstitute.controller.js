@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import { getPlatformConnection } from "../config/platformDb.js";
 import getInstituteModel from "../models/Institute.js";
 import getPlatformAuditLogModel from "../models/PlatformAuditLog.js";
+import { detachCustomDomainFromNetlify } from "../services/netlifyDomain.service.js";
 import {
   getInstituteFreeSubdomain,
   isReservedSlug,
@@ -75,6 +76,11 @@ const serializeInstitute = (institute) => {
     domainVerificationStatus: verificationStatus,
     domainRoutingStatus: routingStatus,
     domainSslStatus: sslStatus,
+    netlifySiteId: institute.netlifySiteId || "",
+    netlifySiteDefaultDomain: institute.netlifySiteDefaultDomain || "",
+    netlifyAttachStatus: institute.netlifyDomainAttachStatus || "not_attached",
+    netlifySslStatus: institute.netlifySslStatus || "",
+    netlifySslExpiresAt: institute.netlifySslExpiresAt || null,
     domainOperational: Boolean(
       institute.domain &&
         verificationStatus === "verified" &&
@@ -501,6 +507,7 @@ export const updatePlatformInstitute = async (req, res, next) => {
     const previousVerificationStatus =
       institute.domainVerificationStatus || "not_started";
     let domainChanged = false;
+    let nextNormalizedDomain = previousDomain;
 
     if (req.body.domain !== undefined) {
       const value = String(req.body.domain)
@@ -516,16 +523,16 @@ export const updatePlatformInstitute = async (req, res, next) => {
         });
       }
 
-      domainChanged = previousDomain !== domainPolicy.normalized;
-      institute.domain = domainPolicy.normalized;
+      nextNormalizedDomain = domainPolicy.normalized;
+      domainChanged = previousDomain !== nextNormalizedDomain;
     }
 
     const duplicateConditions = [
       { slug: institute.slug },
       { contactEmail: institute.contactEmail },
     ];
-    if (institute.domain) {
-      duplicateConditions.push({ domain: institute.domain });
+    if (nextNormalizedDomain) {
+      duplicateConditions.push({ domain: nextNormalizedDomain });
     }
 
     const duplicate = await Institute.findOne({
@@ -538,7 +545,7 @@ export const updatePlatformInstitute = async (req, res, next) => {
     if (duplicate) {
       const isSlugDup = duplicate.slug === institute.slug;
       const isDomainDup =
-        institute.domain && duplicate.domain === institute.domain;
+        nextNormalizedDomain && duplicate.domain === nextNormalizedDomain;
 
       return res.status(409).json({
         success: false,
@@ -553,6 +560,71 @@ export const updatePlatformInstitute = async (req, res, next) => {
             ? "This domain is already registered to another institute."
             : "Another institute already uses this contact email.",
       });
+    }
+
+    if (
+      domainChanged &&
+      previousDomain &&
+      institute.netlifySiteId &&
+      ["attached", "detach_pending", "failed"].includes(
+        institute.netlifyDomainAttachStatus
+      )
+    ) {
+      const detachedSiteId = institute.netlifySiteId;
+      try {
+        await detachCustomDomainFromNetlify({
+          hostname: previousDomain,
+          siteId: detachedSiteId,
+        });
+
+        if (req.platformUser?._id) {
+          await getAuditLogModelInstance().create({
+            instituteId: institute._id,
+            actorId: req.platformUser._id,
+            actorEmail: req.platformUser.email || "",
+            domain: nextNormalizedDomain,
+            previousDomain,
+            action: "netlify_detach_succeeded",
+            previousStatus: institute.netlifyDomainAttachStatus,
+            newStatus: "not_attached",
+            details: `Detached ${previousDomain} from Netlify site ${detachedSiteId} via institute edit.`,
+          });
+        }
+      } catch (detachError) {
+        institute.netlifyDomainAttachStatus = "detach_pending";
+        institute.netlifyLastSyncedAt = new Date();
+        institute.netlifyLastErrorCode =
+          detachError?.code || "NETLIFY_DETACH_FAILED";
+        institute.netlifyLastErrorDetails = String(
+          detachError?.message || "Failed to detach custom domain from Netlify."
+        ).slice(0, 500);
+        await institute.save();
+
+        if (req.platformUser?._id) {
+          await getAuditLogModelInstance().create({
+            instituteId: institute._id,
+            actorId: req.platformUser._id,
+            actorEmail: req.platformUser.email || "",
+            domain: previousDomain,
+            action: "netlify_detach_failed",
+            previousStatus: institute.netlifyDomainAttachStatus,
+            newStatus: "detach_pending",
+            errorCode: institute.netlifyLastErrorCode,
+            details: institute.netlifyLastErrorDetails,
+          });
+        }
+
+        return res.status(detachError?.status || 502).json({
+          success: false,
+          code: institute.netlifyLastErrorCode,
+          message:
+            "Could not detach previous custom domain from Netlify. Please retry domain removal or replacement shortly.",
+        });
+      }
+    }
+
+    if (req.body.domain !== undefined) {
+      institute.domain = nextNormalizedDomain;
     }
 
     await institute.save();

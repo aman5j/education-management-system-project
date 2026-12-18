@@ -111,6 +111,30 @@ const platformInstituteService = {
     return response.data;
   },
 
+  async attachDomainToNetlify(id) {
+    const response = await platformApi.post(
+      `/institutes/${id}/domain/attach-netlify`
+    );
+
+    return response.data;
+  },
+
+  async provisionDomainSsl(id) {
+    const response = await platformApi.post(
+      `/institutes/${id}/domain/provision-ssl`
+    );
+
+    return response.data;
+  },
+
+  async syncDomainSsl(id) {
+    const response = await platformApi.post(
+      `/institutes/${id}/domain/sync-ssl`
+    );
+
+    return response.data;
+  },
+
   async getDomainHistory(id, params = {}) {
     const response = await platformApi.get(
       `/institutes/${id}/domain/history`,

@@ -6,6 +6,12 @@ import { getPlatformConnection } from "../config/platformDb.js";
 import getInstituteModel from "../models/Institute.js";
 import getPlatformAuditLogModel from "../models/PlatformAuditLog.js";
 import {
+  attachCustomDomainToNetlify,
+  detachCustomDomainFromNetlify,
+  getSafeNetlifyConfigSummary,
+  syncCustomDomainSslFromNetlify,
+} from "../services/netlifyDomain.service.js";
+import {
   getExpectedRoutingConfig,
   getInstituteFreeSubdomain,
   getVerificationTokenTtlHours,
@@ -124,6 +130,25 @@ const serializeDomainState = (institute) => {
     institute.domainVerificationStatus || "not_started";
   const routingStatus = institute.domainRoutingStatus || "not_configured";
   const sslStatus = institute.domainSslStatus || "not_configured";
+  const netlifyAttachStatus =
+    institute.netlifyDomainAttachStatus || "not_attached";
+  const baseExpectedRouting = getExpectedRoutingConfig();
+  const netlifySiteDefaultDomain = institute.netlifySiteDefaultDomain || "";
+  const cnameTargets = Array.from(
+    new Set(
+      [
+        netlifySiteDefaultDomain,
+        ...(baseExpectedRouting.cnameTargets || []),
+      ].filter(Boolean)
+    )
+  );
+  const expectedRouting = {
+    configured:
+      cnameTargets.length > 0 ||
+      (baseExpectedRouting.ipAddresses || []).length > 0,
+    cnameTargets,
+    ipAddresses: baseExpectedRouting.ipAddresses || [],
+  };
 
   return {
     instituteId: institute._id,
@@ -147,13 +172,23 @@ const serializeDomainState = (institute) => {
     routingErrorCode: institute.domainRoutingErrorCode || "",
     sslStatus,
     sslUpdatedAt: institute.domainSslUpdatedAt || null,
+    netlifySiteId: institute.netlifySiteId || "",
+    netlifySiteDefaultDomain,
+    netlifyAttachStatus,
+    netlifyAttachedAt: institute.netlifyDomainAttachedAt || null,
+    netlifySslStatus: institute.netlifySslStatus || "",
+    netlifySslExpiresAt: institute.netlifySslExpiresAt || null,
+    netlifyLastSyncedAt: institute.netlifyLastSyncedAt || null,
+    netlifyLastErrorCode: institute.netlifyLastErrorCode || "",
+    netlifyLastErrorDetails: institute.netlifyLastErrorDetails || "",
+    netlifyConfig: getSafeNetlifyConfigSummary(),
     domainOperational: Boolean(
       institute.domain &&
         verificationStatus === "verified" &&
         routingStatus === "verified" &&
         sslStatus === "active"
     ),
-    expectedRouting: getExpectedRoutingConfig(),
+    expectedRouting,
     verificationTokenTtlHours: getVerificationTokenTtlHours(),
     instituteStatus: institute.status,
     provisioningStatus: institute.provisioningStatus,
@@ -253,6 +288,63 @@ export const updatePlatformInstituteDomain = async (req, res, next) => {
       });
     }
 
+    const hasAttachedProviderHost = Boolean(
+      previousDomain &&
+        institute.netlifySiteId &&
+        ["attached", "detach_pending", "failed"].includes(
+          institute.netlifyDomainAttachStatus
+        )
+    );
+    const detachedSiteId = institute.netlifySiteId || "";
+
+    if (hasAttachedProviderHost) {
+      try {
+        await detachCustomDomainFromNetlify({
+          hostname: previousDomain,
+          siteId: detachedSiteId,
+        });
+
+        await recordAuditLog({
+          instituteId: institute._id,
+          actor: req.platformUser,
+          domain: nextDomain,
+          previousDomain,
+          action: "netlify_detach_succeeded",
+          previousStatus: institute.netlifyDomainAttachStatus,
+          newStatus: "not_attached",
+          details: `Detached previous domain ${previousDomain} from Netlify site ${detachedSiteId} prior to replacement.`,
+        });
+      } catch (detachError) {
+        institute.netlifyDomainAttachStatus = "detach_pending";
+        institute.netlifyLastSyncedAt = new Date();
+        institute.netlifyLastErrorCode =
+          detachError?.code || "NETLIFY_DETACH_FAILED";
+        institute.netlifyLastErrorDetails = String(
+          detachError?.message || "Failed to detach previous domain from Netlify."
+        ).slice(0, 500);
+        await institute.save();
+
+        await recordAuditLog({
+          instituteId: institute._id,
+          actor: req.platformUser,
+          domain: previousDomain,
+          action: "netlify_detach_failed",
+          previousStatus: institute.netlifyDomainAttachStatus,
+          newStatus: "detach_pending",
+          errorCode: institute.netlifyLastErrorCode,
+          details: `Failed to detach ${previousDomain} from Netlify site ${detachedSiteId}: ${institute.netlifyLastErrorDetails}`,
+        });
+
+        return res.status(detachError?.status || 502).json({
+          success: false,
+          code: institute.netlifyLastErrorCode,
+          message:
+            "Could not detach the existing custom domain from Netlify before replacing it. Previous domain was preserved; retry shortly.",
+          data: serializeDomainState(institute),
+        });
+      }
+    }
+
     const previousStatus = institute.domainVerificationStatus || "not_started";
     institute.domain = nextDomain;
     await institute.save();
@@ -319,6 +411,61 @@ export const removePlatformInstituteDomain = async (req, res, next) => {
 
     const previousDomain = institute.domain;
     const previousStatus = institute.domainVerificationStatus || "not_started";
+    const detachedSiteId = institute.netlifySiteId || "";
+    const hasAttachedProviderHost = Boolean(
+      detachedSiteId &&
+        ["attached", "detach_pending", "failed"].includes(
+          institute.netlifyDomainAttachStatus
+        )
+    );
+
+    if (hasAttachedProviderHost) {
+      try {
+        await detachCustomDomainFromNetlify({
+          hostname: previousDomain,
+          siteId: detachedSiteId,
+        });
+
+        await recordAuditLog({
+          instituteId: institute._id,
+          actor: req.platformUser,
+          domain: "",
+          previousDomain,
+          action: "netlify_detach_succeeded",
+          previousStatus: institute.netlifyDomainAttachStatus,
+          newStatus: "not_attached",
+          details: `Detached ${previousDomain} from Netlify site ${detachedSiteId}.`,
+        });
+      } catch (detachError) {
+        institute.netlifyDomainAttachStatus = "detach_pending";
+        institute.netlifyLastSyncedAt = new Date();
+        institute.netlifyLastErrorCode =
+          detachError?.code || "NETLIFY_DETACH_FAILED";
+        institute.netlifyLastErrorDetails = String(
+          detachError?.message || "Failed to detach custom domain from Netlify."
+        ).slice(0, 500);
+        await institute.save();
+
+        await recordAuditLog({
+          instituteId: institute._id,
+          actor: req.platformUser,
+          domain: previousDomain,
+          action: "netlify_detach_failed",
+          previousStatus: institute.netlifyDomainAttachStatus,
+          newStatus: "detach_pending",
+          errorCode: institute.netlifyLastErrorCode,
+          details: `Failed to detach ${previousDomain} from Netlify site ${detachedSiteId}: ${institute.netlifyLastErrorDetails}`,
+        });
+
+        return res.status(detachError?.status || 502).json({
+          success: false,
+          code: institute.netlifyLastErrorCode,
+          message:
+            "Could not detach custom domain from Netlify. Domain association was preserved for safe retry.",
+          data: serializeDomainState(institute),
+        });
+      }
+    }
 
     institute.domain = "";
     await institute.save();
@@ -739,7 +886,22 @@ export const checkPlatformDomainRouting = async (req, res, next) => {
     const domain = institute.domain;
     const previousRoutingStatus =
       institute.domainRoutingStatus || "not_configured";
-    const expectedRouting = getExpectedRoutingConfig();
+    const baseExpectedRouting = getExpectedRoutingConfig();
+    const expectedCnameTargets = Array.from(
+      new Set(
+        [
+          institute.netlifySiteDefaultDomain || "",
+          ...(baseExpectedRouting.cnameTargets || []),
+        ].filter(Boolean)
+      )
+    );
+    const expectedRouting = {
+      configured:
+        expectedCnameTargets.length > 0 ||
+        (baseExpectedRouting.ipAddresses || []).length > 0,
+      cnameTargets: expectedCnameTargets,
+      ipAddresses: baseExpectedRouting.ipAddresses || [],
+    };
     const checkedAt = new Date();
 
     if (!expectedRouting.configured) {
@@ -803,6 +965,47 @@ export const checkPlatformDomainRouting = async (req, res, next) => {
       aError: aQuery.errorCode,
       aaaaError: aaaaQuery.errorCode,
     };
+
+    const conflictingIps =
+      !matchedCname && matchedIp && expectedRouting.ipAddresses.length > 0
+        ? observedIps.filter(
+            (ip) => !expectedRouting.ipAddresses.includes(ip)
+          )
+        : [];
+
+    if (conflictingIps.length > 0) {
+      const observedSummary = [...observedCnames, ...observedIps]
+        .slice(0, 6)
+        .join(", ");
+
+      institute.domainRoutingStatus = "failed";
+      institute.domainRoutingCheckedAt = checkedAt;
+      institute.domainRoutingTarget = observedSummary.slice(0, 255);
+      institute.domainRoutingErrorCode = "ROUTING_DNS_CONFLICT";
+      institute.domainRoutingDetails = `Conflicting DNS records detected (${conflictingIps.join(", ")}) alongside the expected target (${matchedIp}). Remove old A/AAAA records at your DNS provider.`;
+      await institute.save();
+
+      await recordAuditLog({
+        instituteId: institute._id,
+        actor: req.platformUser,
+        domain,
+        action: "routing_check_performed",
+        previousStatus: previousRoutingStatus,
+        newStatus: "failed",
+        errorCode: "ROUTING_DNS_CONFLICT",
+        details: institute.domainRoutingDetails,
+      });
+
+      return res.status(409).json({
+        success: false,
+        code: "ROUTING_DNS_CONFLICT",
+        message: institute.domainRoutingDetails,
+        data: {
+          ...serializeDomainState(institute),
+          diagnostics,
+        },
+      });
+    }
 
     if (matchedCname || matchedIp) {
       const matchedTarget = matchedCname || matchedIp;
@@ -996,3 +1199,291 @@ export const getPlatformDomainHistory = async (req, res, next) => {
     return next(error);
   }
 };
+
+// POST /api/platform/institutes/:id/domain/attach-netlify
+export const attachPlatformDomainToNetlify = async (req, res, next) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid institute ID.",
+      });
+    }
+
+    const Institute = getInstituteModelInstance();
+    const institute = await findInstitute(req.params.id);
+    if (!institute) {
+      return res.status(404).json({
+        success: false,
+        message: "Institute not found.",
+      });
+    }
+
+    if (!institute.domain) {
+      return res.status(400).json({
+        success: false,
+        code: "INSTITUTE_DOMAIN_REQUIRED",
+        message: "Add an institute custom domain before attaching it to Netlify.",
+      });
+    }
+
+    const domainPolicy = validateCustomDomainPolicy(institute.domain);
+    if (!domainPolicy.valid) {
+      return res.status(400).json({
+        success: false,
+        code: domainPolicy.code,
+        message: domainPolicy.message,
+      });
+    }
+
+    if (institute.domainVerificationStatus !== "verified") {
+      return res.status(409).json({
+        success: false,
+        code: "DOMAIN_OWNERSHIP_NOT_VERIFIED",
+        message:
+          "Verify custom domain ownership via DNS TXT before attaching it to Netlify.",
+        data: serializeDomainState(institute),
+      });
+    }
+
+    const duplicate = await Institute.findOne({
+      domain: institute.domain,
+      _id: { $ne: institute._id },
+    })
+      .select("_id")
+      .lean();
+
+    if (duplicate) {
+      return res.status(409).json({
+        success: false,
+        code: "INSTITUTE_DOMAIN_ALREADY_EXISTS",
+        message: "This domain is already registered to another institute.",
+      });
+    }
+
+    const previousAttachStatus =
+      institute.netlifyDomainAttachStatus || "not_attached";
+
+    try {
+      const attachResult = await attachCustomDomainToNetlify({
+        hostname: institute.domain,
+        preferredSiteId: institute.netlifySiteId || "",
+      });
+
+      const now = new Date();
+      institute.netlifySiteId = attachResult.siteId;
+      institute.netlifySiteDefaultDomain =
+        attachResult.siteDefaultDomain || "";
+      institute.netlifyDomainAttachStatus = "attached";
+      institute.netlifyDomainAttachedAt =
+        institute.netlifyDomainAttachedAt || now;
+      institute.netlifyLastSyncedAt = now;
+      institute.netlifyLastErrorCode = "";
+      institute.netlifyLastErrorDetails = "";
+
+      if (institute.domainSslStatus !== "active") {
+        institute.domainSslStatus = "pending";
+        institute.netlifySslStatus =
+          institute.domainRoutingStatus === "verified"
+            ? "pending_provisioning"
+            : "pending_dns";
+        institute.domainSslUpdatedAt = now;
+      }
+
+      await institute.save();
+
+      await recordAuditLog({
+        instituteId: institute._id,
+        actor: req.platformUser,
+        domain: institute.domain,
+        action: "netlify_attach_succeeded",
+        previousStatus: previousAttachStatus,
+        newStatus: "attached",
+        details: attachResult.alreadyAttached
+          ? `Synced existing Netlify custom-domain alias on site ${attachResult.siteId} (${attachResult.siteDefaultDomain || "default target"}).`
+          : `Attached ${institute.domain} to Netlify site ${attachResult.siteId} (${attachResult.siteDefaultDomain || "custom-domain site"}).`,
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: attachResult.alreadyAttached
+          ? "Custom domain alias is already present on Netlify and synced."
+          : "Custom domain attached to Netlify site successfully.",
+        data: serializeDomainState(institute),
+      });
+    } catch (error) {
+      const now = new Date();
+      institute.netlifyDomainAttachStatus = "failed";
+      institute.netlifyLastSyncedAt = now;
+      institute.netlifyLastErrorCode = error?.code || "NETLIFY_ATTACH_FAILED";
+      institute.netlifyLastErrorDetails = String(
+        error?.details || error?.message || "Failed to attach domain to Netlify."
+      ).slice(0, 500);
+      await institute.save();
+
+      await recordAuditLog({
+        instituteId: institute._id,
+        actor: req.platformUser,
+        domain: institute.domain,
+        action: "netlify_attach_failed",
+        previousStatus: previousAttachStatus,
+        newStatus: "failed",
+        errorCode: institute.netlifyLastErrorCode,
+        details: institute.netlifyLastErrorDetails,
+      });
+
+      return res.status(error?.status || 502).json({
+        success: false,
+        code: institute.netlifyLastErrorCode,
+        message: error?.message || "Failed to attach domain to Netlify.",
+        data: serializeDomainState(institute),
+      });
+    }
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const handleNetlifySslOperation = async (
+  req,
+  res,
+  next,
+  { triggerProvision = false } = {}
+) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid institute ID.",
+      });
+    }
+
+    const institute = await findInstitute(req.params.id);
+    if (!institute) {
+      return res.status(404).json({
+        success: false,
+        message: "Institute not found.",
+      });
+    }
+
+    if (!institute.domain) {
+      return res.status(400).json({
+        success: false,
+        code: "INSTITUTE_DOMAIN_REQUIRED",
+        message: "Add a custom domain before managing SSL.",
+      });
+    }
+
+    if (institute.domainVerificationStatus !== "verified") {
+      return res.status(409).json({
+        success: false,
+        code: "DOMAIN_OWNERSHIP_NOT_VERIFIED",
+        message:
+          "Verify custom domain ownership via DNS TXT before provisioning or syncing SSL.",
+        data: serializeDomainState(institute),
+      });
+    }
+
+    if (
+      !institute.netlifySiteId ||
+      institute.netlifyDomainAttachStatus !== "attached"
+    ) {
+      return res.status(409).json({
+        success: false,
+        code: "NETLIFY_SITE_NOT_ATTACHED",
+        message:
+          "Attach the custom domain to Netlify before provisioning or syncing SSL.",
+        data: serializeDomainState(institute),
+      });
+    }
+
+    const previousSslStatus = institute.domainSslStatus || "not_configured";
+
+    try {
+      const syncResult = await syncCustomDomainSslFromNetlify({
+        hostname: institute.domain,
+        siteId: institute.netlifySiteId,
+        routingStatus: institute.domainRoutingStatus,
+        triggerProvision,
+      });
+
+      institute.netlifySiteDefaultDomain =
+        syncResult.siteDefaultDomain || institute.netlifySiteDefaultDomain;
+      institute.domainSslStatus = syncResult.domainSslStatus;
+      institute.netlifySslStatus = syncResult.netlifySslStatus;
+      institute.netlifySslExpiresAt = syncResult.netlifySslExpiresAt;
+      institute.domainSslUpdatedAt = syncResult.syncedAt;
+      institute.netlifyLastSyncedAt = syncResult.syncedAt;
+      institute.netlifyLastErrorCode = syncResult.errorCode || "";
+      institute.netlifyLastErrorDetails = syncResult.errorCode
+        ? String(syncResult.details || "").slice(0, 500)
+        : "";
+
+      await institute.save();
+
+      const action = triggerProvision
+        ? "ssl_provision_requested"
+        : syncResult.domainSslStatus === "active"
+          ? "ssl_activated"
+          : syncResult.domainSslStatus === "failed"
+            ? "ssl_failed"
+            : "ssl_sync_checked";
+
+      await recordAuditLog({
+        instituteId: institute._id,
+        actor: req.platformUser,
+        domain: institute.domain,
+        action,
+        previousStatus: previousSslStatus,
+        newStatus: institute.domainSslStatus,
+        errorCode: syncResult.errorCode || "",
+        details: syncResult.details,
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: syncResult.details,
+        data: serializeDomainState(institute),
+      });
+    } catch (error) {
+      const now = new Date();
+      institute.netlifyLastSyncedAt = now;
+      institute.netlifySslStatus = "sync_error";
+      institute.netlifyLastErrorCode =
+        error?.code || "NETLIFY_SSL_SYNC_FAILED";
+      institute.netlifyLastErrorDetails = String(
+        error?.details || error?.message || "Failed to synchronize Netlify SSL."
+      ).slice(0, 500);
+      await institute.save();
+
+      await recordAuditLog({
+        instituteId: institute._id,
+        actor: req.platformUser,
+        domain: institute.domain,
+        action: "ssl_failed",
+        previousStatus: previousSslStatus,
+        newStatus: institute.domainSslStatus || "pending",
+        errorCode: institute.netlifyLastErrorCode,
+        details: institute.netlifyLastErrorDetails,
+      });
+
+      return res.status(error?.status || 502).json({
+        success: false,
+        code: institute.netlifyLastErrorCode,
+        message: error?.message || "Failed to synchronize SSL status with Netlify.",
+        data: serializeDomainState(institute),
+      });
+    }
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// POST /api/platform/institutes/:id/domain/provision-ssl
+export const provisionPlatformDomainSsl = (req, res, next) =>
+  handleNetlifySslOperation(req, res, next, { triggerProvision: true });
+
+// POST /api/platform/institutes/:id/domain/sync-ssl
+export const syncPlatformDomainSsl = (req, res, next) =>
+  handleNetlifySslOperation(req, res, next, { triggerProvision: false });
+

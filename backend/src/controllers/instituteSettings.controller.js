@@ -119,7 +119,7 @@ export const getPublicInstituteBranding = async (req, res, next) => {
       key: "default",
       instituteId,
     })
-      .select("logoUrl")
+      .select("logoUrl instituteName")
       .lean();
 
     return res.status(200).json({
@@ -127,6 +127,9 @@ export const getPublicInstituteBranding = async (req, res, next) => {
       data: {
         branding: {
           logoUrl: settings?.logoUrl || "",
+          instituteName:
+            settings?.instituteName || req.institute?.name || "",
+          slug: req.institute?.slug || "",
         },
       },
     });

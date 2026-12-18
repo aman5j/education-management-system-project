@@ -4,6 +4,10 @@ import { getPlatformConnection } from "../config/platformDb.js";
 import getInstituteModel from "../models/Institute.js";
 import { getInstituteDomainCookieName } from "../utils/instituteDomainCookie.js";
 import {
+  isLegacySharedHostEnabled,
+  verifyEdgeProxyHeaders,
+} from "../utils/edgeProxy.js";
+import {
   extractRequestHost,
   getSharedFrontendHostnames,
   isLocalHostname,
@@ -21,6 +25,8 @@ export const createInstituteContext = (institute) => ({
   slug: institute.slug,
   domain: institute.domain || "",
   domainVerificationStatus: institute.domainVerificationStatus || "not_started",
+  domainRoutingStatus: institute.domainRoutingStatus || "not_configured",
+  domainSslStatus: institute.domainSslStatus || "not_configured",
   status: institute.status,
   provisioningStatus: institute.provisioningStatus,
 });
@@ -50,31 +56,92 @@ const validateAvailability = (institute) => {
 };
 
 /**
- * Resolves an institute strictly from the HTTP Host header (never Origin,
- * Referer, or untrusted X-Forwarded-Host).
+ * Resolves an institute from either signed Netlify Edge Proxy headers or, when
+ * strict edge mode is disabled during migration, the HTTP Host header.
+ * Never trusts Origin, Referer, or unsigned X-Forwarded-Host.
  *
  * Returns:
  * - { mode: "subdomain" | "custom_domain", institute, error: null }
- * - { mode: "reserved_host", institute: null, error: { status: 404, ... } }
+ * - { mode: "reserved_host" | "edge_rejected" | "shared_disabled", institute: null, error: { status, code, message } }
  * - { mode: "subdomain" | "custom_domain", institute: null, error: { status, code, message } }
  * - { mode: "shared_or_local", institute: null, error: null }
  */
 export const resolveHostInstitute = async (req) => {
-  const requestHostname = extractRequestHost(req);
+  const edgeVerification = verifyEdgeProxyHeaders(req);
+  const directHostname = extractRequestHost(req);
+
+  // Reject any request carrying invalid, forged, or expired edge headers.
+  if (edgeVerification.present && !edgeVerification.verified) {
+    return {
+      mode: "edge_rejected",
+      requestHostname: "",
+      edgeVerified: false,
+      institute: null,
+      error: {
+        status: 403,
+        code: edgeVerification.code,
+        message: edgeVerification.message,
+      },
+    };
+  }
+
+  // Enforce strict edge proxy mode except for direct local development traffic.
+  if (!edgeVerification.present && edgeVerification.strict) {
+    const isAllowedLocalDev =
+      process.env.NODE_ENV !== "production" && isLocalHostname(directHostname);
+
+    if (!isAllowedLocalDev) {
+      return {
+        mode: "edge_rejected",
+        requestHostname: directHostname,
+        edgeVerified: false,
+        institute: null,
+        error: {
+          status: 403,
+          code: "EDGE_PROXY_SIGNATURE_REQUIRED",
+          message: "Signed edge proxy headers are required.",
+        },
+      };
+    }
+  }
+
+  const requestHostname = edgeVerification.verified
+    ? edgeVerification.hostname
+    : directHostname;
 
   if (!requestHostname) {
     return {
       mode: "shared_or_local",
       requestHostname: "",
+      edgeVerified: edgeVerification.verified,
       institute: null,
       error: null,
     };
   }
 
   if (isSharedPlatformEndpointHost(requestHostname)) {
+    const isLocalRequest =
+      isLocalHostname(requestHostname) && process.env.NODE_ENV !== "production";
+
+    if (!isLocalRequest && !isLegacySharedHostEnabled()) {
+      return {
+        mode: "shared_disabled",
+        requestHostname,
+        edgeVerified: edgeVerification.verified,
+        institute: null,
+        error: {
+          status: 403,
+          code: "LEGACY_SHARED_HOST_DISABLED",
+          message:
+            "Shared platform domain access is disabled. Use your institute domain.",
+        },
+      };
+    }
+
     return {
       mode: "shared_or_local",
       requestHostname,
+      edgeVerified: edgeVerification.verified,
       institute: null,
       error: null,
     };
@@ -84,6 +151,7 @@ export const resolveHostInstitute = async (req) => {
     return {
       mode: "reserved_host",
       requestHostname,
+      edgeVerified: edgeVerification.verified,
       institute: null,
       error: {
         status: 404,
@@ -155,6 +223,7 @@ export const resolveHostInstitute = async (req) => {
     return {
       mode: "custom_domain",
       requestHostname,
+      edgeVerified: edgeVerification.verified,
       institute: null,
       error: {
         status: 404,
@@ -169,14 +238,44 @@ export const resolveHostInstitute = async (req) => {
     return {
       mode: "custom_domain",
       requestHostname,
+      edgeVerified: edgeVerification.verified,
       institute: null,
       error: availabilityError,
+    };
+  }
+
+  if (institute.domainRoutingStatus !== "verified") {
+    return {
+      mode: "custom_domain",
+      requestHostname,
+      edgeVerified: edgeVerification.verified,
+      institute: null,
+      error: {
+        status: 403,
+        code: "DOMAIN_ROUTING_NOT_VERIFIED",
+        message: "This custom domain is not configured for active traffic yet.",
+      },
+    };
+  }
+
+  if (institute.domainSslStatus !== "active") {
+    return {
+      mode: "custom_domain",
+      requestHostname,
+      edgeVerified: edgeVerification.verified,
+      institute: null,
+      error: {
+        status: 403,
+        code: "DOMAIN_SSL_NOT_ACTIVE",
+        message: "SSL certificate activation for this custom domain is not complete.",
+      },
     };
   }
 
   return {
     mode: "custom_domain",
     requestHostname,
+    edgeVerified: edgeVerification.verified,
     institute,
     error: null,
   };
@@ -223,6 +322,8 @@ export const resolveInstitute = async (req, res, next) => {
           institute = await Institute.findOne({
             domain: selectedDomain,
             domainVerificationStatus: "verified",
+            domainRoutingStatus: "verified",
+            domainSslStatus: "active",
           }).lean();
         }
       }

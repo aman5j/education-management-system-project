@@ -165,6 +165,8 @@ before(async () => {
     databaseName: `ems_alpha_${runId}`,
     domain: `www.alpha-${domainRunId}.test.invalid`,
     domainVerificationStatus: "verified",
+    domainRoutingStatus: "verified",
+    domainSslStatus: "active",
     domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",

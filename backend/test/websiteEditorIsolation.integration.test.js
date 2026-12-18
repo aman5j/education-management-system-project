@@ -150,6 +150,8 @@ const makeInstitute = async (suffix) => {
     databaseName: `website-security-${suffix}-${runId}`,
     domain: `${suffix}-${runId.replaceAll("_", "-")}.test.invalid`,
     domainVerificationStatus: "verified",
+    domainRoutingStatus: "verified",
+    domainSslStatus: "active",
     domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",

@@ -97,6 +97,9 @@ const Login = () => {
         if (mounted) {
           setInstituteLogo(branding?.logoUrl || "");
           setLogoLoadFailed(false);
+          if (branding?.instituteName) {
+            document.title = `${branding.instituteName} | Login`;
+          }
         }
       } catch (err) {
         console.error("Unable to load institute logo:", err);

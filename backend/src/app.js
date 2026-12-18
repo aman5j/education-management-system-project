@@ -1,13 +1,17 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import morgan from "morgan";
 import cookieParser from "cookie-parser";
 import path from "path";
 import { fileURLToPath } from "url"; // Needed for ES modules path resolution
 import platformRoutes from "./routes/platform.routes.js";
 import { resolveInstitute } from "./middleware/resolveInstitute.middleware.js";
+import {
+  getTrustedClientIp,
+  isLegacySharedHostEnabled,
+} from "./utils/edgeProxy.js";
 import {
   isReservedPlatformHostname,
   normalizeHostname,
@@ -258,6 +262,8 @@ export const isRegisteredInstituteOrigin = async (origin) => {
     const institute = await Institute.findOne({
       domain: hostname,
       domainVerificationStatus: "verified",
+      domainRoutingStatus: "verified",
+      domainSslStatus: "active",
       status: "active",
       provisioningStatus: "ready",
     })
@@ -272,8 +278,22 @@ export const isRegisteredInstituteOrigin = async (origin) => {
 };
 
 export const isCorsOriginAllowed = async (origin) => {
-  if (!origin || allowedOrigins.has(origin)) {
+  if (!origin) {
     return true;
+  }
+
+  const normalizedOrigin = normalizeOrigin(origin);
+  if (normalizedOrigin) {
+    if (
+      normalizedOrigin === "https://education-management-frontend.netlify.app" &&
+      !isLegacySharedHostEnabled()
+    ) {
+      return false;
+    }
+
+    if (allowedOrigins.has(normalizedOrigin)) {
+      return true;
+    }
   }
 
   return isRegisteredInstituteOrigin(origin);
@@ -295,6 +315,12 @@ const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
   skip: () => process.env.NODE_ENV === "test",
+  keyGenerator: (req) => {
+    const clientIp = getTrustedClientIp(req);
+    return !clientIp || clientIp === "unknown"
+      ? "unknown"
+      : ipKeyGenerator(clientIp);
+  },
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: {

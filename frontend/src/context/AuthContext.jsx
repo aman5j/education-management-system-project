@@ -16,6 +16,7 @@ import api, {
 } from "../services/api";
 
 import notification from "../utils/notification";
+import { classifyHost } from "../utils/tenantHost";
 
 const AuthContext = createContext(null);
 
@@ -44,6 +45,11 @@ const classifyRefreshFailure = (error) => {
 };
 
 const isInstituteProtectedPath = () => {
+  const host = classifyHost();
+  if (host.isPlatformHost) {
+    return false;
+  }
+
   const path = window.location.pathname;
 
   return (

@@ -104,6 +104,8 @@ const createInstitute = async (key) => {
     databaseName: `session-test-${key}-${runId}`,
     domain: `${key}-${domainRunId}.test.invalid`,
     domainVerificationStatus: "verified",
+    domainRoutingStatus: "verified",
+    domainSslStatus: "active",
     domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",

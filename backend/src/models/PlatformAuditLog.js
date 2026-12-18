@@ -12,6 +12,14 @@ export const DOMAIN_AUDIT_ACTIONS = Object.freeze([
   "verification_expired",
   "routing_check_performed",
   "routing_verified",
+  "netlify_attach_succeeded",
+  "netlify_attach_failed",
+  "netlify_detach_succeeded",
+  "netlify_detach_failed",
+  "ssl_provision_requested",
+  "ssl_sync_checked",
+  "ssl_activated",
+  "ssl_failed",
 ]);
 
 const platformAuditLogSchema = new mongoose.Schema(

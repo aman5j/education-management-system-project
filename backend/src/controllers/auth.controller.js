@@ -665,7 +665,9 @@ const getTrustedResetBaseUrl = (req) => {
   if (
     mode === "custom_domain" &&
     req.institute?.domain &&
-    req.institute?.domainVerificationStatus === "verified"
+    req.institute?.domainVerificationStatus === "verified" &&
+    req.institute?.domainRoutingStatus === "verified" &&
+    req.institute?.domainSslStatus === "active"
   ) {
     return `${scheme}://${req.institute.domain}`;
   }

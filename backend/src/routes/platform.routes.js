@@ -33,6 +33,9 @@ import {
   requestPlatformDomainVerification,
   verifyPlatformDomain,
   checkPlatformDomainRouting,
+  attachPlatformDomainToNetlify,
+  provisionPlatformDomainSsl,
+  syncPlatformDomainSsl,
   getPlatformDomainHistory,
 } from "../controllers/platformDomain.controller.js";
 
@@ -152,6 +155,27 @@ router.post(
   authenticatePlatform,
   dnsLookupLimiter,
   checkPlatformDomainRouting
+);
+
+router.post(
+  "/institutes/:id/domain/attach-netlify",
+  authenticatePlatform,
+  dnsLookupLimiter,
+  attachPlatformDomainToNetlify
+);
+
+router.post(
+  "/institutes/:id/domain/provision-ssl",
+  authenticatePlatform,
+  dnsLookupLimiter,
+  provisionPlatformDomainSsl
+);
+
+router.post(
+  "/institutes/:id/domain/sync-ssl",
+  authenticatePlatform,
+  dnsLookupLimiter,
+  syncPlatformDomainSsl
 );
 
 router.get(

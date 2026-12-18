@@ -130,6 +130,8 @@ const createBundle = async (key) => {
     databaseName: `manual-lc-db-${key}-${runId}`,
     domain: `manual-lc-${key}-${domainRunId}.test.invalid`,
     domainVerificationStatus: "verified",
+    domainRoutingStatus: "verified",
+    domainSslStatus: "active",
     domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",

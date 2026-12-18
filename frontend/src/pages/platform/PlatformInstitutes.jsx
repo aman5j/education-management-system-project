@@ -547,6 +547,16 @@ const PlatformInstitutes = () => {
                                     "not_configured"
                                 )}
                               </span>
+                              <span
+                                className={`platform-institute-status ${getStatusClass(
+                                  institute.domainSslStatus
+                                )}`}
+                              >
+                                SSL:{" "}
+                                {statusLabel(
+                                  institute.domainSslStatus || "not_configured"
+                                )}
+                              </span>
                             </div>
                           )}
                         </div>
@@ -934,6 +944,16 @@ const PlatformInstitutes = () => {
                     selected.domain
                       ? statusLabel(selected.domainSslStatus || "not_configured")
                       : "Not applicable",
+                  ],
+                  [
+                    "Netlify custom-domain site",
+                    selected.domain
+                      ? selected.netlifySiteDefaultDomain ||
+                        selected.netlifySiteId ||
+                        statusLabel(
+                          selected.netlifyAttachStatus || "not_attached"
+                        )
+                      : "Wildcard Site A",
                   ],
                   ["Contact email", selected.contactEmail],
                   ["Phone", selected.phone || "—"],

@@ -141,6 +141,71 @@ const instituteSchema = new mongoose.Schema(
       default: null,
     },
 
+    netlifySiteId: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 120,
+      index: true,
+    },
+
+    netlifySiteDefaultDomain: {
+      type: String,
+      default: "",
+      trim: true,
+      lowercase: true,
+      maxlength: 253,
+    },
+
+    netlifyDomainAttachStatus: {
+      type: String,
+      enum: [
+        "not_attached",
+        "attaching",
+        "attached",
+        "detach_pending",
+        "failed",
+      ],
+      default: "not_attached",
+      index: true,
+    },
+
+    netlifyDomainAttachedAt: {
+      type: Date,
+      default: null,
+    },
+
+    netlifySslStatus: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 100,
+    },
+
+    netlifySslExpiresAt: {
+      type: Date,
+      default: null,
+    },
+
+    netlifyLastSyncedAt: {
+      type: Date,
+      default: null,
+    },
+
+    netlifyLastErrorCode: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 100,
+    },
+
+    netlifyLastErrorDetails: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 500,
+    },
+
     status: {
       type: String,
       enum: ["active", "suspended", "deactivated"],
@@ -254,6 +319,16 @@ instituteSchema.pre("validate", function () {
 
   this.domainSslStatus = "not_configured";
   this.domainSslUpdatedAt = null;
+
+  this.netlifySiteId = "";
+  this.netlifySiteDefaultDomain = "";
+  this.netlifyDomainAttachStatus = "not_attached";
+  this.netlifyDomainAttachedAt = null;
+  this.netlifySslStatus = "";
+  this.netlifySslExpiresAt = null;
+  this.netlifyLastSyncedAt = null;
+  this.netlifyLastErrorCode = "";
+  this.netlifyLastErrorDetails = "";
 });
 
 const getInstituteModel = (connection) => {

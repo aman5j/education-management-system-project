@@ -14,10 +14,19 @@ import {
   clearPlatformAccessToken,
   broadcastPlatformLogout,
 } from "../services/platformApi";
+import { classifyHost } from "../utils/tenantHost";
 
 const PlatformAuthContext = createContext(null);
 
 const shouldRestorePlatformSession = () => {
+  const host = classifyHost();
+  if (
+    host.isTenantHost ||
+    (host.isSharedOrLocal && !host.config.allowLegacyPlatformRoutes)
+  ) {
+    return false;
+  }
+
   const path = window.location.pathname;
 
   // Do not refresh the Platform session on its login page.

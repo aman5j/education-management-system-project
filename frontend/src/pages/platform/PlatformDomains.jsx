@@ -71,6 +71,18 @@ const sslLabel = (status) => {
   return labels[status] || "Not configured";
 };
 
+const attachLabel = (status) => {
+  const labels = {
+    not_attached: "Not attached",
+    attaching: "Attaching",
+    attached: "Attached",
+    detach_pending: "Detach pending",
+    failed: "Attach failed",
+  };
+
+  return labels[status] || "Not attached";
+};
+
 const auditActionLabel = (action) => {
   const labels = {
     domain_added: "Domain added",
@@ -82,14 +94,26 @@ const auditActionLabel = (action) => {
     verification_expired: "Verification token expired",
     routing_check_performed: "Routing check performed",
     routing_verified: "Routing verified",
+    netlify_attach_succeeded: "Attached to Netlify",
+    netlify_attach_failed: "Netlify attachment failed",
+    netlify_detach_succeeded: "Detached from Netlify",
+    netlify_detach_failed: "Netlify detachment failed",
+    ssl_provision_requested: "SSL provisioning requested",
+    ssl_sync_checked: "SSL status synchronized",
+    ssl_activated: "SSL certificate activated",
+    ssl_failed: "SSL check failed",
   };
 
   return labels[action] || action || "Activity";
 };
 
 const badgeTone = (status) => {
-  if (["verified", "active", "ready"].includes(status)) return "verified";
-  if (["pending", "provisioning", "suspended"].includes(status)) return "pending";
+  if (["verified", "active", "ready", "attached"].includes(status)) {
+    return "verified";
+  }
+  if (["pending", "provisioning", "suspended", "attaching", "detach_pending"].includes(status)) {
+    return "pending";
+  }
   if (["failed", "deactivated"].includes(status)) return "failed";
   return "not-verified";
 };
@@ -445,6 +469,70 @@ const PlatformDomains = () => {
     }
   };
 
+  const handleAttachNetlify = async (institute) => {
+    const id = getInstituteId(institute);
+    const domain = institute.domainStatus?.domain ?? institute.domain;
+
+    try {
+      setActionId(id);
+      const result = await platformInstituteService.attachDomainToNetlify(id);
+
+      notification.success(
+        result.message || `Attached ${domain} to Netlify.`
+      );
+      await loadDomains();
+    } catch (error) {
+      notification.error(
+        error?.response?.data?.message || getApiErrorMessage(error)
+      );
+      await loadDomains();
+    } finally {
+      setActionId(null);
+    }
+  };
+
+  const handleProvisionSsl = async (institute) => {
+    const id = getInstituteId(institute);
+
+    try {
+      setActionId(id);
+      const result = await platformInstituteService.provisionDomainSsl(id);
+
+      notification.success(
+        result.message || "SSL provisioning status updated from Netlify."
+      );
+      await loadDomains();
+    } catch (error) {
+      notification.error(
+        error?.response?.data?.message || getApiErrorMessage(error)
+      );
+      await loadDomains();
+    } finally {
+      setActionId(null);
+    }
+  };
+
+  const handleSyncSsl = async (institute) => {
+    const id = getInstituteId(institute);
+
+    try {
+      setActionId(id);
+      const result = await platformInstituteService.syncDomainSsl(id);
+
+      notification.success(
+        result.message || "Synchronized SSL status from Netlify."
+      );
+      await loadDomains();
+    } catch (error) {
+      notification.error(
+        error?.response?.data?.message || getApiErrorMessage(error)
+      );
+      await loadDomains();
+    } finally {
+      setActionId(null);
+    }
+  };
+
   const openHistory = async (institute) => {
     const id = getInstituteId(institute);
     setHistoryModal(institute);
@@ -621,6 +709,8 @@ const PlatformDomains = () => {
               ds?.verificationStatus || "not_started";
             const routingStatus = ds?.routingStatus || "not_configured";
             const sslStatus = ds?.sslStatus || "not_configured";
+            const netlifyAttachStatus = ds?.netlifyAttachStatus || "not_attached";
+            const isDomainOperational = Boolean(ds?.domainOperational);
             const isExpired = Boolean(ds?.verificationExpired);
 
             const isBusy = actionId === id;
@@ -630,6 +720,9 @@ const PlatformDomains = () => {
             const recordName =
               ds?.recordName ||
               (customDomain ? `_ems-verification.${customDomain}` : "");
+            const netlifySiteLabel = ds?.netlifySiteDefaultDomain
+              ? `${ds.netlifySiteDefaultDomain} (${ds.netlifySiteId})`
+              : ds?.netlifySiteId || "Not assigned";
 
             return (
               <article className="platform-domain-card" key={id}>
@@ -664,6 +757,16 @@ const PlatformDomains = () => {
 
                     <span
                       className={`platform-domain-status ${badgeTone(
+                        netlifyAttachStatus
+                      )}`}
+                      title="Netlify custom-domain site attachment status"
+                    >
+                      <FiGlobe />
+                      Netlify: {attachLabel(netlifyAttachStatus)}
+                    </span>
+
+                    <span
+                      className={`platform-domain-status ${badgeTone(
                         routingStatus
                       )}`}
                       title="DNS CNAME/A/AAAA routing status"
@@ -676,11 +779,23 @@ const PlatformDomains = () => {
                       className={`platform-domain-status ${badgeTone(
                         sslStatus
                       )}`}
-                      title="TLS/SSL certificate status (Phase 4)"
+                      title="Netlify TLS/SSL certificate status"
                     >
                       <FiLock />
                       SSL: {sslLabel(sslStatus)}
                     </span>
+
+                    {hasDomain && (
+                      <span
+                        className={`platform-domain-status ${
+                          isDomainOperational ? "verified" : "pending"
+                        }`}
+                        title="Combined custom-domain readiness (ownership + routing + active SSL)"
+                      >
+                        {isDomainOperational ? <FiCheckCircle /> : <FiClock />}
+                        {isDomainOperational ? "Ready" : "Incomplete"}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -767,6 +882,29 @@ const PlatformDomains = () => {
                           }`
                         : "Never checked"}
                     </strong>
+                  </div>
+
+                  <div>
+                    <span>Assigned Netlify site</span>
+                    <strong>{hasDomain ? netlifySiteLabel : "Wildcard Site A"}</strong>
+                  </div>
+
+                  <div>
+                    <span>Provider SSL / expiry</span>
+                    <strong>
+                      {hasDomain
+                        ? `${ds?.netlifySslStatus || sslLabel(sslStatus)}${
+                            ds?.netlifySslExpiresAt
+                              ? ` (exp. ${formatDate(ds.netlifySslExpiresAt)})`
+                              : ""
+                          }`
+                        : "Managed by wildcard SSL"}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Last Netlify sync</span>
+                    <strong>{formatDate(ds?.netlifyLastSyncedAt)}</strong>
                   </div>
                 </div>
 
@@ -974,6 +1112,18 @@ const PlatformDomains = () => {
                               <strong>
                                 {expectedRouting.cnameTargets.join(", ")}
                               </strong>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyValue(
+                                    expectedRouting.cnameTargets[0],
+                                    "CNAME routing target"
+                                  )
+                                }
+                                title="Copy CNAME target"
+                              >
+                                <FiCopy />
+                              </button>
                             </div>
                           )}
 
@@ -983,6 +1133,18 @@ const PlatformDomains = () => {
                               <strong>
                                 {expectedRouting.ipAddresses.join(", ")}
                               </strong>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyValue(
+                                    expectedRouting.ipAddresses[0],
+                                    "Routing IP address"
+                                  )
+                                }
+                                title="Copy routing IP"
+                              >
+                                <FiCopy />
+                              </button>
                             </div>
                           )}
                         </div>
@@ -1041,6 +1203,93 @@ const PlatformDomains = () => {
                         <FiLink />
                         {isBusy ? "Checking routing..." : "Check DNS routing"}
                       </button>
+                    </div>
+
+                    {/* Stage 3: Netlify Custom Domain Attachment & SSL */}
+                    <div className="platform-domain-stage">
+                      <h3>3. Netlify Hosting &amp; SSL Certificate</h3>
+
+                      <p className="platform-domain-help">
+                        After TXT ownership verification succeeds, attach{" "}
+                        <code>{customDomain}</code> to a custom-domain Netlify
+                        site, point DNS CNAME/A records to that site, then
+                        provision and sync the Netlify TLS certificate.
+                      </p>
+
+                      {ds?.netlifyLastErrorDetails && (
+                        <div className="platform-domain-error">
+                          <FiAlertCircle />
+                          <span>
+                            {ds.netlifyLastErrorDetails}
+                            {ds.netlifyLastErrorCode
+                              ? ` (${ds.netlifyLastErrorCode})`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
+
+                      {sslStatus === "active" && !ds?.netlifyLastErrorDetails && (
+                        <div className="platform-domain-success">
+                          <FiCheckCircle />
+                          <span>
+                            Active Netlify SSL certificate covers{" "}
+                            <code>{customDomain}</code>
+                            {ds?.netlifySslExpiresAt
+                              ? ` until ${formatDate(ds.netlifySslExpiresAt)}.`
+                              : "."}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="platform-domain-btn-row">
+                        <button
+                          type="button"
+                          className="platform-domain-primary"
+                          disabled={
+                            isBusy ||
+                            Boolean(actionId) ||
+                            verificationStatus !== "verified"
+                          }
+                          onClick={() => handleAttachNetlify(institute)}
+                        >
+                          <FiGlobe />
+                          {netlifyAttachStatus === "attached"
+                            ? "Re-sync Netlify attachment"
+                            : netlifyAttachStatus === "failed"
+                              ? "Retry Netlify attachment"
+                              : "Attach hostname to Netlify"}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="platform-domain-secondary"
+                          disabled={
+                            isBusy ||
+                            Boolean(actionId) ||
+                            netlifyAttachStatus !== "attached"
+                          }
+                          onClick={() => handleProvisionSsl(institute)}
+                        >
+                          <FiLock />
+                          {sslStatus === "failed"
+                            ? "Retry SSL provisioning"
+                            : "Provision SSL"}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="platform-domain-secondary"
+                          disabled={
+                            isBusy ||
+                            Boolean(actionId) ||
+                            netlifyAttachStatus !== "attached"
+                          }
+                          onClick={() => handleSyncSsl(institute)}
+                        >
+                          <FiRefreshCw />
+                          Sync SSL status
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}

@@ -112,6 +112,8 @@ const createTenantBundle = async (key) => {
     databaseName: `verify-test-${key}-${runId}`,
     domain: `${key}-${domainRunId}.test.invalid`,
     domainVerificationStatus: "verified",
+    domainRoutingStatus: "verified",
+    domainSslStatus: "active",
     domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",

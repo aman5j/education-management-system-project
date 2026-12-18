@@ -143,6 +143,10 @@ export default function WebsitePage() {
         });
 
         setInstitute(instituteData);
+        if (brandingData?.instituteName || instituteData?.name) {
+          document.title =
+            brandingData?.instituteName || instituteData?.name;
+        }
         setLogoUrl(
             asset(
                 brandingData?.logoUrl ||
