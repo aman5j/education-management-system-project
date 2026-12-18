@@ -71,16 +71,16 @@
   cursor: pointer;
 }
 .payment-page td [class*="delete"] { color: #dc2626; }
-
+/* 
 /* ---------- Pagination ---------- */
-.payment-page [class*="pagination"] {
+/* .payment-page [class*="pagination"] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-}
-.payment-page [class*="pagination"] select { width: auto; }
+}  */
+/* .payment-page [class*="pagination"] select { width: auto; }
 .payment-page [class*="pagination"] button {
   min-width: 36px;
   min-height: 36px;
@@ -96,7 +96,7 @@
   background: var(--p-brand);
   border-color: var(--p-brand);
   color: #fff;
-}
+} */
 
 /* =====================================================
    Payment list table (PaymentTable.jsx)

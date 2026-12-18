@@ -276,8 +276,7 @@ const Payments = () => {
         )}
       </div>
 
-      <div className="payment-card">
-        <PaymentFilters
+ <PaymentFilters
           search={search}
           setSearch={handleSearchChange}
           status={status}
@@ -286,6 +285,8 @@ const Payments = () => {
           setPaymentMode={handlePaymentModeChange}
           onReset={resetFilters}
         />
+      <div className="common-card">
+       
 
         {loading ? (
           <div className="payment-state">

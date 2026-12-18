@@ -45,12 +45,14 @@
   gap: 8px;
 }
 .payment-bottom-actions { justify-content: space-between; }
-
+.whitespacewrap{
+  white-space: wrap !important;
+}
 /* ---------- Buttons ---------- */
 .payment-page .payment-primary-button,
 .payment-page .payment-secondary-button,
-.payment-page .student-whatsapp-button,
-.payment-page button:not([class]) {
+.payment-page .student-whatsapp-button
+ {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -358,31 +360,7 @@
 }
 .payment-page td [class*="delete"] { color: #dc2626; }
 
-/* ---------- Pagination ---------- */
-.payment-page [class*="pagination"] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.payment-page [class*="pagination"] select { width: auto; }
-.payment-page [class*="pagination"] button {
-  min-width: 36px;
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid var(--p-line);
-  border-radius: 8px;
-  background: #fff;
-  color: var(--p-ink);
-  cursor: pointer;
-}
-.payment-page [class*="pagination"] button[class*="active"],
-.payment-page [class*="pagination"] button[aria-current="page"] {
-  background: var(--p-brand);
-  border-color: var(--p-brand);
-  color: #fff;
-}
+
 
 /* =====================================================
    Payment list table (PaymentTable.jsx)
@@ -504,6 +482,7 @@
   font-size: 16px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  color: green;
 }
 .plist-btns { display: inline-flex; gap: 6px; }
 .plist .plist-btns a,
