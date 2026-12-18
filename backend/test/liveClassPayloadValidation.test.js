@@ -522,10 +522,10 @@ test("3 & 4. New payload without courses and without batch validates and does no
   assert.deepEqual(firstRes.data.data.liveClass.courseIds, []);
   assert.equal(firstRes.data.data.liveClass.batch, null);
 
-  // Overlapping slot with a different conductor and also batch_id = null must NOT conflict on null batch_id
+  // Overlapping slot with a different creator/conductor and also batch_id = null must NOT conflict on null batch_id
   const secondRes = await request(bundleA.institute, "/api/live-classes", {
     method: "POST",
-    token: bundleA.tokens.admin,
+    token: bundleA.tokens.staffManager,
     body: {
       title: "General Orientation B",
       facultyId: String(bundleA.staffManager._id),

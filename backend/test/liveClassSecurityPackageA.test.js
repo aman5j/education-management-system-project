@@ -1045,13 +1045,13 @@ test("11 & 12. Multi-conductor schedule conflicts and optional batch handling", 
   );
   assert.equal(secondaryAsPrimaryRes.status, 409);
 
-  // Overlapping class with completely different conductor and ALSO no batch must succeed (no false null-batch conflict)
+  // Overlapping class with a different creator and conductor and ALSO no batch must succeed (no false null-batch conflict)
   const nonConflictingBatchless = await request(
     bundleA.institute,
     "/api/live-classes",
     {
       method: "POST",
-      token: bundleA.tokens.admin,
+      token: bundleA.tokens.staffManager,
       body: {
         title: "Non-Conflicting Batchless",
         facultyId: String(bundleA.staffManager._id),

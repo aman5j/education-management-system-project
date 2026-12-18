@@ -576,7 +576,7 @@ export const checkScheduleConflicts = async ({
       { conductorIds: { $in: effectiveConductorIds } }
     );
   }
-  if (meetingMode === "manual" && hostUserId && effectiveConductorIds.length === 0) {
+  if (meetingMode === "manual" && hostUserId) {
     conflictTargets.push({ meetingMode: "manual", createdBy: hostUserId });
   }
   if (batch_id) {
@@ -623,7 +623,6 @@ export const checkScheduleConflicts = async ({
   const hostConflict = Boolean(
     meetingMode === "manual" &&
       hostUserId &&
-      effectiveConductorIds.length === 0 &&
       conflict.meetingMode === "manual" &&
       conflict.createdBy &&
       String(conflict.createdBy) === String(hostUserId)
@@ -634,25 +633,44 @@ export const checkScheduleConflicts = async ({
       String(conflict.batch_id) === String(batch_id)
   );
 
-  const conductorLabel = hostConflict
-    ? "the host"
-    : effectiveConductorIds.length > 1
-      ? "an assigned conductor"
-      : "the assigned faculty";
+  const statusLabel = conflict.status.toLowerCase();
+  const hasDistinctFacultyConflict =
+    facultyConflict &&
+    (!hostConflict ||
+      effectiveConductorIds.some((id) => id !== String(hostUserId)));
+
+  const conflictReasons = [];
+  if (hostConflict) {
+    conflictReasons.push("the host");
+  }
+  if (hasDistinctFacultyConflict) {
+    conflictReasons.push(
+      effectiveConductorIds.length > 1
+        ? "an assigned conductor"
+        : "the assigned faculty"
+    );
+  }
+  if (batchConflict) {
+    conflictReasons.push("the selected batch");
+  }
 
   let message =
     "Schedule conflict detected with an existing scheduled or live class.";
-  if ((facultyConflict || hostConflict) && batchConflict) {
-    message = `Both ${conductorLabel} and selected batch already have an overlapping ${conflict.status.toLowerCase()} class ("${conflict.title}").`;
-  } else if (hostConflict) {
-    message = `The host already has an overlapping ${conflict.status.toLowerCase()} class ("${conflict.title}") during this time window.`;
-  } else if (facultyConflict) {
-    message =
-      effectiveConductorIds.length > 1
-        ? `One or more assigned conductors already have an overlapping ${conflict.status.toLowerCase()} class ("${conflict.title}") during this time window.`
-        : `The assigned faculty already has an overlapping ${conflict.status.toLowerCase()} class ("${conflict.title}") during this time window.`;
-  } else if (batchConflict) {
-    message = `The selected batch already has an overlapping ${conflict.status.toLowerCase()} class ("${conflict.title}") during this time window.`;
+  if (conflictReasons.length === 1) {
+    if (hostConflict) {
+      message = `The host already has an overlapping ${statusLabel} class ("${conflict.title}") during this time window.`;
+    } else if (hasDistinctFacultyConflict) {
+      message =
+        effectiveConductorIds.length > 1
+          ? `One or more assigned conductors already have an overlapping ${statusLabel} class ("${conflict.title}") during this time window.`
+          : `The assigned faculty already has an overlapping ${statusLabel} class ("${conflict.title}") during this time window.`;
+    } else if (batchConflict) {
+      message = `The selected batch already has an overlapping ${statusLabel} class ("${conflict.title}") during this time window.`;
+    }
+  } else if (conflictReasons.length === 2) {
+    message = `Both ${conflictReasons[0]} and ${conflictReasons[1]} already have an overlapping ${statusLabel} class ("${conflict.title}").`;
+  } else if (conflictReasons.length >= 3) {
+    message = `The host, assigned faculty, and selected batch already have an overlapping ${statusLabel} class ("${conflict.title}").`;
   }
 
   throw new LiveClassPolicyError(message, {

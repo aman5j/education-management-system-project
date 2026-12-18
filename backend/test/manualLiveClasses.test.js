@@ -1117,3 +1117,176 @@ test("Legacy Google Meet & Jitsi records remain readable and tenant isolation ho
   });
   assert.equal(crossRefCreate.status, 404);
 });
+
+test("Manual host schedule conflict detection covers creator regardless of assigned faculty while preserving faculty, batch, and tenant isolation", async () => {
+  const slotStart = "2027-06-15T09:00:00.000Z";
+  const slotEnd = "2027-06-15T10:00:00.000Z";
+  const overlapStart = "2027-06-15T09:30:00.000Z";
+  const overlapEnd = "2027-06-15T10:30:00.000Z";
+
+  // 1. Same creator, overlapping manual classes, no assigned faculty -> conflict rejected
+  const t1Anchor = await apiRequest(instA.institute, "/api/live-classes", {
+    method: "POST",
+    token: instA.tokens.teacherOne,
+    body: {
+      title: "Teacher One Host Anchor",
+      meetingPlatform: "zoom",
+      meetingUrl: "https://zoom.us/j/11112222",
+      scheduledStartAt: slotStart,
+      scheduledEndAt: slotEnd,
+      status: "Scheduled",
+    },
+  });
+  assert.equal(t1Anchor.status, 201);
+
+  const t1OverlapNoFaculty = await apiRequest(instA.institute, "/api/live-classes", {
+    method: "POST",
+    token: instA.tokens.teacherOne,
+    body: {
+      title: "Teacher One Overlapping No Faculty",
+      meetingPlatform: "zoom",
+      meetingUrl: "https://zoom.us/j/11113333",
+      scheduledStartAt: overlapStart,
+      scheduledEndAt: overlapEnd,
+      status: "Scheduled",
+    },
+  });
+  assert.equal(t1OverlapNoFaculty.status, 409);
+  assert.equal(t1OverlapNoFaculty.data.code, "SCHEDULE_CONFLICT");
+
+  // 2. Same creator, overlapping manual classes, WITH different assigned faculty -> conflict still rejected!
+  const mgrAnchor = await apiRequest(instA.institute, "/api/live-classes", {
+    method: "POST",
+    token: instA.tokens.instituteManager,
+    body: {
+      title: "Manager Host Anchor With Faculty",
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/mgr-host-001",
+      facultyId: String(instA.teacherTwo._id),
+      scheduledStartAt: "2027-06-16T09:00:00.000Z",
+      scheduledEndAt: "2027-06-16T10:00:00.000Z",
+      status: "Scheduled",
+    },
+  });
+  assert.equal(mgrAnchor.status, 201);
+
+  const mgrOverlapOtherFaculty = await apiRequest(instA.institute, "/api/live-classes", {
+    method: "POST",
+    token: instA.tokens.instituteManager,
+    body: {
+      title: "Manager Overlapping With Different Faculty",
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/mgr-host-002",
+      facultyId: String(instA.facultyAttendee._id),
+      scheduledStartAt: "2027-06-16T09:30:00.000Z",
+      scheduledEndAt: "2027-06-16T10:30:00.000Z",
+      status: "Scheduled",
+    },
+  });
+  assert.equal(mgrOverlapOtherFaculty.status, 409);
+  assert.equal(mgrOverlapOtherFaculty.data.code, "SCHEDULE_CONFLICT");
+  assert.ok(mgrOverlapOtherFaculty.data.message.includes("host"));
+
+  // Also check when scheduling a Draft created by the same creator with assigned faculty
+  const mgrDraft = await apiRequest(instA.institute, "/api/live-classes", {
+    method: "POST",
+    token: instA.tokens.instituteManager,
+    body: {
+      title: "Manager Draft Overlap",
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/mgr-host-003",
+      facultyId: String(instA.facultyAttendee._id),
+      scheduledStartAt: "2027-06-16T09:15:00.000Z",
+      scheduledEndAt: "2027-06-16T09:45:00.000Z",
+      status: "Draft",
+    },
+  });
+  assert.equal(mgrDraft.status, 201);
+  const mgrDraftSched = await apiRequest(
+    instA.institute,
+    `/api/live-classes/${mgrDraft.data.data.liveClass.id}/schedule`,
+    { method: "PATCH", token: instA.tokens.instituteManager }
+  );
+  assert.equal(mgrDraftSched.status, 409);
+  assert.equal(mgrDraftSched.data.code, "SCHEDULE_CONFLICT");
+
+  // 3. Different creators, no shared faculty/batch -> no false host conflict
+  const t2SameSlot = await apiRequest(instA.institute, "/api/live-classes", {
+    method: "POST",
+    token: instA.tokens.teacherTwo,
+    body: {
+      title: "Teacher Two Same Slot Independent",
+      meetingPlatform: "other",
+      meetingUrl: "https://example.com/t2-room",
+      scheduledStartAt: slotStart,
+      scheduledEndAt: slotEnd,
+      status: "Scheduled",
+    },
+  });
+  assert.equal(t2SameSlot.status, 201);
+
+  // 4. Shared assigned faculty (different creators: Admin creates overlapping with mgrAnchor's teacherTwo) -> conflict rejected
+  const sharedFacultyConflict = await apiRequest(instA.institute, "/api/live-classes", {
+    method: "POST",
+    token: instA.tokens.admin,
+    body: {
+      title: "Admin Shared Faculty Overlap",
+      meetingPlatform: "zoom",
+      meetingUrl: "https://zoom.us/j/44445555",
+      facultyId: String(instA.teacherTwo._id),
+      scheduledStartAt: "2027-06-16T09:30:00.000Z",
+      scheduledEndAt: "2027-06-16T10:30:00.000Z",
+      status: "Scheduled",
+    },
+  });
+  assert.equal(sharedFacultyConflict.status, 409);
+  assert.equal(sharedFacultyConflict.data.code, "SCHEDULE_CONFLICT");
+
+  // 5. Shared batch (different creators, no shared faculty) -> conflict rejected
+  const batchAnchor = await apiRequest(instA.institute, "/api/live-classes", {
+    method: "POST",
+    token: instA.tokens.teacherOne,
+    body: {
+      title: "Batch Anchor",
+      meetingPlatform: "zoom",
+      meetingUrl: "https://zoom.us/j/66667777",
+      batch_id: String(instA.batch._id),
+      scheduledStartAt: "2027-06-17T09:00:00.000Z",
+      scheduledEndAt: "2027-06-17T10:00:00.000Z",
+      status: "Scheduled",
+    },
+  });
+  assert.equal(batchAnchor.status, 201);
+
+  const sharedBatchConflict = await apiRequest(instA.institute, "/api/live-classes", {
+    method: "POST",
+    token: instA.tokens.teacherTwo,
+    body: {
+      title: "Shared Batch Overlap",
+      meetingPlatform: "zoom",
+      meetingUrl: "https://zoom.us/j/66668888",
+      batch_id: String(instA.batch._id),
+      scheduledStartAt: "2027-06-17T09:30:00.000Z",
+      scheduledEndAt: "2027-06-17T10:30:00.000Z",
+      status: "Scheduled",
+    },
+  });
+  assert.equal(sharedBatchConflict.status, 409);
+  assert.equal(sharedBatchConflict.data.code, "SCHEDULE_CONFLICT");
+
+  // 6. Different institutes -> no cross-institute conflict
+  const instBSameSlot = await apiRequest(instB.institute, "/api/live-classes", {
+    method: "POST",
+    token: instB.tokens.teacherOne,
+    body: {
+      title: "Institute B Same Window",
+      meetingPlatform: "zoom",
+      meetingUrl: "https://zoom.us/j/99990000",
+      batch_id: String(instB.batch._id),
+      scheduledStartAt: slotStart,
+      scheduledEndAt: slotEnd,
+      status: "Scheduled",
+    },
+  });
+  assert.equal(instBSameSlot.status, 201);
+});
