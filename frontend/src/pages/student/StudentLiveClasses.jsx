@@ -25,9 +25,12 @@ import {
   buildLocalDateBoundsUtc,
   formatConductorSummary,
   formatCourseSummary,
+  formatHostSummary,
+  formatMeetingPlatformLabel,
   formatScheduleDateTime,
   getResponseData,
   getStatusClassName,
+  isManualLiveClass,
   openMeetingUrlSafe,
 } from "../admin/liveClasses/liveClassHelpers";
 import "../../styles/LiveClasses.css";
@@ -154,7 +157,10 @@ export default function StudentLiveClasses() {
     try {
       const response = await joinStudentLiveClass(item.id);
       const data = getResponseData(response);
-      const result = openMeetingUrlSafe(data?.meetingSession?.meetingUri);
+      const platformLabel = formatMeetingPlatformLabel(
+        data?.meetingSession || item
+      );
+      const result = openMeetingUrlSafe(data?.meetingSession);
 
       if (!result.valid) {
         const msg =
@@ -169,15 +175,16 @@ export default function StudentLiveClasses() {
         setBlockedSession({
           classId: item.id,
           title: item.title,
+          platformLabel,
           url: result.url,
         });
         notification.warning(
-          "Your browser blocked the Google Meet popup. Click 'Open Google Meet' in the banner to join."
+          `Your browser blocked the ${platformLabel} popup. Click 'Open ${platformLabel}' in the banner to join.`
         );
         return;
       }
 
-      notification.success("Opening Google Meet in a new tab...");
+      notification.success(`Opening ${platformLabel} in a new tab...`);
     } catch (error) {
       const msg = getApiErrorMessage(error);
       setErrorMessage(msg);
@@ -348,7 +355,8 @@ export default function StudentLiveClasses() {
                 className="tablebtn slc-btn-join"
                 onClick={() => setBlockedSession(null)}
               >
-                <FiExternalLink /> Open Google Meet
+                <FiExternalLink /> Open{" "}
+                {blockedSession.platformLabel || "Meeting"}
               </a>
               <button
                 type="button"
@@ -397,16 +405,27 @@ export default function StudentLiveClasses() {
           <div className="slc-cards">
             {liveClasses.map((item) => {
               const loadingThis = detailLoadingId === item.id;
+              const manualClass = isManualLiveClass(item);
+              const platformLabel = formatMeetingPlatformLabel(item);
+              const canJoinClass =
+                typeof item.canJoin === "boolean"
+                  ? item.canJoin
+                  : item.status === "Live" &&
+                    (manualClass || item.provider === "google_meet");
+
               return (
                 <article key={item.id} className="slc-card">
                   <div>
                     <div className="slc-card-head">
                       <h3>{item.title}</h3>
-                      <span
-                        className={`lc-status ${getStatusClassName(item.status)}`}
-                      >
-                        {getStudentStatusLabel(item.status)}
-                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span className="lc-platform-pill">{platformLabel}</span>
+                        <span
+                          className={`lc-status ${getStatusClassName(item.status)}`}
+                        >
+                          {getStudentStatusLabel(item.status)}
+                        </span>
+                      </div>
                     </div>
 
                     {item.description && (
@@ -433,17 +452,19 @@ export default function StudentLiveClasses() {
                         <strong>{item.batch?.name || "All batches"}</strong>
                       </div>
                       <div className="slc-meta-item">
-                        <span>
-                          {Array.isArray(item.conductors) &&
-                          item.conductors.length > 1
-                            ? "Conductors"
-                            : "Faculty"}
-                        </span>
-                        <strong>{formatConductorSummary(item)}</strong>
+                        <span>Host &amp; Faculty</span>
+                        <strong>
+                          {formatConductorSummary(item) !== "—"
+                            ? formatConductorSummary(item)
+                            : formatHostSummary(item)}
+                        </strong>
                       </div>
                     </div>
 
                     <div className="slc-schedule" style={{ marginTop: 12 }}>
+                      <div>
+                        <strong>Platform:</strong> {platformLabel}
+                      </div>
                       <div>
                         <strong>Scheduled Start:</strong>{" "}
                         {formatScheduleDateTime(item.scheduledStartAt)}
@@ -470,9 +491,9 @@ export default function StudentLiveClasses() {
                   <div className="slc-card-foot">
                     <span className="slc-phase-note">
                       {item.status === "Live"
-                        ? item.provider === "google_meet"
-                          ? "Session is live now"
-                          : "External Google Meet join is unavailable for this class"
+                        ? canJoinClass
+                          ? `Session is live now on ${platformLabel}`
+                          : "External join is unavailable for this class"
                         : item.status === "Scheduled"
                           ? "Starts when faculty opens the live session"
                           : "Session completed"}
@@ -487,10 +508,7 @@ export default function StudentLiveClasses() {
                         <FiEye /> {loadingThis ? "Loading..." : "View Details"}
                       </button>
 
-                      {(typeof item.canJoin === "boolean"
-                        ? item.canJoin
-                        : item.status === "Live" &&
-                          item.provider === "google_meet") && (
+                      {canJoinClass && (
                           <button
                             type="button"
                             className="tablebtn slc-btn-join"
@@ -593,6 +611,16 @@ export default function StudentLiveClasses() {
                 </div>
 
                 <div className="lc-detail-item">
+                  <span>Platform</span>
+                  <strong>{formatMeetingPlatformLabel(selectedClass)}</strong>
+                </div>
+
+                <div className="lc-detail-item">
+                  <span>Host</span>
+                  <strong>{formatHostSummary(selectedClass)}</strong>
+                </div>
+
+                <div className="lc-detail-item">
                   <span>
                     {Array.isArray(selectedClass.conductors) &&
                     selectedClass.conductors.length > 1
@@ -647,7 +675,8 @@ export default function StudentLiveClasses() {
               {(typeof selectedClass.canJoin === "boolean"
                 ? selectedClass.canJoin
                 : selectedClass.status === "Live" &&
-                  selectedClass.provider === "google_meet") && (
+                  (isManualLiveClass(selectedClass) ||
+                    selectedClass.provider === "google_meet")) && (
                   <button
                     type="button"
                     className="lc-btn lc-primary"

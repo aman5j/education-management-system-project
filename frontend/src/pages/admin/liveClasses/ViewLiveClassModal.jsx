@@ -3,15 +3,19 @@ import {
   formatAudienceSummary,
   formatConductorSummary,
   formatCourseSummary,
-  formatProviderLabel,
+  formatHostSummary,
+  formatMeetingPlatformLabel,
   formatScheduleDateTime,
   getProvisioningMeta,
   getStatusClassName,
+  isManualLiveClass,
 } from "./liveClassHelpers";
 
 export default function ViewLiveClassModal({ liveClass, onClose }) {
   if (!liveClass) return null;
 
+  const manualClass = isManualLiveClass(liveClass);
+  const platformLabel = formatMeetingPlatformLabel(liveClass);
   const provMeta = getProvisioningMeta(liveClass);
   const courseList =
     Array.isArray(liveClass.courses) && liveClass.courses.length > 0
@@ -92,8 +96,17 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
             </div>
 
             <div className="lc-detail-item">
+              <span>Host (Creator)</span>
+              <strong>{formatHostSummary(liveClass)}</strong>
+            </div>
+
+            <div className="lc-detail-item">
               <span>
-                {conductorList.length > 1 ? "Conductors" : "Conductor"}
+                {manualClass
+                  ? "Assigned Faculty"
+                  : conductorList.length > 1
+                    ? "Conductors"
+                    : "Conductor"}
               </span>
               <strong>{formatConductorSummary(liveClass)}</strong>
             </div>
@@ -128,23 +141,30 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
             )}
 
             <div className="lc-detail-item">
-              <span>Video Provider</span>
-              <strong>{formatProviderLabel(liveClass.provider)}</strong>
+              <span>{manualClass ? "Meeting Platform" : "Video Provider"}</span>
+              <strong>{platformLabel}</strong>
             </div>
 
-            <div className="lc-detail-item">
-              <span>Meeting Space Status</span>
-              <div>
-                <span className={`lc-prov-badge ${provMeta.className}`}>
-                  {provMeta.label}
-                </span>
-                {liveClass.meetingProvisioning?.lastErrorMessage && (
-                  <p style={{ marginTop: 6, color: "#b42318", fontSize: 12 }}>
-                    {liveClass.meetingProvisioning.lastErrorMessage}
-                  </p>
-                )}
+            {manualClass ? (
+              <div className="lc-detail-item">
+                <span>Meeting Mode</span>
+                <strong>Manual Meeting Link</strong>
               </div>
-            </div>
+            ) : (
+              <div className="lc-detail-item">
+                <span>Meeting Space Status</span>
+                <div>
+                  <span className={`lc-prov-badge ${provMeta.className}`}>
+                    {provMeta.label}
+                  </span>
+                  {liveClass.meetingProvisioning?.lastErrorMessage && (
+                    <p style={{ marginTop: 6, color: "#b42318", fontSize: 12 }}>
+                      {liveClass.meetingProvisioning.lastErrorMessage}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="lc-detail-item is-full">
               <span>Last Updated</span>
@@ -173,9 +193,9 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
 
           <div className="lc-phase-note">
             Meeting URLs are returned only through authorized Start/Join actions
-            and are never stored in ordinary list or detail responses. Ending an
+            and are never included in ordinary list or detail responses. Ending an
             EMS live session marks it Completed in EMS without disconnecting an
-            ongoing Google Meet call.
+            ongoing external meeting on {platformLabel}.
           </div>
         </div>
 

@@ -125,8 +125,8 @@ export default function SystemSettings() {
         <div>
           <h1>Settings &amp; Integrations</h1>
           <p className="page-subtitle">
-            Manage institute-level external service integrations for your
-            organization.
+            Manage optional institute-level external service integrations. New
+            Live Classes use manual meeting links and do not require OAuth setup.
           </p>
         </div>
       </div>

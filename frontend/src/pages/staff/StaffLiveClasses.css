@@ -231,6 +231,12 @@
   letter-spacing: 0.01em;
 }
 
+.staff-lc__role-badge.is-host {
+  background: #ecfdf3;
+  color: #027a48;
+  border: 1px solid #a6f4c5;
+}
+
 .staff-lc__role-badge.is-conductor {
   background: #eff6ff;
   color: #1d4ed8;

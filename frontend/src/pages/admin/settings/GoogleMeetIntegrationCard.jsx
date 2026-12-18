@@ -79,10 +79,11 @@ export default function GoogleMeetIntegrationCard({
             <FiVideo />
           </div>
           <div>
-            <h2 id="gmeet-heading">Google Meet</h2>
+            <h2 id="gmeet-heading">Google Meet OAuth (Legacy Optional)</h2>
             <p>
-              Connect your institute&apos;s Google account to authorize future
-              Google Meet live class spaces.
+              Optional legacy integration for existing auto-provisioned Google
+              Meet classes. New Live Classes use manual meeting links (Google
+              Meet, Zoom, Microsoft Teams, or Other) without requiring OAuth.
             </p>
           </div>
         </div>
@@ -130,9 +131,9 @@ export default function GoogleMeetIntegrationCard({
 
             {effectiveStatus === "disconnected" && (
               <div className="ss-alert is-info">
-                No Google account is currently linked to this institute. Click
-                Connect Google Account to grant access for creating Google Meet
-                spaces.
+                Not required for manual Live Classes. Only connect a Google
+                account if your institute still manages legacy auto-provisioned
+                Google Meet sessions.
               </div>
             )}
 

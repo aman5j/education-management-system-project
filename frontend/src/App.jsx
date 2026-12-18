@@ -531,6 +531,7 @@ const App = () => {
                 "live_classes.conduct",
                 "live_classes.join",
                 "live_classes.manage",
+                "live_classes.manage_own",
               ]}
             >
               <LiveClasses />
@@ -802,6 +803,7 @@ const App = () => {
                 "live_classes.conduct",
                 "live_classes.join",
                 "live_classes.manage",
+                "live_classes.manage_own",
               ]}
             >
               <StaffLiveClasses />

@@ -29,6 +29,7 @@ import {
   getLiveClass,
   getLiveClassAcademicOptions,
   getLiveClassFacultyOptions,
+  getLiveClassPlatformOptions,
   getLiveClasses,
   joinLiveClass,
   moveLiveClassToDraft,
@@ -47,11 +48,13 @@ import ViewLiveClassModal from "./ViewLiveClassModal";
 import {
   DEFAULT_LIVE_CLASS_SUMMARY,
   DEFAULT_PAGINATION,
+  MEETING_PLATFORM_OPTIONS,
   buildLocalDateBoundsUtc,
   formatAudienceSummary,
   formatConductorSummary,
   formatCourseSummary,
-  formatProviderLabel,
+  formatHostSummary,
+  formatMeetingPlatformLabel,
   formatScheduleDateTime,
   getClassRowPermissions,
   getId,
@@ -59,6 +62,7 @@ import {
   getResponseData,
   getStartWindowState,
   getStatusClassName,
+  isManualLiveClass,
   openMeetingUrlSafe,
 } from "./liveClassHelpers";
 import "../../../styles/LiveClasses.css";
@@ -68,6 +72,7 @@ export default function LiveClasses() {
 
   const canCreate = hasPermission(user, "live_classes.create");
   const canManage = hasPermission(user, "live_classes.manage");
+  const canManageOwn = hasPermission(user, "live_classes.manage_own");
   const canConduct =
     hasPermission(user, "live_classes.conduct") || canManage;
   const canViewList = hasAnyPermission(user, [
@@ -75,6 +80,7 @@ export default function LiveClasses() {
     "live_classes.conduct",
     "live_classes.join",
     "live_classes.manage",
+    "live_classes.manage_own",
   ]);
   const isStaffScopedView = user?.role === "staff" && !canManage;
 
@@ -85,6 +91,9 @@ export default function LiveClasses() {
   const [courses, setCourses] = useState([]);
   const [batches, setBatches] = useState([]);
   const [facultyOptions, setFacultyOptions] = useState([]);
+  const [platformOptions, setPlatformOptions] = useState(
+    MEETING_PLATFORM_OPTIONS
+  );
   const [canAssignOthers, setCanAssignOthers] = useState(false);
 
   const [search, setSearch] = useState("");
@@ -104,16 +113,18 @@ export default function LiveClasses() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingClass, setEditingClass] = useState(null);
+  const [formSubmitError, setFormSubmitError] = useState("");
   const [viewingClass, setViewingClass] = useState(null);
   const [cancellingClass, setCancellingClass] = useState(null);
   const [blockedSession, setBlockedSession] = useState(null);
 
   const loadReferenceData = useCallback(async () => {
-    if (!canViewList && !canCreate) return;
+    if (!canViewList && !canCreate && !canManageOwn) return;
     try {
-      const [academicRes, facultyRes] = await Promise.all([
+      const [academicRes, facultyRes, platformRes] = await Promise.all([
         getLiveClassAcademicOptions(),
         getLiveClassFacultyOptions(),
+        getLiveClassPlatformOptions().catch(() => null),
       ]);
 
       const academicRoot = getResponseData(academicRes);
@@ -129,10 +140,15 @@ export default function LiveClasses() {
         Array.isArray(facultyRoot?.faculty) ? facultyRoot.faculty : []
       );
       setCanAssignOthers(Boolean(facultyRoot?.canAssignOthers));
+
+      const platformRoot = getResponseData(platformRes);
+      if (Array.isArray(platformRoot?.platforms) && platformRoot.platforms.length > 0) {
+        setPlatformOptions(platformRoot.platforms);
+      }
     } catch (error) {
       notification.error(getApiErrorMessage(error));
     }
-  }, [canViewList, canCreate]);
+  }, [canViewList, canCreate, canManageOwn]);
 
   const loadLiveClasses = useCallback(async () => {
     if (!canViewList) {
@@ -246,12 +262,14 @@ export default function LiveClasses() {
   };
 
   const handleOpenCreate = () => {
+    setFormSubmitError("");
     setEditingClass(null);
     setFormOpen(true);
   };
 
   const handleOpenEdit = async (item) => {
     setActionId(item.id);
+    setFormSubmitError("");
     try {
       const response = await getLiveClass(item.id);
       const data = getResponseData(response);
@@ -280,6 +298,7 @@ export default function LiveClasses() {
   const handleFormSubmit = async (payload) => {
     if (saving) return;
     setSaving(true);
+    setFormSubmitError("");
     try {
       if (editingClass) {
         await updateLiveClass(editingClass.id, payload);
@@ -296,7 +315,9 @@ export default function LiveClasses() {
       setEditingClass(null);
       await loadLiveClasses();
     } catch (error) {
-      notification.error(getApiErrorMessage(error));
+      const message = getApiErrorMessage(error);
+      setFormSubmitError(message);
+      notification.error(message);
       await loadLiveClasses();
     } finally {
       setSaving(false);
@@ -306,6 +327,7 @@ export default function LiveClasses() {
   const handleStartNow = async (payload) => {
     if (saving) return;
     setSaving(true);
+    setFormSubmitError("");
     let savedClass = null;
     try {
       if (editingClass) {
@@ -326,26 +348,27 @@ export default function LiveClasses() {
         throw new Error("Unable to schedule live class before starting.");
       }
 
-      if (savedClass.meetingProvisioning?.status !== "ready") {
-        const provRes = await provisionLiveClassMeeting(savedClass.id);
-        savedClass = getResponseData(provRes)?.liveClass || savedClass;
-      }
+      if (!isManualLiveClass(savedClass)) {
+        if (savedClass.meetingProvisioning?.status !== "ready") {
+          const provRes = await provisionLiveClassMeeting(savedClass.id);
+          savedClass = getResponseData(provRes)?.liveClass || savedClass;
+        }
 
-      if (savedClass.meetingProvisioning?.status !== "ready") {
-        throw new Error(
-          "Google Meet space is not ready yet. The class remains Scheduled."
-        );
+        if (savedClass.meetingProvisioning?.status !== "ready") {
+          throw new Error(
+            "Google Meet space is not ready yet. The class remains Scheduled."
+          );
+        }
       }
 
       const startRes = await startLiveClass(savedClass.id);
       const startData = getResponseData(startRes);
-      notification.success("Live class started. Opening Google Meet...");
+      const targetClass = startData?.liveClass || savedClass;
+      const platformLabel = formatMeetingPlatformLabel(targetClass);
+      notification.success(`Live class started. Opening ${platformLabel}...`);
       setFormOpen(false);
       setEditingClass(null);
-      launchMeetingSession(
-        startData?.liveClass || savedClass,
-        startData?.meetingSession
-      );
+      launchMeetingSession(targetClass, startData?.meetingSession);
       await loadLiveClasses();
     } catch (error) {
       const message = getApiErrorMessage(error);
@@ -356,6 +379,7 @@ export default function LiveClasses() {
           `Class was scheduled, but could not start immediately: ${message}`
         );
       } else {
+        setFormSubmitError(message);
         notification.error(message);
       }
       await loadLiveClasses();
@@ -438,10 +462,11 @@ export default function LiveClasses() {
   };
 
   const launchMeetingSession = (item, session) => {
-    const result = openMeetingUrlSafe(session?.meetingUri);
+    const platformLabel = formatMeetingPlatformLabel(session || item);
+    const result = openMeetingUrlSafe(session);
     if (!result.valid) {
       notification.error(
-        "The server returned an invalid Google Meet URL. Please refresh and try again."
+        `The server returned an invalid ${platformLabel} URL. Please refresh and try again.`
       );
       return;
     }
@@ -449,10 +474,11 @@ export default function LiveClasses() {
       setBlockedSession({
         classId: item.id,
         title: item.title,
+        platformLabel,
         url: result.url,
       });
       notification.warning(
-        "Popup blocked by your browser. Use the 'Open Google Meet' link in the banner below."
+        `Popup blocked by your browser. Use the 'Open ${platformLabel}' link in the banner below.`
       );
       return;
     }
@@ -465,12 +491,15 @@ export default function LiveClasses() {
     try {
       const response = await startLiveClass(item.id);
       const data = getResponseData(response);
+      const platformLabel = formatMeetingPlatformLabel(
+        data?.meetingSession || data?.liveClass || item
+      );
       notification.success(
         data?.meetingSession?.alreadyLive
-          ? "Class is already live. Rejoining Google Meet..."
-          : "Live class started. Opening Google Meet..."
+          ? `Class is already live. Rejoining ${platformLabel}...`
+          : `Live class started. Opening ${platformLabel}...`
       );
-      launchMeetingSession(item, data?.meetingSession);
+      launchMeetingSession(data?.liveClass || item, data?.meetingSession);
       await loadLiveClasses();
     } catch (error) {
       notification.error(getApiErrorMessage(error));
@@ -486,8 +515,11 @@ export default function LiveClasses() {
     try {
       const response = await joinLiveClass(item.id);
       const data = getResponseData(response);
-      notification.success("Opening Google Meet...");
-      launchMeetingSession(item, data?.meetingSession);
+      const platformLabel = formatMeetingPlatformLabel(
+        data?.meetingSession || data?.liveClass || item
+      );
+      notification.success(`Opening ${platformLabel}...`);
+      launchMeetingSession(data?.liveClass || item, data?.meetingSession);
       await loadLiveClasses();
     } catch (error) {
       notification.error(getApiErrorMessage(error));
@@ -499,9 +531,10 @@ export default function LiveClasses() {
 
   const handleEndClass = async (item) => {
     if (actionId) return;
+    const platformLabel = formatMeetingPlatformLabel(item);
     const confirmed = await notification.confirm({
       title: "End Live Class in EMS?",
-      text: `This marks "${item.title}" as Completed in EMS. Ending it in EMS does not disconnect an ongoing Google Meet call inside Google Meet itself.`,
+      text: `This marks "${item.title}" as Completed in EMS. Ending it in EMS does not disconnect an ongoing meeting inside ${platformLabel}.`,
       confirmText: "End Class",
       cancelText: "Keep Live",
       icon: "warning",
@@ -643,7 +676,7 @@ export default function LiveClasses() {
                 className="lc-btn lc-primary"
                 onClick={() => setBlockedSession(null)}
               >
-                <FiExternalLink /> Open Google Meet
+                <FiExternalLink /> Open {blockedSession.platformLabel || "Meeting"}
               </a>
               <button
                 type="button"
@@ -801,10 +834,10 @@ export default function LiveClasses() {
                   <th>Class</th>
                   <th>Course &amp; Subject</th>
                   <th>Batch</th>
-                  <th>Faculty</th>
+                  <th>Host &amp; Faculty</th>
                   <th>Scheduled Time</th>
                   <th>Status</th>
-                  <th>Meeting Space</th>
+                  <th>Platform</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -812,31 +845,35 @@ export default function LiveClasses() {
                 {liveClasses.map((item) => {
                   const busy = actionId === item.id;
                   const editable = ["Draft", "Scheduled"].includes(item.status);
+                  const manualClass = isManualLiveClass(item);
+                  const platformLabel = formatMeetingPlatformLabel(item);
                   const provMeta = getProvisioningMeta(item);
-                  const isGoogleMeetScheduled =
-                    item.provider === "google_meet" &&
-                    item.status === "Scheduled";
+                  const isLegacyGoogleMeet =
+                    !manualClass && item.provider === "google_meet";
+                  const isLegacyGoogleMeetScheduled =
+                    isLegacyGoogleMeet && item.status === "Scheduled";
                   const startWindow = getStartWindowState(item);
                   const rowPerms = getClassRowPermissions(user, item);
                   const canStartMeet =
                     rowPerms.canStartClass &&
-                    isGoogleMeetScheduled &&
-                    provMeta.status === "ready" &&
-                    startWindow.canStart;
+                    item.status === "Scheduled" &&
+                    startWindow.canStart &&
+                    (manualClass ||
+                      (isLegacyGoogleMeet && provMeta.status === "ready"));
                   const canJoinMeet =
                     rowPerms.canJoinClass &&
-                    item.provider === "google_meet" &&
                     item.status === "Live" &&
-                    provMeta.status === "ready";
+                    (manualClass ||
+                      (isLegacyGoogleMeet && provMeta.status === "ready"));
                   const canEndMeet =
                     rowPerms.canEndClass && item.status === "Live";
                   const canRetryProvision =
-                    canManage &&
-                    isGoogleMeetScheduled &&
+                    rowPerms.canManageClass &&
+                    isLegacyGoogleMeetScheduled &&
                     ["not_started", "failed"].includes(provMeta.status);
                   const canRecoverProvision =
                     user?.role === "admin" &&
-                    isGoogleMeetScheduled &&
+                    isLegacyGoogleMeetScheduled &&
                     provMeta.status === "unknown";
 
                   return (
@@ -871,14 +908,11 @@ export default function LiveClasses() {
 
                       <td>
                         <strong className="tabletitle">
-                          {formatConductorSummary(item)}
+                          Host: {formatHostSummary(item)}
                         </strong>
-                        {Array.isArray(item.conductors) &&
-                          item.conductors.length > 1 && (
-                            <small className="lc-sub">
-                              {item.conductors.length} conductors
-                            </small>
-                          )}
+                        <small className="lc-sub">
+                          Faculty: {formatConductorSummary(item)}
+                        </small>
                       </td>
 
                       <td>
@@ -900,18 +934,23 @@ export default function LiveClasses() {
 
                       <td>
                         <div>
-                          <span
+                          <span className="lc-platform-pill">
+                            {platformLabel}
+                          </span>
+                        </div>
+                        {manualClass ? (
+                          <small className="lc-sub">Manual Link</small>
+                        ) : (
+                          <small
                             className={`lc-prov-badge ${provMeta.className}`}
+                            style={{ marginTop: 4 }}
                             title={
                               item.meetingProvisioning?.lastErrorMessage || ""
                             }
                           >
                             {provMeta.label}
-                          </span>
-                        </div>
-                        <small className="lc-sub">
-                          {formatProviderLabel(item.provider)}
-                        </small>
+                          </small>
+                        )}
                       </td>
 
                       <td>
@@ -925,7 +964,7 @@ export default function LiveClasses() {
                             <FiEye /> View
                           </button>
 
-                          {canManage && editable && (
+                          {rowPerms.canManageClass && editable && (
                             <button
                               type="button"
                               className="tablebtn accept"
@@ -936,7 +975,7 @@ export default function LiveClasses() {
                             </button>
                           )}
 
-                          {canManage && item.status === "Draft" && (
+                          {rowPerms.canManageClass && item.status === "Draft" && (
                             <button
                               type="button"
                               className="tablebtn pending"
@@ -947,7 +986,7 @@ export default function LiveClasses() {
                             </button>
                           )}
 
-                          {canManage && item.status === "Scheduled" && (
+                          {rowPerms.canManageClass && item.status === "Scheduled" && (
                             <button
                               type="button"
                               className="tablebtn"
@@ -1013,7 +1052,7 @@ export default function LiveClasses() {
                             </button>
                           )}
 
-                          {canManage && editable && (
+                          {rowPerms.canManageClass && editable && (
                             <button
                               type="button"
                               className="tablebtn cancle"
@@ -1055,15 +1094,19 @@ export default function LiveClasses() {
         courses={courses}
         batches={batches}
         facultyOptions={facultyOptions}
+        platformOptions={platformOptions}
         canAssignOthers={canAssignOthers}
         canConduct={canConduct}
         currentUserId={user?._id || user?.id}
         currentUserName={user?.name}
+        currentUserEmail={user?.email}
+        submitError={formSubmitError}
         saving={saving}
         onClose={() => {
           if (!saving) {
             setFormOpen(false);
             setEditingClass(null);
+            setFormSubmitError("");
           }
         }}
         onSubmit={handleFormSubmit}

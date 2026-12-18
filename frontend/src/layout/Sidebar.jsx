@@ -226,6 +226,7 @@ const PATH_PERMISSION_MAP = {
     "live_classes.conduct",
     "live_classes.join",
     "live_classes.manage",
+    "live_classes.manage_own",
   ],
   "/admin/support": "settings.manage",
   "/admin/alert-notices": "settings.manage",
