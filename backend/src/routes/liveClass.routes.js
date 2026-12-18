@@ -12,6 +12,7 @@ import {
   getLiveClassById,
   getLiveClassFacultyAudienceOptions,
   getLiveClassFacultyOptions,
+  getLiveClassPlatformOptions,
   getLiveClassStudentOptions,
   getLiveClassSummary,
   getStudentLiveClassById,
@@ -109,9 +110,21 @@ router.get(
     PERMISSIONS.LIVE_CLASSES_VIEW,
     PERMISSIONS.LIVE_CLASSES_CONDUCT,
     PERMISSIONS.LIVE_CLASSES_JOIN,
-    PERMISSIONS.LIVE_CLASSES_MANAGE
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
   ),
   getLiveClassSummary
+);
+
+router.get(
+  "/platform-options",
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_VIEW,
+    PERMISSIONS.LIVE_CLASSES_CREATE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
+  ),
+  getLiveClassPlatformOptions
 );
 
 router.get(
@@ -119,7 +132,8 @@ router.get(
   requireAnyLiveClassPermission(
     PERMISSIONS.LIVE_CLASSES_VIEW,
     PERMISSIONS.LIVE_CLASSES_CREATE,
-    PERMISSIONS.LIVE_CLASSES_MANAGE
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
   ),
   getLiveClassFacultyOptions
 );
@@ -129,7 +143,8 @@ router.get(
   requireAnyLiveClassPermission(
     PERMISSIONS.LIVE_CLASSES_VIEW,
     PERMISSIONS.LIVE_CLASSES_CREATE,
-    PERMISSIONS.LIVE_CLASSES_MANAGE
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
   ),
   getLiveClassAcademicOptions
 );
@@ -138,7 +153,8 @@ router.get(
   "/student-options",
   requireAnyLiveClassPermission(
     PERMISSIONS.LIVE_CLASSES_CREATE,
-    PERMISSIONS.LIVE_CLASSES_MANAGE
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
   ),
   getLiveClassStudentOptions
 );
@@ -147,7 +163,8 @@ router.get(
   "/faculty-audience-options",
   requireAnyLiveClassPermission(
     PERMISSIONS.LIVE_CLASSES_CREATE,
-    PERMISSIONS.LIVE_CLASSES_MANAGE
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
   ),
   getLiveClassFacultyAudienceOptions
 );
@@ -158,7 +175,8 @@ router.get(
     PERMISSIONS.LIVE_CLASSES_VIEW,
     PERMISSIONS.LIVE_CLASSES_CONDUCT,
     PERMISSIONS.LIVE_CLASSES_JOIN,
-    PERMISSIONS.LIVE_CLASSES_MANAGE
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
   ),
   listLiveClasses
 );
@@ -169,7 +187,8 @@ router.get(
     PERMISSIONS.LIVE_CLASSES_VIEW,
     PERMISSIONS.LIVE_CLASSES_CONDUCT,
     PERMISSIONS.LIVE_CLASSES_JOIN,
-    PERMISSIONS.LIVE_CLASSES_MANAGE
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
   ),
   getLiveClassById
 );
@@ -182,25 +201,37 @@ router.post(
 
 router.put(
   "/:id",
-  requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
+  ),
   updateLiveClass
 );
 
 router.patch(
   "/:id/schedule",
-  requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
+  ),
   scheduleLiveClass
 );
 
 router.patch(
   "/:id/draft",
-  requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
+  ),
   moveLiveClassToDraft
 );
 
 router.patch(
   "/:id/cancel",
-  requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
+  requireAnyLiveClassPermission(
+    PERMISSIONS.LIVE_CLASSES_MANAGE,
+    PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
+  ),
   cancelLiveClass
 );
 

@@ -74,10 +74,26 @@ const request = async (
   if (origin) requestHeaders.origin = `http://${institute.domain}`;
   if (token) requestHeaders.authorization = `Bearer ${token}`;
 
+  let effectiveBody = body;
+  if (
+    method === "POST" &&
+    route === "/api/live-classes" &&
+    body &&
+    typeof body === "object" &&
+    !Object.prototype.hasOwnProperty.call(body, "meetingPlatform") &&
+    !Object.prototype.hasOwnProperty.call(body, "meetingUrl")
+  ) {
+    effectiveBody = {
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/pkga-test-001",
+      ...body,
+    };
+  }
+
   let payload;
-  if (body !== undefined) {
+  if (effectiveBody !== undefined) {
     requestHeaders["content-type"] = "application/json";
-    payload = JSON.stringify(body);
+    payload = JSON.stringify(effectiveBody);
   }
 
   const response = await fetch(`${baseUrl}${route}`, {

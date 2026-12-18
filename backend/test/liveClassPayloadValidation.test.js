@@ -69,10 +69,26 @@ const request = async (
   if (origin) requestHeaders.origin = `http://${institute.domain}`;
   if (token) requestHeaders.authorization = `Bearer ${token}`;
 
+  let effectiveBody = body;
+  if (
+    method === "POST" &&
+    route === "/api/live-classes" &&
+    body &&
+    typeof body === "object" &&
+    !Object.prototype.hasOwnProperty.call(body, "meetingPlatform") &&
+    !Object.prototype.hasOwnProperty.call(body, "meetingUrl")
+  ) {
+    effectiveBody = {
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/plv-test-001",
+      ...body,
+    };
+  }
+
   let payload;
-  if (body !== undefined) {
+  if (effectiveBody !== undefined) {
     requestHeaders["content-type"] = "application/json";
-    payload = JSON.stringify(body);
+    payload = JSON.stringify(effectiveBody);
   }
 
   const response = await fetch(`${baseUrl}${route}`, {
@@ -650,18 +666,20 @@ test("8 & 9. Multiple valid conductors synchronize primary facultyId, and invali
     String(bundleA.adminUser._id),
   ]);
 
-  // Empty conductors with no facultyId rejected
+  // Empty conductors with no facultyId succeeds in manual mode without requiring separate teacher selection
   const emptyConductorRes = await request(bundleA.institute, "/api/live-classes", {
     method: "POST",
     token: bundleA.tokens.admin,
     body: {
-      title: "No Conductors",
+      title: "Manual Host Only",
       conductorIds: [],
       scheduledStartAt: "2027-01-10T11:00:00.000Z",
       scheduledEndAt: "2027-01-10T12:00:00.000Z",
     },
   });
-  assert.equal(emptyConductorRes.status, 400);
+  assert.equal(emptyConductorRes.status, 201);
+  assert.equal(emptyConductorRes.data.data.liveClass.faculty, null);
+  assert.deepEqual(emptyConductorRes.data.data.liveClass.conductorIds, []);
 
   // Cross-institute conductor rejected
   const crossConductorRes = await request(bundleA.institute, "/api/live-classes", {

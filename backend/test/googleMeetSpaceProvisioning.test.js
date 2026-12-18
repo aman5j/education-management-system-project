@@ -458,8 +458,8 @@ test("4-10, 15-16. Default provider, schema/index compatibility, draft vs schedu
     throw new Error(`Unexpected URL: ${target}`);
   };
 
-  // 5 & 7. Draft defaults to google_meet (even with spoofed provider/googleMeet) and does NOT call Google
-  const draftRes = await apiRequest(bundleA.institute, "/api/live-classes", {
+  // 5 & 7. New POST /api/live-classes creates manual class without calling Google APIs
+  const manualCreateRes = await apiRequest(bundleA.institute, "/api/live-classes", {
     method: "POST",
     token: bundleA.tokens.admin,
     body: {
@@ -470,21 +470,38 @@ test("4-10, 15-16. Default provider, schema/index compatibility, draft vs schedu
         meetingUri: "https://meet.google.com/spoofed",
         provisioningStatus: "ready",
       },
-      title: "Google Meet Default Draft",
+      title: "Manual Create Skips Google Provisioning",
       course_id: String(bundleA.course._id),
       subject_id: String(bundleA.subject._id),
       batch_id: String(bundleA.batch._id),
-      facultyId: String(bundleA.adminUser._id),
-      scheduledStartAt: "2026-12-30T09:00:00.000Z",
-      scheduledEndAt: "2026-12-30T10:00:00.000Z",
-      status: "Draft",
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/man-ual0-001",
+      scheduledStartAt: "2026-12-30T07:00:00.000Z",
+      scheduledEndAt: "2026-12-30T08:00:00.000Z",
+      status: "Scheduled",
     },
   });
-  assert.equal(draftRes.status, 201);
-  const draftClass = draftRes.data.data.liveClass;
-  assert.equal(draftClass.provider, "google_meet");
-  assert.equal(draftClass.meetingProvisioning.status, "not_started");
-  assert.equal(draftClass.meetingProvisioning.hasSpace, false);
+  assert.equal(manualCreateRes.status, 201);
+  assert.equal(manualCreateRes.data.data.liveClass.meetingMode, "manual");
+  assert.equal(googleCreateCalls, 0);
+
+  // Legacy Google Meet draft record (pre-manual compatibility)
+  const legacyDraftDoc = await LiveClass.create({
+    instituteId: bundleA.institute._id,
+    title: "Google Meet Legacy Draft",
+    course_id: bundleA.course._id,
+    subject_id: bundleA.subject._id,
+    batch_id: bundleA.batch._id,
+    facultyId: bundleA.adminUser._id,
+    scheduledStartAt: new Date("2026-12-30T09:00:00.000Z"),
+    scheduledEndAt: new Date("2026-12-30T10:00:00.000Z"),
+    status: "Draft",
+    provider: "google_meet",
+    createdBy: bundleA.adminUser._id,
+  });
+  const draftClass = { id: String(legacyDraftDoc._id) };
+  assert.equal(legacyDraftDoc.provider, "google_meet");
+  assert.equal(legacyDraftDoc.googleMeet.provisioningStatus, "not_started");
   assert.equal(googleCreateCalls, 0);
 
   // 8. Scheduling Draft provisions Google Meet space and hides meetingUri from API response
@@ -530,21 +547,28 @@ test("4-10, 15-16. Default provider, schema/index compatibility, draft vs schedu
   assert.equal(repeatScheduleRes.status, 200);
   assert.equal(googleCreateCalls, 1);
 
-  // 9. Direct Scheduled creation provisions space immediately
-  const directRes = await apiRequest(bundleA.institute, "/api/live-classes", {
-    method: "POST",
-    token: bundleA.tokens.admin,
-    body: {
-      title: "Direct Scheduled Meet",
-      course_id: String(bundleA.course._id),
-      batch_id: String(bundleA.batch._id),
-      facultyId: String(bundleA.adminUser._id),
-      scheduledStartAt: "2026-12-30T11:00:00.000Z",
-      scheduledEndAt: "2026-12-30T12:00:00.000Z",
-      status: "Scheduled",
-    },
+  // 9. Second legacy Google Meet draft scheduled via PATCH /schedule provisions space
+  const legacyDirectDoc = await LiveClass.create({
+    instituteId: bundleA.institute._id,
+    title: "Legacy Scheduled Meet",
+    course_id: bundleA.course._id,
+    batch_id: bundleA.batch._id,
+    facultyId: bundleA.adminUser._id,
+    scheduledStartAt: new Date("2026-12-30T11:00:00.000Z"),
+    scheduledEndAt: new Date("2026-12-30T12:00:00.000Z"),
+    status: "Draft",
+    provider: "google_meet",
+    createdBy: bundleA.adminUser._id,
   });
-  assert.equal(directRes.status, 201);
+  const directRes = await apiRequest(
+    bundleA.institute,
+    `/api/live-classes/${legacyDirectDoc._id}/schedule`,
+    {
+      method: "PATCH",
+      token: bundleA.tokens.admin,
+    }
+  );
+  assert.equal(directRes.status, 200);
   assert.equal(directRes.data.data.liveClass.meetingProvisioning.status, "ready");
   assert.equal(googleCreateCalls, 2);
   assert.ok(!JSON.stringify(directRes.data).includes("meet.google.com"));
@@ -608,7 +632,7 @@ test("4-10, 15-16. Default provider, schema/index compatibility, draft vs schedu
     (err) => err?.code === 11000
   );
 
-  // 15. Cross-institute isolation & disconnected institute rejection
+  // 15. Cross-institute isolation, disconnected manual create succeeds, & disconnected legacy schedule rejection
   const crossRetryRes = await apiRequest(
     bundleB.institute,
     `/api/live-classes/${draftClass.id}/provision-meeting`,
@@ -616,21 +640,45 @@ test("4-10, 15-16. Default provider, schema/index compatibility, draft vs schedu
   );
   assert.equal(crossRetryRes.status, 404);
 
-  const disconnectedScheduleRes = await apiRequest(
+  const disconnectedManualRes = await apiRequest(
     bundleB.institute,
     "/api/live-classes",
     {
       method: "POST",
       token: bundleB.tokens.admin,
       body: {
-        title: "Disconnected Institute Class",
+        title: "Disconnected Institute Manual Class",
         course_id: String(bundleB.course._id),
         batch_id: String(bundleB.batch._id),
-        facultyId: String(bundleB.adminUser._id),
-        scheduledStartAt: "2026-12-30T09:00:00.000Z",
-        scheduledEndAt: "2026-12-30T10:00:00.000Z",
+        meetingPlatform: "google_meet",
+        meetingUrl: "https://meet.google.com/dis-conn-001",
+        scheduledStartAt: "2026-12-30T07:00:00.000Z",
+        scheduledEndAt: "2026-12-30T08:00:00.000Z",
         status: "Scheduled",
       },
+    }
+  );
+  assert.equal(disconnectedManualRes.status, 201);
+
+  const disconnectedLegacyDoc = await LiveClass.create({
+    instituteId: bundleB.institute._id,
+    title: "Disconnected Legacy Google Meet Class",
+    course_id: bundleB.course._id,
+    batch_id: bundleB.batch._id,
+    facultyId: bundleB.adminUser._id,
+    scheduledStartAt: new Date("2026-12-30T09:00:00.000Z"),
+    scheduledEndAt: new Date("2026-12-30T10:00:00.000Z"),
+    status: "Draft",
+    provider: "google_meet",
+    createdBy: bundleB.adminUser._id,
+  });
+
+  const disconnectedScheduleRes = await apiRequest(
+    bundleB.institute,
+    `/api/live-classes/${disconnectedLegacyDoc._id}/schedule`,
+    {
+      method: "PATCH",
+      token: bundleB.tokens.admin,
     }
   );
   assert.equal(disconnectedScheduleRes.status, 412);
@@ -638,24 +686,20 @@ test("4-10, 15-16. Default provider, schema/index compatibility, draft vs schedu
 });
 
 test("11-14. Concurrent duplicate prevention, timeout unknown state, expired-lock safety, and authorized recovery", async () => {
-  // Create a Draft first, then simulate concurrent scheduling
-  const draftRes = await apiRequest(bundleA.institute, "/api/live-classes", {
-    method: "POST",
-    token: bundleA.tokens.admin,
-    body: {
-      title: "Concurrency & Recovery Class",
-      course_id: String(bundleA.course._id),
-      batch_id: String(bundleA.batch._id),
-      facultyId: String(bundleA.adminUser._id),
-      scheduledStartAt: "2027-01-02T09:00:00.000Z",
-      scheduledEndAt: "2027-01-02T10:00:00.000Z",
-      status: "Draft",
-    },
+  // Create a legacy Google Meet Draft first, then simulate concurrent provisioning
+  const legacyConcDoc = await LiveClass.create({
+    instituteId: bundleA.institute._id,
+    title: "Concurrency & Recovery Class",
+    course_id: bundleA.course._id,
+    batch_id: bundleA.batch._id,
+    facultyId: bundleA.adminUser._id,
+    scheduledStartAt: new Date("2027-01-02T09:00:00.000Z"),
+    scheduledEndAt: new Date("2027-01-02T10:00:00.000Z"),
+    status: "Scheduled",
+    provider: "google_meet",
+    createdBy: bundleA.adminUser._id,
   });
-  const classId = draftRes.data.data.liveClass.id;
-
-  // Transition to Scheduled with "not_started" directly in DB to race two provision-meeting calls
-  await LiveClass.findByIdAndUpdate(classId, { $set: { status: "Scheduled" } });
+  const classId = String(legacyConcDoc._id);
 
   let spaceApiCalls = 0;
   mockGoogleHandler = async (target) => {
@@ -707,20 +751,19 @@ test("11-14. Concurrent duplicate prevention, timeout unknown state, expired-loc
   assert.equal(conflictRes.data.code, "MEETING_PROVISIONING_IN_PROGRESS");
 
   // 12-14. Timeout produces `unknown`, expired lock never blindly retries, unauthorized recovery rejected
-  const timeoutDraftRes = await apiRequest(bundleA.institute, "/api/live-classes", {
-    method: "POST",
-    token: bundleA.tokens.admin,
-    body: {
-      title: "Timeout Recovery Class",
-      course_id: String(bundleA.course._id),
-      batch_id: String(bundleA.batch._id),
-      facultyId: String(bundleA.adminUser._id),
-      scheduledStartAt: "2027-01-03T09:00:00.000Z",
-      scheduledEndAt: "2027-01-03T10:00:00.000Z",
-      status: "Draft",
-    },
+  const timeoutDraftDoc = await LiveClass.create({
+    instituteId: bundleA.institute._id,
+    title: "Timeout Recovery Class",
+    course_id: bundleA.course._id,
+    batch_id: bundleA.batch._id,
+    facultyId: bundleA.adminUser._id,
+    scheduledStartAt: new Date("2027-01-03T09:00:00.000Z"),
+    scheduledEndAt: new Date("2027-01-03T10:00:00.000Z"),
+    status: "Draft",
+    provider: "google_meet",
+    createdBy: bundleA.adminUser._id,
   });
-  const timeoutId = timeoutDraftRes.data.data.liveClass.id;
+  const timeoutId = String(timeoutDraftDoc._id);
 
   mockGoogleHandler = async (target) => {
     if (target.startsWith("https://oauth2.googleapis.com/token")) {

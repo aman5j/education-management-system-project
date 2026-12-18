@@ -87,10 +87,26 @@ const request = async (
   if (token) requestHeaders.authorization = `Bearer ${token}`;
   if (cookie) requestHeaders.cookie = cookie;
 
+  let effectiveBody = body;
+  if (
+    method === "POST" &&
+    route === "/api/live-classes" &&
+    body &&
+    typeof body === "object" &&
+    !Object.prototype.hasOwnProperty.call(body, "meetingPlatform") &&
+    !Object.prototype.hasOwnProperty.call(body, "meetingUrl")
+  ) {
+    effectiveBody = {
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/tlf-test-001",
+      ...body,
+    };
+  }
+
   let payload;
-  if (body !== undefined) {
+  if (effectiveBody !== undefined) {
     requestHeaders["content-type"] = "application/json";
-    payload = JSON.stringify(body);
+    payload = JSON.stringify(effectiveBody);
   }
 
   const response = await fetch(`${baseUrl}${route}`, {
@@ -707,22 +723,25 @@ test("Role permission updates reflect on refresh and re-login, and enforce Teach
     403
   );
 
-  // 3: Teacher with ONLY live_classes.conduct can conduct assigned class, cannot create or manage
-  const adminAssignedForConduct = await request(bundleA.institute, "/api/live-classes", {
-    method: "POST",
-    token: bundleA.sessions.admin.token,
-    body: {
-      title: "Conduct Only Session",
-      facultyId: String(bundleA.teacherConductOnly._id),
-      conductorIds: [String(bundleA.teacherConductOnly._id)],
-      audience: { studentMode: "all", facultyMode: "none" },
-      scheduledStartAt: new Date(now + 3 * 60 * 1000).toISOString(),
-      scheduledEndAt: new Date(now + 90 * 60 * 1000).toISOString(),
-      status: "Scheduled",
+  // 3: Teacher with ONLY live_classes.conduct can conduct assigned legacy class, cannot create or manage
+  const adminAssignedForConductDoc = await LiveClass.create({
+    instituteId: bundleA.institute._id,
+    title: "Conduct Only Session",
+    facultyId: bundleA.teacherConductOnly._id,
+    conductorIds: [bundleA.teacherConductOnly._id],
+    audience: { studentMode: "all", facultyMode: "none" },
+    scheduledStartAt: new Date(now + 3 * 60 * 1000),
+    scheduledEndAt: new Date(now + 90 * 60 * 1000),
+    status: "Scheduled",
+    provider: "google_meet",
+    googleMeet: {
+      spaceName: "spaces/tlConductLegacy1",
+      meetingUri: "https://meet.google.com/tlc-ond0-001",
+      provisioningStatus: "ready",
     },
+    createdBy: bundleA.adminUser._id,
   });
-  assert.equal(adminAssignedForConduct.status, 201);
-  const conductClassId = adminAssignedForConduct.data.data.liveClass.id;
+  const conductClassId = String(adminAssignedForConductDoc._id);
 
   assert.equal(
     (
