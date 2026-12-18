@@ -1,4 +1,3 @@
-
 .platform-domains-page {
   display: flex;
   flex-direction: column;
@@ -41,7 +40,7 @@
 }
 
 .platform-domain-summary article {
-  padding: 20px;
+  padding: 18px 20px;
   border: 1px solid #e5eaf1;
   border-radius: 12px;
   background: #fff;
@@ -55,10 +54,50 @@
 
 .platform-domain-summary strong {
   display: block;
-  margin-top: 9px;
+  margin-top: 8px;
   color: #172033;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
+}
+
+.platform-domain-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.platform-domain-search {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  height: 42px;
+  border: 1px solid #dbe2ea;
+  border-radius: 10px;
+  background: #fff;
+  color: #64748b;
+}
+
+.platform-domain-search input {
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #172033;
+  font-size: 13px;
+}
+
+.platform-domain-toolbar select {
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid #dbe2ea;
+  border-radius: 10px;
+  background: #fff;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .platform-domain-list {
@@ -79,7 +118,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 14px;
   padding-bottom: 18px;
   border-bottom: 1px solid #edf0f5;
 }
@@ -112,9 +152,15 @@
 
 .platform-domain-institute span {
   display: block;
-  margin-top: 5px;
+  margin-top: 4px;
   color: #718096;
   font-size: 12px;
+}
+
+.platform-domain-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .platform-domain-status {
@@ -122,7 +168,7 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  padding: 7px 10px;
+  padding: 6px 11px;
   border-radius: 30px;
   font-size: 11px;
   font-weight: 700;
@@ -138,6 +184,11 @@
   color: #92400e;
 }
 
+.platform-domain-status.failed {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
 .platform-domain-status.not-verified {
   background: #f1f5f9;
   color: #475569;
@@ -145,9 +196,9 @@
 
 .platform-domain-details {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px 28px;
-  padding: 20px 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 24px;
+  padding: 18px 0;
 }
 
 .platform-domain-details > div {
@@ -157,7 +208,7 @@
 .platform-domain-details span,
 .platform-domain-dns-record span {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
   color: #64748b;
   font-size: 12px;
 }
@@ -170,42 +221,125 @@
   font-weight: 600;
 }
 
+.platform-domain-copy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.platform-domain-icon-btn {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #dbe2ea;
+  border-radius: 6px;
+  background: #fff;
+  color: #334155;
+  cursor: pointer;
+}
+
+.platform-domain-icon-btn:hover {
+  background: #eff6ff;
+  color: #3156c9;
+}
+
+.platform-domain-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid #edf0f5;
+}
+
 .platform-domain-actions {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid #edf0f5;
 }
 
-.platform-domain-primary {
+.platform-domain-stage {
+  padding: 16px;
+  border: 1px solid #e5eaf1;
+  border-radius: 12px;
+  background: #fcfdff;
+}
+
+.platform-domain-stage h3 {
+  margin: 0 0 10px;
+  color: #172033;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.platform-domain-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.platform-domain-primary,
+.platform-domain-secondary,
+.platform-domain-danger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 0 16px;
-  border: 0;
+  min-height: 38px;
+  padding: 0 15px;
   border-radius: 8px;
-  background: #3156c9;
-  color: #fff;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.platform-domain-primary {
+  border: 0;
+  background: #3156c9;
+  color: #fff;
 }
 
 .platform-domain-primary:hover:not(:disabled) {
   background: #2445ad;
 }
 
-.platform-domain-primary:disabled {
+.platform-domain-secondary {
+  border: 1px solid #dbe2ea;
+  background: #fff;
+  color: #1e293b;
+}
+
+.platform-domain-secondary:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.platform-domain-danger {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.platform-domain-danger:hover:not(:disabled) {
+  background: #fee2e2;
+}
+
+.platform-domain-primary:disabled,
+.platform-domain-secondary:disabled,
+.platform-domain-danger:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
 
 .platform-domain-dns-record {
   display: grid;
-  gap: 14px;
-  margin-bottom: 14px;
-  padding: 16px;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 14px;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
   background: #f8fafc;
@@ -227,7 +361,7 @@
 
 .platform-domain-dns-record button {
   position: absolute;
-  top: 17px;
+  top: 15px;
   right: 0;
   display: grid;
   place-items: center;
@@ -250,22 +384,42 @@
 }
 
 .platform-domain-help {
-  margin: 0 0 14px;
+  margin: 0 0 12px;
   color: #64748b;
   font-size: 12px;
   line-height: 1.6;
 }
 
+.platform-domain-help code,
+.platform-domain-warning code,
+.platform-institute-form code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #1e293b;
+  font-size: 11px;
+}
+
 .platform-domain-success,
 .platform-domain-warning,
-.platform-domain-error {
+.platform-domain-error,
+.platform-domain-info-subtle {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 9px;
-  margin-top: 14px;
+  margin: 10px 0 12px;
   padding: 12px 14px;
   border-radius: 8px;
   font-size: 13px;
+  line-height: 1.5;
+}
+
+.platform-domain-success > svg,
+.platform-domain-warning > svg,
+.platform-domain-error > svg,
+.platform-domain-info-subtle > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .platform-domain-success {
@@ -283,13 +437,99 @@
   color: #b91c1c;
 }
 
+.platform-domain-info-subtle {
+  background: #f8fafc;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  margin-top: 14px;
+  margin-bottom: 0;
+}
+
+.platform-domain-modal-note {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.platform-domain-modal-note strong {
+  display: block;
+  font-size: 14px;
+  color: #172033;
+}
+
+.platform-domain-modal-note span {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.platform-domain-history-body {
+  padding: 20px 24px 24px;
+  max-height: 65vh;
+  overflow-y: auto;
+}
+
+.platform-domain-history-list {
+  display: grid;
+  gap: 12px;
+}
+
+.platform-domain-history-item {
+  padding: 14px;
+  border: 1px solid #e5eaf1;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.platform-domain-history-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.platform-domain-history-top strong {
+  color: #172033;
+  font-size: 13px;
+}
+
+.platform-domain-history-top span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.platform-domain-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: #475569;
+  margin-bottom: 6px;
+}
+
+.platform-domain-history-code {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.platform-domain-history-item p {
+  margin: 0;
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.5;
+}
+
 .platform-domain-state {
   display: flex;
-  min-height: 220px;
+  min-height: 200px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 10px;
+  padding: 24px;
   border: 1px dashed #cbd5e1;
   border-radius: 12px;
   background: #fff;
@@ -320,6 +560,12 @@
   }
 }
 
+@media (max-width: 1024px) {
+  .platform-domain-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 900px) {
   .platform-domain-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -346,14 +592,15 @@
   }
 
   .platform-domain-summary article {
-    padding: 15px;
+    padding: 14px;
   }
 
   .platform-domain-summary strong {
-    font-size: 22px;
+    font-size: 20px;
   }
 
-  .platform-domain-primary {
+  .platform-domain-btn-row > button,
+  .platform-domain-toolbar-actions > button {
     width: 100%;
   }
 }

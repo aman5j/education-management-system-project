@@ -1,5 +1,6 @@
 
 import express from "express";
+import rateLimit from "express-rate-limit";
 
 import {
   platformLogin,
@@ -27,8 +28,12 @@ import {
 
 import {
   getPlatformDomainStatus,
+  updatePlatformInstituteDomain,
+  removePlatformInstituteDomain,
   requestPlatformDomainVerification,
   verifyPlatformDomain,
+  checkPlatformDomainRouting,
+  getPlatformDomainHistory,
 } from "../controllers/platformDomain.controller.js";
 
 import {
@@ -36,6 +41,22 @@ import {
 } from "../middleware/platformAuth.middleware.js";
 
 const router = express.Router();
+
+const dnsLookupLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  limit: 30,
+  skip: () => process.env.NODE_ENV === "test",
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    `${String(req.platformUser?._id || "anon")}:${req.params.id || ""}`,
+  message: {
+    success: false,
+    code: "DNS_VERIFICATION_RATE_LIMITED",
+    message:
+      "Too many DNS verification checks in a short time. Please wait a few minutes before retrying.",
+  },
+});
 
 // PLATFORM AUTHENTICATION
 // These routes remain separate from tenant Admin authentication.
@@ -101,6 +122,18 @@ router.get(
   getPlatformDomainStatus
 );
 
+router.put(
+  "/institutes/:id/domain",
+  authenticatePlatform,
+  updatePlatformInstituteDomain
+);
+
+router.delete(
+  "/institutes/:id/domain",
+  authenticatePlatform,
+  removePlatformInstituteDomain
+);
+
 router.post(
   "/institutes/:id/domain/request-verification",
   authenticatePlatform,
@@ -110,7 +143,21 @@ router.post(
 router.post(
   "/institutes/:id/domain/verify",
   authenticatePlatform,
+  dnsLookupLimiter,
   verifyPlatformDomain
+);
+
+router.post(
+  "/institutes/:id/domain/check-routing",
+  authenticatePlatform,
+  dnsLookupLimiter,
+  checkPlatformDomainRouting
+);
+
+router.get(
+  "/institutes/:id/domain/history",
+  authenticatePlatform,
+  getPlatformDomainHistory
 );
 
 export default router;

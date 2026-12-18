@@ -3,7 +3,9 @@ import mongoose from "mongoose";
 
 import { getPlatformConnection } from "../config/platformDb.js";
 import getInstituteModel from "../models/Institute.js";
+import getPlatformAuditLogModel from "../models/PlatformAuditLog.js";
 import {
+  getInstituteFreeSubdomain,
   isReservedSlug,
   isValidSlugFormat,
   slugifyInstituteName,
@@ -12,6 +14,10 @@ import {
 
 const getInstituteModelInstance = () => {
   return getInstituteModel(getPlatformConnection());
+};
+
+const getAuditLogModelInstance = () => {
+  return getPlatformAuditLogModel(getPlatformConnection());
 };
 
 const escapeRegex = (value) => {
@@ -50,26 +56,42 @@ const duplicateKeyResponse = (error) => {
   };
 };
 
-const serializeInstitute = (institute) => ({
-  _id: institute._id,
-  name: institute.name,
-  slug: institute.slug,
-  contactEmail: institute.contactEmail,
-  phone: institute.phone || "",
-  databaseName: institute.databaseName,
-  domain: institute.domain || "",
-  domainVerificationStatus:
-    institute.domainVerificationStatus || "not_started",
-  status: institute.status,
-  provisioningStatus: institute.provisioningStatus,
-  provisionedAt: institute.provisionedAt || null,
-  provisioningFailureSummary:
-    institute.provisioningFailureSummary || "",
-  provisioningLastCheckedAt:
-    institute.provisioningLastCheckedAt || null,
-  createdAt: institute.createdAt,
-  updatedAt: institute.updatedAt,
-});
+const serializeInstitute = (institute) => {
+  const subdomainInfo = getInstituteFreeSubdomain(institute.slug);
+  const verificationStatus =
+    institute.domainVerificationStatus || "not_started";
+  const routingStatus = institute.domainRoutingStatus || "not_configured";
+  const sslStatus = institute.domainSslStatus || "not_configured";
+
+  return {
+    _id: institute._id,
+    name: institute.name,
+    slug: institute.slug,
+    ...subdomainInfo,
+    contactEmail: institute.contactEmail,
+    phone: institute.phone || "",
+    databaseName: institute.databaseName,
+    domain: institute.domain || "",
+    domainVerificationStatus: verificationStatus,
+    domainRoutingStatus: routingStatus,
+    domainSslStatus: sslStatus,
+    domainOperational: Boolean(
+      institute.domain &&
+        verificationStatus === "verified" &&
+        routingStatus === "verified" &&
+        sslStatus === "active"
+    ),
+    status: institute.status,
+    provisioningStatus: institute.provisioningStatus,
+    provisionedAt: institute.provisionedAt || null,
+    provisioningFailureSummary:
+      institute.provisioningFailureSummary || "",
+    provisioningLastCheckedAt:
+      institute.provisioningLastCheckedAt || null,
+    createdAt: institute.createdAt,
+    updatedAt: institute.updatedAt,
+  };
+};
 
 // GET /api/platform/institutes
 export const listPlatformInstitutes = async (req, res, next) => {
@@ -339,6 +361,20 @@ export const createPlatformInstitute = async (req, res, next) => {
       provisionedAt: null,
     });
 
+    if (normalizedDomain && req.platformUser?._id) {
+      await getAuditLogModelInstance().create({
+        instituteId: institute._id,
+        actorId: req.platformUser._id,
+        actorEmail: req.platformUser.email || "",
+        domain: normalizedDomain,
+        previousDomain: "",
+        action: "domain_added",
+        previousStatus: "not_started",
+        newStatus: "not_started",
+        details: `Custom domain ${normalizedDomain} registered during institute creation.`,
+      });
+    }
+
     return res.status(201).json({
       success: true,
       message:
@@ -461,6 +497,11 @@ export const updatePlatformInstitute = async (req, res, next) => {
       institute.phone = value;
     }
 
+    const previousDomain = institute.domain || "";
+    const previousVerificationStatus =
+      institute.domainVerificationStatus || "not_started";
+    let domainChanged = false;
+
     if (req.body.domain !== undefined) {
       const value = String(req.body.domain)
         .trim()
@@ -475,6 +516,7 @@ export const updatePlatformInstitute = async (req, res, next) => {
         });
       }
 
+      domainChanged = previousDomain !== domainPolicy.normalized;
       institute.domain = domainPolicy.normalized;
     }
 
@@ -514,6 +556,32 @@ export const updatePlatformInstitute = async (req, res, next) => {
     }
 
     await institute.save();
+
+    if (domainChanged && req.platformUser?._id) {
+      const nextDomain = institute.domain || "";
+      const action = !nextDomain
+        ? "domain_removed"
+        : previousDomain
+          ? "domain_edited"
+          : "domain_added";
+
+      await getAuditLogModelInstance().create({
+        instituteId: institute._id,
+        actorId: req.platformUser._id,
+        actorEmail: req.platformUser.email || "",
+        domain: nextDomain,
+        previousDomain,
+        action,
+        previousStatus: previousVerificationStatus,
+        newStatus: institute.domainVerificationStatus || "not_started",
+        details:
+          action === "domain_removed"
+            ? `Custom domain ${previousDomain} cleared via institute edit.`
+            : action === "domain_edited"
+              ? `Custom domain updated from ${previousDomain} to ${nextDomain}.`
+              : `Custom domain ${nextDomain} added via institute edit.`,
+      });
+    }
 
     return res.status(200).json({
       success: true,

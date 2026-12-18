@@ -86,7 +86,57 @@ const instituteSchema = new mongoose.Schema(
       default: null,
     },
 
+    domainVerificationExpiresAt: {
+      type: Date,
+      default: null,
+    },
+
     domainVerifiedAt: {
+      type: Date,
+      default: null,
+    },
+
+    domainRoutingStatus: {
+      type: String,
+      enum: ["not_configured", "pending", "verified", "failed"],
+      default: "not_configured",
+      index: true,
+    },
+
+    domainRoutingCheckedAt: {
+      type: Date,
+      default: null,
+    },
+
+    domainRoutingTarget: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 255,
+    },
+
+    domainRoutingDetails: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 500,
+    },
+
+    domainRoutingErrorCode: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 100,
+    },
+
+    domainSslStatus: {
+      type: String,
+      enum: ["not_configured", "pending", "active", "failed"],
+      default: "not_configured",
+      index: true,
+    },
+
+    domainSslUpdatedAt: {
       type: Date,
       default: null,
     },
@@ -186,14 +236,24 @@ instituteSchema.pre("validate", async function () {
   }
 });
 
-// Changing a domain invalidates its previous ownership verification.
+// Changing or removing a domain invalidates its previous ownership, routing, and SSL state.
 instituteSchema.pre("validate", function () {
   if (!this.isModified("domain") || this.isNew) return;
 
   this.domainVerificationStatus = "not_started";
   this.domainVerificationTokenHash = null;
   this.domainVerificationRequestedAt = null;
+  this.domainVerificationExpiresAt = null;
   this.domainVerifiedAt = null;
+
+  this.domainRoutingStatus = "not_configured";
+  this.domainRoutingCheckedAt = null;
+  this.domainRoutingTarget = "";
+  this.domainRoutingDetails = "";
+  this.domainRoutingErrorCode = "";
+
+  this.domainSslStatus = "not_configured";
+  this.domainSslUpdatedAt = null;
 });
 
 const getInstituteModel = (connection) => {

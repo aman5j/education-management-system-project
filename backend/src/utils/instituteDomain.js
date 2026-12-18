@@ -308,3 +308,81 @@ export const parseOriginHostname = (originValue) => {
   if (!originValue || typeof originValue !== "string") return "";
   return hostnameFromUrl(originValue);
 };
+
+export const DEFAULT_VERIFICATION_TOKEN_TTL_HOURS = 48;
+const MIN_VERIFICATION_TOKEN_TTL_HOURS = 1;
+const MAX_VERIFICATION_TOKEN_TTL_HOURS = 720;
+
+export const getVerificationTokenTtlHours = () => {
+  const raw = process.env.DOMAIN_VERIFICATION_TOKEN_TTL_HOURS;
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return DEFAULT_VERIFICATION_TOKEN_TTL_HOURS;
+  }
+
+  const parsed = Number(raw);
+  if (
+    !Number.isFinite(parsed) ||
+    parsed < MIN_VERIFICATION_TOKEN_TTL_HOURS ||
+    parsed > MAX_VERIFICATION_TOKEN_TTL_HOURS
+  ) {
+    return DEFAULT_VERIFICATION_TOKEN_TTL_HOURS;
+  }
+
+  return parsed;
+};
+
+export const getVerificationTokenTtlMs = () =>
+  getVerificationTokenTtlHours() * 60 * 60 * 1000;
+
+export const getInstituteFreeSubdomain = (slug) => {
+  const baseDomain = getPlatformBaseDomain();
+  const normalizedSlug = String(slug || "").trim().toLowerCase();
+
+  if (!baseDomain || !isValidSlugFormat(normalizedSlug)) {
+    return {
+      platformBaseDomain: baseDomain || "",
+      freeSubdomain: "",
+      freeSubdomainUrl: "",
+    };
+  }
+
+  const freeSubdomain = `${normalizedSlug}.${baseDomain}`;
+  return {
+    platformBaseDomain: baseDomain,
+    freeSubdomain,
+    freeSubdomainUrl: `https://${freeSubdomain}`,
+  };
+};
+
+const IPV4_OR_IPV6_REGEX =
+  /^(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f:]+)$/i;
+
+export const normalizeDnsTargetHostname = (value) => {
+  if (typeof value !== "string") return "";
+  const cleaned = value.trim().toLowerCase().replace(/\.+$/, "");
+  return normalizeHostname(cleaned) || "";
+};
+
+export const getExpectedRoutingConfig = () => {
+  const cnameTargets = [];
+  for (const item of splitCsvEnv(process.env.DOMAIN_ROUTING_EXPECTED_CNAME)) {
+    const normalized = normalizeDnsTargetHostname(item);
+    if (normalized && !cnameTargets.includes(normalized)) {
+      cnameTargets.push(normalized);
+    }
+  }
+
+  const ipAddresses = [];
+  for (const item of splitCsvEnv(process.env.DOMAIN_ROUTING_EXPECTED_IPS)) {
+    const cleaned = item.trim().toLowerCase();
+    if (cleaned && IPV4_OR_IPV6_REGEX.test(cleaned) && !ipAddresses.includes(cleaned)) {
+      ipAddresses.push(cleaned);
+    }
+  }
+
+  return {
+    configured: cnameTargets.length > 0 || ipAddresses.length > 0,
+    cnameTargets,
+    ipAddresses,
+  };
+};

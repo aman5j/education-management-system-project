@@ -60,7 +60,7 @@ const platformInstituteService = {
     return response.data;
   },
 
-  // PHASE 5.4 — DOMAIN MANAGEMENT
+  // PHASE 3 & 5.4 — DOMAIN MANAGEMENT
 
   async getDomainStatus(id) {
     const response = await platformApi.get(
@@ -68,6 +68,23 @@ const platformInstituteService = {
     );
 
     return response.data.data;
+  },
+
+  async updateDomain(id, domain) {
+    const response = await platformApi.put(
+      `/institutes/${id}/domain`,
+      { domain }
+    );
+
+    return response.data;
+  },
+
+  async removeDomain(id) {
+    const response = await platformApi.delete(
+      `/institutes/${id}/domain`
+    );
+
+    return response.data;
   },
 
   async requestDomainVerification(id) {
@@ -84,6 +101,23 @@ const platformInstituteService = {
     );
 
     return response.data;
+  },
+
+  async checkDomainRouting(id) {
+    const response = await platformApi.post(
+      `/institutes/${id}/domain/check-routing`
+    );
+
+    return response.data;
+  },
+
+  async getDomainHistory(id, params = {}) {
+    const response = await platformApi.get(
+      `/institutes/${id}/domain/history`,
+      { params }
+    );
+
+    return response.data.data;
   },
 };
 

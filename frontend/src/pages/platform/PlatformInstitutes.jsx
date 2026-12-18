@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import InstituteAdminSetup from "../../components/platform/InstituteAdminSetup";
 
 import {
@@ -18,6 +19,7 @@ import {
   FiCheckCircle,
   FiAlertCircle,
   FiPlay,
+  FiGlobe,
 } from "react-icons/fi";
 
 import platformInstituteService from "../../services/platformInstituteService";
@@ -42,6 +44,9 @@ const statusLabel = (status) => {
     provisioning: "Provisioning",
     ready: "Ready",
     failed: "Failed",
+    verified: "Verified",
+    not_started: "Not verified",
+    not_configured: "Not configured",
   };
 
   return labels[status] || status || "Unknown";
@@ -249,8 +254,8 @@ const PlatformInstitutes = () => {
     const confirmed = await notification.confirm({
       title: "Start institute provisioning?",
       text:
-        `The system will validate ${name}, including its domain, ` +
-        "active Admin account, and institute ownership across all 50 models. " +
+        `The system will validate ${name}, including its free subdomain slug, ` +
+        "optional custom domain policy, active Admin account, and institute ownership across all 57 models. " +
         "If every check passes, provisioningStatus will be changed to ready " +
         "and provisionedAt will be updated. This will NOT activate the institute " +
         "or create a separate database.",
@@ -318,7 +323,7 @@ const PlatformInstitutes = () => {
   };
 
   const getStatusClass = (value) => {
-    if (["active", "ready"].includes(value)) return "success";
+    if (["active", "ready", "verified"].includes(value)) return "success";
 
     if (
       ["suspended", "pending", "provisioning"].includes(value)
@@ -447,8 +452,8 @@ const PlatformInstitutes = () => {
             <thead>
               <tr>
                 <th>Institute</th>
+                <th>Domains &amp; DNS</th>
                 <th>Contact</th>
-                <th>Database</th>
                 <th>Status</th>
                 <th>Provisioning</th>
                 <th>Actions</th>
@@ -494,7 +499,56 @@ const PlatformInstitutes = () => {
                       <td>
                         <div className="platform-institute-name">
                           <strong>{institute.name}</strong>
-                          <span>{institute.slug}</span>
+                          <span>Slug: {institute.slug}</span>
+                        </div>
+                      </td>
+
+                      <td>
+                        <div className="platform-institute-name">
+                          <strong>
+                            {institute.freeSubdomainUrl ||
+                              (institute.freeSubdomain
+                                ? `https://${institute.freeSubdomain}`
+                                : `Subdomain slug: ${institute.slug}`)}
+                          </strong>
+                          <span>
+                            {institute.domain
+                              ? `Custom: ${institute.domain}`
+                              : "No custom domain"}
+                          </span>
+                          {institute.domain && (
+                            <div
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                gap: "6px",
+                                marginTop: "6px",
+                              }}
+                            >
+                              <span
+                                className={`platform-institute-status ${getStatusClass(
+                                  institute.domainVerificationStatus
+                                )}`}
+                              >
+                                Ownership:{" "}
+                                {statusLabel(
+                                  institute.domainVerificationStatus ||
+                                    "not_started"
+                                )}
+                              </span>
+                              <span
+                                className={`platform-institute-status ${getStatusClass(
+                                  institute.domainRoutingStatus
+                                )}`}
+                              >
+                                Routing:{" "}
+                                {statusLabel(
+                                  institute.domainRoutingStatus ||
+                                    "not_configured"
+                                )}
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </td>
 
@@ -503,13 +557,6 @@ const PlatformInstitutes = () => {
                           <strong>{institute.contactEmail}</strong>
                           <span>{institute.phone || "—"}</span>
                         </div>
-                      </td>
-
-                      <td>
-                        <span className="platform-database-name">
-                          <FiDatabase />
-                          {institute.databaseName || "—"}
-                        </span>
                       </td>
 
                       <td>
@@ -536,6 +583,23 @@ const PlatformInstitutes = () => {
 
                       <td>
                         <div className="platform-institute-actions">
+                          <Link
+                            to="/platform/domains"
+                            title="Manage domains in Domain Management"
+                            style={{
+                              display: "inline-grid",
+                              placeItems: "center",
+                              width: "32px",
+                              height: "32px",
+                              borderRadius: "8px",
+                              border: "1px solid #e2e8f0",
+                              color: "#334155",
+                              background: "#fff",
+                            }}
+                          >
+                            <FiGlobe />
+                          </Link>
+
                           <button
                             type="button"
                             title="View institute"
@@ -841,9 +905,38 @@ const PlatformInstitutes = () => {
                 {[
                   ["Institute name", selected.name],
                   ["Institute slug", selected.slug],
+                  [
+                    "Free platform subdomain",
+                    selected.freeSubdomainUrl ||
+                      (selected.freeSubdomain
+                        ? `https://${selected.freeSubdomain}`
+                        : `Slug: ${selected.slug} (base domain not configured)`),
+                  ],
+                  ["Custom domain", selected.domain || "Not configured"],
+                  [
+                    "Domain ownership status",
+                    selected.domain
+                      ? statusLabel(
+                          selected.domainVerificationStatus || "not_started"
+                        )
+                      : "Not applicable (free subdomain only)",
+                  ],
+                  [
+                    "DNS routing status",
+                    selected.domain
+                      ? statusLabel(
+                          selected.domainRoutingStatus || "not_configured"
+                        )
+                      : "Not applicable",
+                  ],
+                  [
+                    "SSL status",
+                    selected.domain
+                      ? statusLabel(selected.domainSslStatus || "not_configured")
+                      : "Not applicable",
+                  ],
                   ["Contact email", selected.contactEmail],
                   ["Phone", selected.phone || "—"],
-                  ["Domain", selected.domain || "Not configured"],
                   [
                     "Legacy database identifier",
                     selected.databaseName || "—",
@@ -929,15 +1022,17 @@ const PlatformInstitutes = () => {
                 </label>
 
                 <label>
-                  Domain (optional)
+                  Custom domain (optional)
                   <input
                     name="domain"
                     value={form.domain}
                     onChange={handleFormChange}
-                    placeholder="abc.example.com"
+                    placeholder="www.abcschool.com"
                   />
                   <small>
-                    Enter a hostname only, without https:// or a path.
+                    Leave blank to use only the automatically assigned free
+                    subdomain. Enter a hostname only, without https:// or a
+                    path.
                   </small>
                 </label>
 
