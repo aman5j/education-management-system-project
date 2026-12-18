@@ -32,10 +32,6 @@ process.env.JWT_ACCESS_SECRET = `access-${runId}-${crypto.randomBytes(20).toStri
 process.env.JWT_REFRESH_SECRET = `refresh-${runId}-${crypto.randomBytes(20).toString("hex")}`;
 process.env.JWT_ACCESS_EXPIRES_IN = "15m";
 process.env.JWT_REFRESH_EXPIRES_IN = "1h";
-process.env.GOOGLE_OAUTH_CLIENT_ID = "test-google-client-id.apps.googleusercontent.com";
-process.env.GOOGLE_OAUTH_CLIENT_SECRET = "test-google-client-secret";
-process.env.GOOGLE_OAUTH_REDIRECT_URI = "http://127.0.0.1:5000/api/integrations/google-meet/oauth/callback";
-process.env.GOOGLE_OAUTH_TOKEN_ENCRYPTION_KEY = crypto.randomBytes(32).toString("hex");
 process.env.LIVE_CLASS_START_EARLY_MINUTES = "15";
 process.env.LIVE_CLASS_START_LATE_GRACE_MINUTES = "0";
 delete process.env.EMS_DEV_INSTITUTE_ID;
@@ -56,8 +52,6 @@ let Student;
 let StudentAdmission;
 let LiveClass;
 let LiveClassAttendance;
-let GoogleMeetIntegration;
-let encryptToken;
 let PERMISSIONS;
 
 let bundleA;
@@ -551,18 +545,6 @@ const buildInstituteBundle = async (key) => {
     stuDropped: await login(institute, stuDropped.user.email, password, "student"),
   };
 
-  const encrypted = encryptToken(`1//refresh-pkgc-${key}`, { instituteId });
-  await GoogleMeetIntegration.create({
-    instituteId,
-    status: "connected",
-    connectedGoogleEmail: `host-pkgc-${key}@test.invalid`,
-    connectedGoogleSub: `sub-pkgc-${key}`,
-    grantedScopes: ["https://www.googleapis.com/auth/meetings.space.created"],
-    ...encrypted,
-    connectedBy: adminUser._id,
-    connectedAt: new Date(),
-  });
-
   return {
     institute,
     adminUser,
@@ -607,38 +589,7 @@ before(async () => {
   StudentAdmission = (await import("../src/models/StudentAdmission.js")).default;
   LiveClass = (await import("../src/models/LiveClass.js")).default;
   LiveClassAttendance = (await import("../src/models/LiveClassAttendance.js")).default;
-  GoogleMeetIntegration = (await import("../src/models/GoogleMeetIntegration.js")).default;
-  ({ encryptToken } = await import("../src/services/liveClass/tokenCrypto.service.js"));
   ({ PERMISSIONS } = await import("../src/constants/permissions.js"));
-
-  globalThis.fetch = async (url, options) => {
-    const target = String(url);
-    if (target.startsWith("https://oauth2.googleapis.com/token")) {
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({ access_token: "ya29.pkgc-test-token" });
-        },
-      };
-    }
-    if (target.startsWith("https://meet.googleapis.com/v2/spaces")) {
-      spaceSeq += 1;
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({
-            name: `spaces/pkgcSpace${spaceSeq}`,
-            meetingUri: `https://meet.google.com/pkg-c000-00${spaceSeq}`,
-            meetingCode: `pkg-c000-00${spaceSeq}`,
-            config: { accessType: "TRUSTED" },
-          });
-        },
-      };
-    }
-    return originalFetch(url, options);
-  };
 
   await Promise.all([
     LiveClass.syncIndexes(),
@@ -694,18 +645,10 @@ const makeLiveMeetDoc = async (instituteId, createdBy, fields) => {
     actualEndedAt:
       fields.status === "Completed" ? new Date(Date.now() - 60 * 1000) : null,
     status: fields.status || "Live",
-    provider: fields.provider || "google_meet",
-    googleMeet:
-      (fields.provider || "google_meet") === "google_meet"
-        ? {
-            spaceName: `spaces/pkgcPreset${spaceSeq}`,
-            meetingUri: `https://meet.google.com/pkg-c111-00${spaceSeq}`,
-            meetingCode: `pkg-c111-00${spaceSeq}`,
-            accessType: "TRUSTED",
-            provisioningStatus: "ready",
-            provisionedAt: new Date(),
-          }
-        : undefined,
+    meetingMode: "manual",
+    meetingPlatform: fields.meetingPlatform || "google_meet",
+    meetingUrl:
+      fields.meetingUrl || `https://meet.google.com/pkg-c111-00${spaceSeq}`,
     createdBy,
     updatedBy: createdBy,
   });
@@ -724,7 +667,7 @@ test("Student audience matrix: all, selected, academic (multi-course / batch / e
     clsLegacyCompleted,
     clsInvalidModeLive,
     clsDraftHidden,
-    clsJitsiLive,
+    clsZoomAllLive,
     clsInstituteB,
   ] = await Promise.all([
     makeLiveMeetDoc(instA._id, adminUser._id, {
@@ -822,24 +765,18 @@ test("Student audience matrix: all, selected, academic (multi-course / batch / e
         facultyIds: [],
       },
     }),
-    LiveClass.create({
-      instituteId: instA._id,
-      title: "PkgC Legacy Jitsi All Live",
+    makeLiveMeetDoc(instA._id, adminUser._id, {
+      title: "PkgC Manual Zoom All Live",
       facultyId: primaryConductor._id,
-      conductorIds: [primaryConductor._id],
+      status: "Live",
+      meetingPlatform: "zoom",
+      meetingUrl: "https://zoom.us/j/555666777",
       audience: {
         studentMode: "all",
         studentIds: [],
         facultyMode: "none",
         facultyIds: [],
       },
-      scheduledStartAt: new Date(Date.now() - 5 * 60 * 1000),
-      scheduledEndAt: new Date(Date.now() + 50 * 60 * 1000),
-      status: "Live",
-      provider: "jitsi",
-      providerRoomId: `legacy-jitsi-pkgc-${runId}`,
-      createdBy: adminUser._id,
-      updatedBy: adminUser._id,
     }),
     makeLiveMeetDoc(bundleB.institute._id, bundleB.adminUser._id, {
       title: "PkgC Institute B All Live",
@@ -867,7 +804,7 @@ test("Student audience matrix: all, selected, academic (multi-course / batch / e
   //    clsBatchOnlyLive (Live, canJoin:true)
   //    clsExactAcademicLive (Live, canJoin:true)
   //    clsLegacyCompleted (Completed, canJoin:false)
-  //    clsJitsiLive (Live, canJoin:false)
+  //    clsZoomAllLive (Live, canJoin:true)
   //    Total = 7 (live: 5, upcoming: 1, completed: 1)
   const [listC1B1, summaryC1B1] = await Promise.all([
     request(instA, "/api/live-classes/student?limit=50", {
@@ -889,7 +826,7 @@ test("Student audience matrix: all, selected, academic (multi-course / batch / e
   assert.ok(titlesC1B1.includes(clsBatchOnlyLive.title));
   assert.ok(titlesC1B1.includes(clsExactAcademicLive.title));
   assert.ok(titlesC1B1.includes(clsLegacyCompleted.title));
-  assert.ok(titlesC1B1.includes(clsJitsiLive.title));
+  assert.ok(titlesC1B1.includes(clsZoomAllLive.title));
   assert.equal(titlesC1B1.includes(clsInvalidModeLive.title), false);
   assert.equal(titlesC1B1.includes(clsDraftHidden.title), false);
   assert.equal(titlesC1B1.includes(clsInstituteB.title), false);
@@ -914,10 +851,10 @@ test("Student audience matrix: all, selected, academic (multi-course / batch / e
   );
   assert.equal(allLiveItem.canJoin, true);
 
-  const jitsiItem = listC1B1.data.data.liveClasses.find(
-    (c) => c.id === String(clsJitsiLive._id)
+  const zoomItem = listC1B1.data.data.liveClasses.find(
+    (c) => c.id === String(clsZoomAllLive._id)
   );
-  assert.equal(jitsiItem.canJoin, false);
+  assert.equal(zoomItem.canJoin, true);
 
   // Selected student detail & join allowed
   const [selDetail, selJoin] = await Promise.all([
@@ -932,10 +869,10 @@ test("Student audience matrix: all, selected, academic (multi-course / batch / e
   assert.equal(selDetail.status, 200);
   assertNoSecretsExposed(selDetail.data, "selected student detail");
   assert.equal(selJoin.status, 200);
-  assert.ok(selJoin.data.data.meetingSession.meetingUri.startsWith("https://meet.google.com/"));
+  assert.ok(selJoin.data.data.meetingSession.meetingUrl.startsWith("https://meet.google.com/"));
 
   // 2. stuC1B1b has (course1, batch1b) and (course2, batch2):
-  //    Should see: clsAllLive, clsMultiCourseScheduled (matches C1 & C2), clsJitsiLive -> 3
+  //    Should see: clsAllLive, clsMultiCourseScheduled (matches C1 & C2), clsZoomAllLive -> 3
   //    Should NOT see: clsSelectedLive, clsBatchOnlyLive (batch1), clsExactAcademicLive (C1+batch1), clsLegacyCompleted (C1+batch1)
   const [listC1B1b, summaryC1B1b] = await Promise.all([
     request(instA, "/api/live-classes/student?limit=50", {
@@ -949,7 +886,7 @@ test("Student audience matrix: all, selected, academic (multi-course / batch / e
   const titlesC1B1b = listC1B1b.data.data.liveClasses.map((c) => c.title);
   assert.deepEqual(titlesC1B1b.sort(), [
     clsAllLive.title,
-    clsJitsiLive.title,
+    clsZoomAllLive.title,
     clsMultiCourseScheduled.title,
   ].sort());
   assert.deepEqual(summaryC1B1b.data.data.summary, {
@@ -981,14 +918,14 @@ test("Student audience matrix: all, selected, academic (multi-course / batch / e
     assertNoSecretsExposed(jRes.data, "denied join");
   }
 
-  // 3. stuC3 (unrelated course3): only sees clsAllLive and clsJitsiLive
+  // 3. stuC3 (unrelated course3): only sees clsAllLive and clsZoomAllLive
   const listC3 = await request(instA, "/api/live-classes/student?limit=50", {
     token: bundleA.tokens.stuC3,
   });
   assert.equal(listC3.status, 200);
   assert.deepEqual(
     listC3.data.data.liveClasses.map((c) => c.title).sort(),
-    [clsAllLive.title, clsJitsiLive.title].sort()
+    [clsAllLive.title, clsZoomAllLive.title].sort()
   );
 
   // 4. Dropped admission student is denied everywhere even on studentMode:"all"
@@ -1036,7 +973,7 @@ test("Faculty audience & conductor matrix: primary, secondary conductor, faculty
 
   const [clsAllFaculty, clsSelectedFaculty, clsNoneFaculty, clsSecondaryConductor] =
     await Promise.all([
-      makeLiveMeetDoc(instA._id, adminUser._id, {
+      makeLiveMeetDoc(instA._id, primaryConductor._id, {
         title: "PkgC Faculty All Live",
         facultyId: primaryConductor._id,
         status: "Live",
@@ -1047,7 +984,7 @@ test("Faculty audience & conductor matrix: primary, secondary conductor, faculty
           facultyIds: [],
         },
       }),
-      makeLiveMeetDoc(instA._id, adminUser._id, {
+      makeLiveMeetDoc(instA._id, primaryConductor._id, {
         title: "PkgC Faculty Selected Live",
         facultyId: primaryConductor._id,
         status: "Live",
@@ -1058,7 +995,7 @@ test("Faculty audience & conductor matrix: primary, secondary conductor, faculty
           facultyIds: [attendeeInvited._id],
         },
       }),
-      makeLiveMeetDoc(instA._id, adminUser._id, {
+      makeLiveMeetDoc(instA._id, primaryConductor._id, {
         title: "PkgC Faculty None Live",
         facultyId: primaryConductor._id,
         status: "Live",
@@ -1069,8 +1006,8 @@ test("Faculty audience & conductor matrix: primary, secondary conductor, faculty
           facultyIds: [],
         },
       }),
-      makeLiveMeetDoc(instA._id, adminUser._id, {
-        title: "PkgC Secondary Conductor Only",
+      makeLiveMeetDoc(instA._id, secondaryConductor._id, {
+        title: "PkgC Secondary Host Only",
         facultyId: primaryConductor._id,
         conductorIds: [primaryConductor._id, secondaryConductor._id],
         status: "Live",
@@ -1083,7 +1020,7 @@ test("Faculty audience & conductor matrix: primary, secondary conductor, faculty
       }),
     ]);
 
-  // Invited attendee sees facultyMode:"all" and "selected", marked as faculty_attendee, without meetingUri in list
+  // Invited attendee sees facultyMode:"all" and "selected", marked as faculty_attendee, without meetingUrl in list
   const attInvitedList = await request(instA, "/api/live-classes?limit=50", {
     token: bundleA.tokens.attendeeInvited,
   });
@@ -1101,7 +1038,7 @@ test("Faculty audience & conductor matrix: primary, secondary conductor, faculty
   assert.equal(invAll.viewerCanJoin, true);
   assert.equal(invAll.viewerCanConduct, false);
 
-  // Secondary conductor sees clsSecondaryConductor as conductor with conduct=true
+  // Secondary host sees clsSecondaryConductor as host with conduct=true
   const secList = await request(instA, "/api/live-classes?limit=50", {
     token: bundleA.tokens.secondaryConductor,
   });
@@ -1110,7 +1047,7 @@ test("Faculty audience & conductor matrix: primary, secondary conductor, faculty
     (c) => c.id === String(clsSecondaryConductor._id)
   );
   assert.ok(secItem);
-  assert.equal(secItem.viewerRole, "conductor");
+  assert.equal(secItem.viewerRole, "host");
   assert.equal(secItem.viewerCanConduct, true);
   assert.equal(secItem.viewerCanJoin, true);
 

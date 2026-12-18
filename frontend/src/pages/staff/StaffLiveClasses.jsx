@@ -32,7 +32,6 @@ import {
   getLiveClasses,
   joinLiveClass,
   moveLiveClassToDraft,
-  provisionLiveClassMeeting,
   scheduleLiveClass,
   startLiveClass,
   updateLiveClass,
@@ -54,12 +53,10 @@ import {
   formatMeetingPlatformLabel,
   formatScheduleDateTime,
   getClassRowPermissions,
-  getProvisioningMeta,
   getResponseData,
   getStartWindowState,
   getStatusClassName,
   getViewerRoleMeta,
-  isManualLiveClass,
   openMeetingUrlSafe,
 } from "../admin/liveClasses/liveClassHelpers";
 import "../../styles/LiveClasses.css";
@@ -325,19 +322,6 @@ export default function StaffLiveClasses() {
 
       if (!savedClass?.id) {
         throw new Error("Unable to schedule live class before starting.");
-      }
-
-      if (!isManualLiveClass(savedClass)) {
-        if (savedClass.meetingProvisioning?.status !== "ready") {
-          const provRes = await provisionLiveClassMeeting(savedClass.id);
-          savedClass = getResponseData(provRes)?.liveClass || savedClass;
-        }
-
-        if (savedClass.meetingProvisioning?.status !== "ready") {
-          throw new Error(
-            "Google Meet space is not ready yet. The class remains Scheduled."
-          );
-        }
       }
 
       const startRes = await startLiveClass(savedClass.id);
@@ -740,24 +724,16 @@ export default function StaffLiveClasses() {
             {liveClasses.map((item) => {
               const busy = actionId === item.id;
               const editable = ["Draft", "Scheduled"].includes(item.status);
-              const manualClass = isManualLiveClass(item);
               const platformLabel = formatMeetingPlatformLabel(item);
-              const provMeta = getProvisioningMeta(item);
-              const isLegacyGoogleMeet =
-                !manualClass && item.provider === "google_meet";
-              const isReady = provMeta.status === "ready";
               const windowState = getStartWindowState(item, nowTick);
               const rowPerms = getClassRowPermissions(user, item);
               const roleMeta = getViewerRoleMeta(rowPerms.viewerRole, item);
               const canStartNow =
                 rowPerms.canStartClass &&
                 item.status === "Scheduled" &&
-                windowState.canStart &&
-                (manualClass || (isLegacyGoogleMeet && isReady));
+                windowState.canStart;
               const canJoinNow =
-                rowPerms.canJoinClass &&
-                item.status === "Live" &&
-                (manualClass || (isLegacyGoogleMeet && isReady));
+                rowPerms.canJoinClass && item.status === "Live";
               const canEndNow = rowPerms.canEndClass && item.status === "Live";
 
               return (
@@ -778,11 +754,6 @@ export default function StaffLiveClasses() {
                         {item.status}
                       </span>
                       <span className="lc-platform-pill">{platformLabel}</span>
-                      {!manualClass && (
-                        <span className={`lc-prov-badge ${provMeta.className}`}>
-                          {provMeta.label}
-                        </span>
-                      )}
                     </div>
 
                     {item.description && (
@@ -804,9 +775,7 @@ export default function StaffLiveClasses() {
                         <strong>Host:</strong> {formatHostSummary(item)}
                       </span>
                       <span>
-                        <strong>
-                          {manualClass ? "Assigned Faculty:" : "Conductors:"}
-                        </strong>{" "}
+                        <strong>Assigned Faculty:</strong>{" "}
                         {formatConductorSummary(item)}
                       </span>
                       <span>
@@ -837,25 +806,6 @@ export default function StaffLiveClasses() {
                     )}
 
                     {item.status === "Scheduled" &&
-                      !manualClass &&
-                      !isLegacyGoogleMeet && (
-                        <p className="staff-lc__hint">
-                          Legacy Jitsi classes cannot be started through this
-                          workflow.
-                        </p>
-                      )}
-
-                    {item.status === "Scheduled" &&
-                      isLegacyGoogleMeet &&
-                      !isReady && (
-                        <p className="staff-lc__hint is-error">
-                          {item.meetingProvisioning?.lastErrorMessage ||
-                            "Google Meet space is not provisioned yet. Contact your institute administrator."}
-                        </p>
-                      )}
-
-                    {item.status === "Scheduled" &&
-                      (manualClass || (isLegacyGoogleMeet && isReady)) &&
                       rowPerms.canStartClass &&
                       !windowState.canStart && (
                         <p className="staff-lc__hint">{windowState.reason}</p>
@@ -914,20 +864,16 @@ export default function StaffLiveClasses() {
                       </button>
                     )}
 
-                    {rowPerms.canStartClass &&
-                      item.status === "Scheduled" &&
-                      (manualClass || isLegacyGoogleMeet) && (
+                    {rowPerms.canStartClass && item.status === "Scheduled" && (
                         <button
                           type="button"
                           className="tablebtn staff-lc__btn-start"
                           onClick={() => handleStartClass(item)}
                           disabled={busy || Boolean(actionId) || !canStartNow}
                           title={
-                            !manualClass && !isReady
-                              ? "Meeting space must be Ready before starting."
-                              : !windowState.canStart
-                                ? windowState.reason
-                                : `Start class and open ${platformLabel}`
+                            !windowState.canStart
+                              ? windowState.reason
+                              : `Start class and open ${platformLabel}`
                           }
                         >
                           <FiPlay /> {busy ? "Starting..." : "Start Class"}

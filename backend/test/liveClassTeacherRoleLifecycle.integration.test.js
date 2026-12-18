@@ -32,10 +32,6 @@ process.env.JWT_ACCESS_SECRET = `access-${runId}-${crypto.randomBytes(20).toStri
 process.env.JWT_REFRESH_SECRET = `refresh-${runId}-${crypto.randomBytes(20).toString("hex")}`;
 process.env.JWT_ACCESS_EXPIRES_IN = "15m";
 process.env.JWT_REFRESH_EXPIRES_IN = "1h";
-process.env.GOOGLE_OAUTH_CLIENT_ID = "test-google-client-id.apps.googleusercontent.com";
-process.env.GOOGLE_OAUTH_CLIENT_SECRET = "test-google-client-secret";
-process.env.GOOGLE_OAUTH_REDIRECT_URI = "http://127.0.0.1:5000/api/integrations/google-meet/oauth/callback";
-process.env.GOOGLE_OAUTH_TOKEN_ENCRYPTION_KEY = crypto.randomBytes(32).toString("hex");
 process.env.LIVE_CLASS_START_EARLY_MINUTES = "15";
 process.env.LIVE_CLASS_START_LATE_GRACE_MINUTES = "0";
 delete process.env.EMS_DEV_INSTITUTE_ID;
@@ -55,8 +51,6 @@ let Batch;
 let Student;
 let StudentAdmission;
 let LiveClass;
-let GoogleMeetIntegration;
-let encryptToken;
 let PERMISSIONS;
 
 let bundleA;
@@ -383,18 +377,6 @@ const makeInstituteBundle = async (key) => {
     status: "active",
   });
 
-  const encrypted = encryptToken(`1//refresh-tl-${key}`, { instituteId });
-  await GoogleMeetIntegration.create({
-    instituteId,
-    status: "connected",
-    connectedGoogleEmail: `host-tl-${key}@test.invalid`,
-    connectedGoogleSub: `sub-tl-${key}`,
-    grantedScopes: ["https://www.googleapis.com/auth/meetings.space.created"],
-    ...encrypted,
-    connectedBy: adminUser._id,
-    connectedAt: new Date(),
-  });
-
   const sessions = {
     admin: await login(institute, adminUser.email, password, "admin"),
     teacherDynamic: await login(institute, teacherDynamic.email, password, "staff"),
@@ -443,38 +425,7 @@ before(async () => {
   Student = (await import("../src/models/Student.js")).default;
   StudentAdmission = (await import("../src/models/StudentAdmission.js")).default;
   LiveClass = (await import("../src/models/LiveClass.js")).default;
-  GoogleMeetIntegration = (await import("../src/models/GoogleMeetIntegration.js")).default;
-  ({ encryptToken } = await import("../src/services/liveClass/tokenCrypto.service.js"));
   ({ PERMISSIONS } = await import("../src/constants/permissions.js"));
-
-  globalThis.fetch = async (url, options) => {
-    const target = String(url);
-    if (target.startsWith("https://oauth2.googleapis.com/token")) {
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({ access_token: "ya29.teacher-lifecycle-token" });
-        },
-      };
-    }
-    if (target.startsWith("https://meet.googleapis.com/v2/spaces")) {
-      spaceSeq += 1;
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({
-            name: `spaces/teacherSpace${spaceSeq}`,
-            meetingUri: `https://meet.google.com/abc-defg-00${spaceSeq}`,
-            meetingCode: `abc-defg-00${spaceSeq}`,
-            config: { accessType: "TRUSTED" },
-          });
-        },
-      };
-    }
-    return originalFetch(url, options);
-  };
 
   await Promise.all([
     LiveClass.syncIndexes(),
@@ -723,7 +674,7 @@ test("Role permission updates reflect on refresh and re-login, and enforce Teach
     403
   );
 
-  // 3: Teacher with ONLY live_classes.conduct can conduct assigned legacy class, cannot create or manage
+  // 3: Teacher with ONLY live_classes.conduct can conduct own hosted manual class, cannot create or manage
   const adminAssignedForConductDoc = await LiveClass.create({
     instituteId: bundleA.institute._id,
     title: "Conduct Only Session",
@@ -733,13 +684,10 @@ test("Role permission updates reflect on refresh and re-login, and enforce Teach
     scheduledStartAt: new Date(now + 3 * 60 * 1000),
     scheduledEndAt: new Date(now + 90 * 60 * 1000),
     status: "Scheduled",
-    provider: "google_meet",
-    googleMeet: {
-      spaceName: "spaces/tlConductLegacy1",
-      meetingUri: "https://meet.google.com/tlc-ond0-001",
-      provisioningStatus: "ready",
-    },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/tlc-ond0-001",
+    createdBy: bundleA.teacherConductOnly._id,
   });
   const conductClassId = String(adminAssignedForConductDoc._id);
 

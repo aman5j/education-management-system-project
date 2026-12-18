@@ -32,14 +32,6 @@ process.env.JWT_ACCESS_SECRET = `access-${runId}-${crypto.randomBytes(20).toStri
 process.env.JWT_REFRESH_SECRET = `refresh-${runId}-${crypto.randomBytes(20).toString("hex")}`;
 process.env.JWT_ACCESS_EXPIRES_IN = "15m";
 process.env.JWT_REFRESH_EXPIRES_IN = "1h";
-process.env.GOOGLE_OAUTH_CLIENT_ID =
-  "test-google-client-id.apps.googleusercontent.com";
-process.env.GOOGLE_OAUTH_CLIENT_SECRET = "test-google-client-secret";
-process.env.GOOGLE_OAUTH_REDIRECT_URI =
-  "http://127.0.0.1:5000/api/integrations/google-meet/oauth/callback";
-process.env.GOOGLE_OAUTH_TOKEN_ENCRYPTION_KEY = crypto
-  .randomBytes(32)
-  .toString("hex");
 delete process.env.EMS_DEV_INSTITUTE_ID;
 
 const originalFetch = globalThis.fetch;
@@ -56,8 +48,6 @@ let Batch;
 let Student;
 let StudentAdmission;
 let LiveClass;
-let GoogleMeetIntegration;
-let encryptToken;
 let PERMISSIONS;
 
 let instA;
@@ -179,18 +169,6 @@ const setupInstitute = async (key) => {
       status: "active",
     }),
   ]);
-
-  const encrypted = encryptToken(`1//refresh-slc-${key}`, { instituteId });
-  await GoogleMeetIntegration.create({
-    instituteId,
-    status: "connected",
-    connectedGoogleEmail: `host-slc-${key}@test.invalid`,
-    connectedGoogleSub: `sub-slc-${key}`,
-    grantedScopes: ["https://www.googleapis.com/auth/meetings.space.created"],
-    ...encrypted,
-    connectedBy: adminUser._id,
-    connectedAt: new Date(),
-  });
 
   const subject = await Subject.create({
     instituteId,
@@ -405,26 +383,7 @@ before(async () => {
   StudentAdmission = (await import("../src/models/StudentAdmission.js"))
     .default;
   LiveClass = (await import("../src/models/LiveClass.js")).default;
-  GoogleMeetIntegration = (
-    await import("../src/models/GoogleMeetIntegration.js")
-  ).default;
-  ({ encryptToken } = await import(
-    "../src/services/liveClass/tokenCrypto.service.js"
-  ));
   ({ PERMISSIONS } = await import("../src/constants/permissions.js"));
-
-  globalThis.fetch = async (url, options) => {
-    const target = String(url);
-    if (
-      target.startsWith("https://oauth2.googleapis.com") ||
-      target.startsWith("https://meet.googleapis.com")
-    ) {
-      throw new Error(
-        `Student portal read endpoints must never call Google APIs: ${target}`
-      );
-    }
-    return originalFetch(url, options);
-  };
 
   await Promise.all([
     LiveClass.syncIndexes(),
@@ -432,7 +391,6 @@ before(async () => {
     Subject.syncIndexes(),
     Batch.syncIndexes(),
     Student.syncIndexes(),
-    GoogleMeetIntegration.syncIndexes(),
   ]);
 
   const app = (await import("../src/app.js")).default;
@@ -457,14 +415,10 @@ after(async () => {
 
 test("1-14. Student eligibility, multi-admission visibility, hidden drafts/cancelled, status guards, isolation, and zero URL exposure", async () => {
   const now = Date.now();
-  const makeGoogleMeetFields = (suffix) => ({
-    spaceName: `spaces/studentTestSpace${suffix}`,
-    meetingUri: `https://meet.google.com/stu-${suffix}-xyz`,
-    meetingCode: `stu-${suffix}-xyz`,
-    accessType: "TRUSTED",
-    provisioningStatus: "ready",
-    provisionRequestId: `gm_req_secret_${suffix}`,
-    provisionedAt: new Date(),
+  const makeManualFields = (suffix) => ({
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: `https://meet.google.com/stu-${suffix}-xyz`,
   });
 
   const [
@@ -487,8 +441,7 @@ test("1-14. Student eligibility, multi-admission visibility, hidden drafts/cance
       scheduledStartAt: new Date(now + 2 * 60 * 60 * 1000),
       scheduledEndAt: new Date(now + 3 * 60 * 60 * 1000),
       status: "Scheduled",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("up1"),
+      ...makeManualFields("up1"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
@@ -501,8 +454,7 @@ test("1-14. Student eligibility, multi-admission visibility, hidden drafts/cance
       scheduledEndAt: new Date(now + 50 * 60 * 1000),
       actualStartedAt: new Date(now - 9 * 60 * 1000),
       status: "Live",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("lv1"),
+      ...makeManualFields("lv1"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
@@ -516,8 +468,7 @@ test("1-14. Student eligibility, multi-admission visibility, hidden drafts/cance
       actualStartedAt: new Date(now - 4 * 60 * 60 * 1000),
       actualEndedAt: new Date(now - 3 * 60 * 60 * 1000),
       status: "Completed",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("cp1"),
+      ...makeManualFields("cp1"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
@@ -529,8 +480,7 @@ test("1-14. Student eligibility, multi-admission visibility, hidden drafts/cance
       scheduledStartAt: new Date(now + 5 * 60 * 60 * 1000),
       scheduledEndAt: new Date(now + 6 * 60 * 60 * 1000),
       status: "Scheduled",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("up2"),
+      ...makeManualFields("up2"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
@@ -542,7 +492,7 @@ test("1-14. Student eligibility, multi-admission visibility, hidden drafts/cance
       scheduledStartAt: new Date(now + 8 * 60 * 60 * 1000),
       scheduledEndAt: new Date(now + 9 * 60 * 60 * 1000),
       status: "Draft",
-      provider: "google_meet",
+      ...makeManualFields("dft"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
@@ -556,7 +506,7 @@ test("1-14. Student eligibility, multi-admission visibility, hidden drafts/cance
       status: "Cancelled",
       cancellationReason: "Instructor unavailable",
       cancelledAt: new Date(),
-      provider: "google_meet",
+      ...makeManualFields("cnc"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
@@ -568,8 +518,7 @@ test("1-14. Student eligibility, multi-admission visibility, hidden drafts/cance
       scheduledStartAt: new Date(now + 12 * 60 * 60 * 1000),
       scheduledEndAt: new Date(now + 13 * 60 * 60 * 1000),
       status: "Scheduled",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("oth"),
+      ...makeManualFields("oth"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
@@ -581,8 +530,7 @@ test("1-14. Student eligibility, multi-admission visibility, hidden drafts/cance
       scheduledStartAt: new Date(now + 2 * 60 * 60 * 1000),
       scheduledEndAt: new Date(now + 3 * 60 * 60 * 1000),
       status: "Scheduled",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("instb"),
+      ...makeManualFields("instb"),
       createdBy: instB.adminUser._id,
     }),
   ]);
@@ -752,17 +700,12 @@ test("1-14. Student eligibility, multi-admission visibility, hidden drafts/cance
   assert.equal(studentOnFacultyRoute.status, 403);
 });
 
-test("Phase 6: Student Google Meet join authorization, status/provider guards, URI validation, and isolation", async () => {
+test("Student manual join authorization, status guards, URL validation, and isolation", async () => {
   const now = Date.now();
-  const makeGoogleMeetFields = (suffix, overrides = {}) => ({
-    spaceName: `spaces/studentJoinSpace${suffix}`,
-    meetingUri: `https://meet.google.com/joi-nstu-00${suffix}`,
-    meetingCode: `joi-nstu-00${suffix}`,
-    accessType: "TRUSTED",
-    provisioningStatus: "ready",
-    provisionRequestId: `gm_req_join_secret_${suffix}`,
-    provisionedAt: new Date(),
-    ...overrides,
+  const makeManualFields = (suffix) => ({
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: `https://meet.google.com/joi-nstu-00${suffix}`,
   });
 
   const [
@@ -772,15 +715,13 @@ test("Phase 6: Student Google Meet join authorization, status/provider guards, U
     cancelledMeetClass,
     draftMeetClass,
     otherBatchLiveClass,
-    liveJitsiClass,
-    unprovisionedLiveClass,
     invalidUriLiveClass,
     emptyUriLiveClass,
     instBLiveClass,
   ] = await Promise.all([
     LiveClass.create({
       instituteId: instA.institute._id,
-      title: "Phase 6 Live Joinable Class",
+      title: "Manual Live Joinable Class",
       course_id: instA.course1._id,
       subject_id: instA.subject._id,
       batch_id: instA.batch1._id,
@@ -789,26 +730,24 @@ test("Phase 6: Student Google Meet join authorization, status/provider guards, U
       scheduledEndAt: new Date(now + 55 * 60 * 1000),
       actualStartedAt: new Date(now - 4 * 60 * 1000),
       status: "Live",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("1"),
+      ...makeManualFields("1"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
       instituteId: instA.institute._id,
-      title: "Phase 6 Scheduled Class",
+      title: "Manual Scheduled Class",
       course_id: instA.course1._id,
       batch_id: instA.batch1._id,
       facultyId: instA.facultyUser._id,
       scheduledStartAt: new Date(now + 2 * 60 * 60 * 1000),
       scheduledEndAt: new Date(now + 3 * 60 * 60 * 1000),
       status: "Scheduled",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("2"),
+      ...makeManualFields("2"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
       instituteId: instA.institute._id,
-      title: "Phase 6 Completed Class",
+      title: "Manual Completed Class",
       course_id: instA.course1._id,
       batch_id: instA.batch1._id,
       facultyId: instA.facultyUser._id,
@@ -817,13 +756,12 @@ test("Phase 6: Student Google Meet join authorization, status/provider guards, U
       actualStartedAt: new Date(now - 3 * 60 * 60 * 1000),
       actualEndedAt: new Date(now - 2 * 60 * 60 * 1000),
       status: "Completed",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("3"),
+      ...makeManualFields("3"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
       instituteId: instA.institute._id,
-      title: "Phase 6 Cancelled Class",
+      title: "Manual Cancelled Class",
       course_id: instA.course1._id,
       batch_id: instA.batch1._id,
       facultyId: instA.facultyUser._id,
@@ -832,24 +770,24 @@ test("Phase 6: Student Google Meet join authorization, status/provider guards, U
       status: "Cancelled",
       cancellationReason: "Weather closure",
       cancelledAt: new Date(),
-      provider: "google_meet",
+      ...makeManualFields("cnc"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
       instituteId: instA.institute._id,
-      title: "Phase 6 Draft Class",
+      title: "Manual Draft Class",
       course_id: instA.course1._id,
       batch_id: instA.batch1._id,
       facultyId: instA.facultyUser._id,
       scheduledStartAt: new Date(now + 6 * 60 * 60 * 1000),
       scheduledEndAt: new Date(now + 7 * 60 * 60 * 1000),
       status: "Draft",
-      provider: "google_meet",
+      ...makeManualFields("dft"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
       instituteId: instA.institute._id,
-      title: "Phase 6 Other Batch Live Class",
+      title: "Manual Other Batch Live Class",
       course_id: instA.course1._id,
       batch_id: instA.batchOther._id,
       facultyId: instA.facultyUser._id,
@@ -857,101 +795,82 @@ test("Phase 6: Student Google Meet join authorization, status/provider guards, U
       scheduledEndAt: new Date(now + 55 * 60 * 1000),
       actualStartedAt: new Date(now - 4 * 60 * 1000),
       status: "Live",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("4"),
+      ...makeManualFields("4"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
       instituteId: instA.institute._id,
-      title: "Phase 6 Legacy Jitsi Live Class",
+      title: "Manual Invalid URI Live Class",
       course_id: instA.course1._id,
       batch_id: instA.batch1._id,
       facultyId: instA.facultyUser._id,
       scheduledStartAt: new Date(now - 5 * 60 * 1000),
       scheduledEndAt: new Date(now + 55 * 60 * 1000),
       status: "Live",
-      provider: "jitsi",
-      providerRoomId: `ems_lc_${crypto.randomBytes(16).toString("hex")}`,
+      ...makeManualFields("5"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
       instituteId: instA.institute._id,
-      title: "Phase 6 Unprovisioned Live Class",
+      title: "Manual Empty URI Live Class",
       course_id: instA.course1._id,
       batch_id: instA.batch1._id,
       facultyId: instA.facultyUser._id,
       scheduledStartAt: new Date(now - 5 * 60 * 1000),
       scheduledEndAt: new Date(now + 55 * 60 * 1000),
       status: "Live",
-      provider: "google_meet",
-      googleMeet: { provisioningStatus: "not_started" },
-      createdBy: instA.adminUser._id,
-    }),
-    LiveClass.create({
-      instituteId: instA.institute._id,
-      title: "Phase 6 Invalid URI Live Class",
-      course_id: instA.course1._id,
-      batch_id: instA.batch1._id,
-      facultyId: instA.facultyUser._id,
-      scheduledStartAt: new Date(now - 5 * 60 * 1000),
-      scheduledEndAt: new Date(now + 55 * 60 * 1000),
-      status: "Live",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("5", {
-        meetingUri: "https://evil.example.com/meet.google.com/abc-defg-hij",
-      }),
-      createdBy: instA.adminUser._id,
-    }),
-    LiveClass.create({
-      instituteId: instA.institute._id,
-      title: "Phase 6 Empty URI Live Class",
-      course_id: instA.course1._id,
-      batch_id: instA.batch1._id,
-      facultyId: instA.facultyUser._id,
-      scheduledStartAt: new Date(now - 5 * 60 * 1000),
-      scheduledEndAt: new Date(now + 55 * 60 * 1000),
-      status: "Live",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("6", { meetingUri: "" }),
+      ...makeManualFields("6"),
       createdBy: instA.adminUser._id,
     }),
     LiveClass.create({
       instituteId: instB.institute._id,
-      title: "Phase 6 Institute B Live Class",
+      title: "Manual Institute B Live Class",
       course_id: instB.course1._id,
       batch_id: instB.batch1._id,
       facultyId: instB.facultyUser._id,
       scheduledStartAt: new Date(now - 5 * 60 * 1000),
       scheduledEndAt: new Date(now + 55 * 60 * 1000),
       status: "Live",
-      provider: "google_meet",
-      googleMeet: makeGoogleMeetFields("7"),
+      ...makeManualFields("7"),
       createdBy: instB.adminUser._id,
     }),
   ]);
 
-  // 1. Eligible student can join Live Google Meet class; returns only authorized meetingUri & zero secrets
+  // Simulate corrupted DB URL values bypassing validation
+  await Promise.all([
+    LiveClass.collection.updateOne(
+      { _id: invalidUriLiveClass._id },
+      { $set: { meetingUrl: "https://evil.example.com/meet.google.com/abc-defg-hij" } }
+    ),
+    LiveClass.collection.updateOne(
+      { _id: emptyUriLiveClass._id },
+      { $set: { meetingUrl: "" } }
+    ),
+  ]);
+
+  // 1. Eligible student can join Live manual class; returns only authorized meetingUrl & zero secrets
   const joinRes = await apiRequest(
     instA.institute,
     `/api/live-classes/student/${liveMeetClass._id}/join`,
     {
       method: "POST",
       token: instA.tokens.multiStudent,
-      body: { meetingUri: "https://meet.google.com/spoof-attempt" },
+      body: { meetingUrl: "https://meet.google.com/spoof-attempt" },
     }
   );
   assert.equal(joinRes.status, 200);
   assert.equal(
+    joinRes.data.data.meetingSession.meetingUrl,
+    "https://meet.google.com/joi-nstu-001"
+  );
+  assert.equal(
     joinRes.data.data.meetingSession.meetingUri,
     "https://meet.google.com/joi-nstu-001"
   );
-  assert.equal(joinRes.data.data.meetingSession.provider, "google_meet");
+  assert.equal(joinRes.data.data.meetingSession.meetingPlatform, "google_meet");
   assert.equal(joinRes.data.data.meetingSession.launchMode, "external_tab");
   assert.equal(joinRes.data.data.meetingSession.joinedAs, "student");
   const joinJson = JSON.stringify(joinRes.data);
-  assert.ok(!joinJson.includes("spaces/"));
-  assert.ok(!joinJson.includes("gm_req_"));
-  assert.ok(!joinJson.includes("1//refresh"));
   assert.ok(!joinJson.includes("spoof-attempt"));
 
   // 14. Student list/summary/detail APIs still NEVER expose meetingUri
@@ -1065,38 +984,23 @@ test("Phase 6: Student Google Meet join authorization, status/provider guards, U
     assert.equal(res.data.code, "LIVE_CLASS_NOT_ACCESSIBLE");
   }
 
-  // 11. Jitsi class cannot use Google Meet join
-  const jitsiJoin = await apiRequest(
+  // 11-13. Missing or invalid meeting URL is denied safely without exposing bad URL
+  const invalidUriRes = await apiRequest(
     instA.institute,
-    `/api/live-classes/student/${liveJitsiClass._id}/join`,
+    `/api/live-classes/student/${invalidUriLiveClass._id}/join`,
     { method: "POST", token: instA.tokens.multiStudent }
   );
-  assert.equal(jitsiJoin.status, 400);
-  assert.equal(
-    jitsiJoin.data.code,
-    "UNSUPPORTED_PROVIDER_FOR_GOOGLE_MEET_SESSION"
-  );
+  assert.equal(invalidUriRes.status, 409);
+  assert.equal(invalidUriRes.data.code, "MEETING_URL_PLATFORM_MISMATCH");
+  assert.ok(!JSON.stringify(invalidUriRes.data).includes("evil.example.com"));
 
-  // 12. Unprovisioned Google Meet class is denied
-  const unprovisionedJoin = await apiRequest(
+  const emptyUriRes = await apiRequest(
     instA.institute,
-    `/api/live-classes/student/${unprovisionedLiveClass._id}/join`,
+    `/api/live-classes/student/${emptyUriLiveClass._id}/join`,
     { method: "POST", token: instA.tokens.multiStudent }
   );
-  assert.equal(unprovisionedJoin.status, 409);
-  assert.equal(unprovisionedJoin.data.code, "GOOGLE_MEET_NOT_PROVISIONED");
-
-  // 13. Missing or invalid meeting URI is denied
-  for (const brokenClass of [invalidUriLiveClass, emptyUriLiveClass]) {
-    const res = await apiRequest(
-      instA.institute,
-      `/api/live-classes/student/${brokenClass._id}/join`,
-      { method: "POST", token: instA.tokens.multiStudent }
-    );
-    assert.equal(res.status, 409);
-    assert.equal(res.data.code, "INVALID_GOOGLE_MEET_URI");
-    assert.ok(!JSON.stringify(res.data).includes("evil.example.com"));
-  }
+  assert.equal(emptyUriRes.status, 409);
+  assert.equal(emptyUriRes.data.code, "MEETING_URL_REQUIRED");
 
   // 15. Admin & staff cannot call student join endpoint
   for (const nonStudentToken of [instA.tokens.admin, instA.tokens.faculty]) {

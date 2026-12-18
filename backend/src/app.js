@@ -78,9 +78,6 @@ import practiceRoutes from "./routes/practice.routes.js";
 import notesRoutes from "./routes/notes.routes.js";
 import assignmentRoutes from "./routes/assignment.routes.js";
 import liveClassRoutes from "./routes/liveClass.routes.js";
-import googleMeetIntegrationRoutes, {
-  googleMeetOAuthRouter,
-} from "./routes/googleMeetIntegration.routes.js";
 
 /* Website Editor routes */
 import websiteHeaderRoutes from "./routes/websiteHeader.routes.js";
@@ -331,10 +328,6 @@ app.use(
   publicDocumentVerificationRoutes
 );
 
-// Google Meet OAuth browser launch & callback routes.
-// Ownership is resolved from the single-use server-side OAuth state/ticket.
-app.use("/api/integrations/google-meet", googleMeetOAuthRouter);
-
 // --------------------------------------------------
 // GLOBAL INSTITUTE CONTEXT
 // Every institute API below receives trusted context.
@@ -500,11 +493,6 @@ app.use("/api/reports", attendanceReportRoutes);
 app.use(
   "/api/institute-settings",
   instituteSettingsRoutes
-);
-
-app.use(
-  "/api/integrations/google-meet",
-  googleMeetIntegrationRoutes
 );
 
 /* Website Editor routes */

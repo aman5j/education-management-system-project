@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import mongoose from "mongoose";
 
 import {
@@ -24,23 +23,6 @@ export const LIVE_CLASS_STATUSES = Object.freeze([
   "Live",
   "Completed",
   "Cancelled",
-]);
-
-export const LIVE_CLASS_PROVIDERS = Object.freeze(["google_meet", "jitsi"]);
-
-export const LIVE_CLASS_PROVISIONING_STATUSES = Object.freeze([
-  "not_started",
-  "pending",
-  "ready",
-  "failed",
-  "unknown",
-]);
-
-export const GOOGLE_MEET_ACCESS_TYPES = Object.freeze([
-  "",
-  "OPEN",
-  "TRUSTED",
-  "RESTRICTED",
 ]);
 
 export const LIVE_CLASS_AUDIENCE_STUDENT_MODES = Object.freeze([
@@ -71,80 +53,6 @@ export const canTransitionLiveClassStatus = (fromStatus, toStatus) => {
   const allowedTargets = ALLOWED_LIVE_CLASS_TRANSITIONS[fromStatus];
   return Array.isArray(allowedTargets) && allowedTargets.includes(toStatus);
 };
-
-const generateDefaultProviderRoomId = () =>
-  `ems_lc_${crypto.randomBytes(16).toString("hex")}`;
-
-const googleMeetMetadataSchema = new Schema(
-  {
-    spaceName: {
-      type: String,
-      trim: true,
-      default: undefined,
-      match: [
-        /^spaces\/[a-zA-Z0-9_-]+$/,
-        "googleMeet.spaceName must match spaces/{space}.",
-      ],
-    },
-    meetingUri: {
-      type: String,
-      trim: true,
-      default: "",
-      select: false,
-    },
-    meetingCode: {
-      type: String,
-      trim: true,
-      maxlength: 128,
-      default: "",
-    },
-    accessType: {
-      type: String,
-      enum: GOOGLE_MEET_ACCESS_TYPES,
-      default: "",
-    },
-    provisioningStatus: {
-      type: String,
-      enum: {
-        values: LIVE_CLASS_PROVISIONING_STATUSES,
-        message: "Invalid googleMeet provisioningStatus: {VALUE}.",
-      },
-      default: "not_started",
-    },
-    provisionRequestId: {
-      type: String,
-      trim: true,
-      maxlength: 160,
-      default: "",
-    },
-    provisionedAt: {
-      type: Date,
-      default: null,
-    },
-    provisionedBy: {
-      type: Schema.Types.ObjectId,
-      ref: "User",
-      default: null,
-    },
-    lastErrorCode: {
-      type: String,
-      trim: true,
-      maxlength: 120,
-      default: "",
-    },
-    lastErrorMessage: {
-      type: String,
-      trim: true,
-      maxlength: 500,
-      default: "",
-    },
-    lockExpiresAt: {
-      type: Date,
-      default: null,
-    },
-  },
-  { _id: false }
-);
 
 const liveClassAudienceSchema = new Schema(
   {
@@ -254,18 +162,11 @@ const liveClassSchema = new Schema(
       index: true,
     },
 
-    // Assigned faculty/staff (or admin) User conducting the class.
-    // Preserved as the primary conductor compatibility field for legacy provider records;
-    // optional for manual meeting-link classes where createdBy is the authoritative host.
+    // Optional assigned faculty/staff (or admin) User metadata;
+    // createdBy is the authoritative host for manual meeting-link classes.
     facultyId: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [
-        function requireLegacyFacultyId() {
-          return this.meetingMode !== "manual";
-        },
-        "facultyId is required.",
-      ],
       default: null,
       index: true,
     },
@@ -332,32 +233,14 @@ const liveClassSchema = new Schema(
       index: true,
     },
 
-    provider: {
-      type: String,
-      enum: {
-        values: LIVE_CLASS_PROVIDERS,
-        message: "Unsupported live class provider: {VALUE}.",
-      },
-      default: function defaultLegacyProvider() {
-        return this.meetingMode === "manual" ? undefined : "google_meet";
-      },
-      required: [
-        function requireLegacyProvider() {
-          return this.meetingMode !== "manual";
-        },
-        "provider is required.",
-      ],
-      immutable: true,
-    },
-
-    // Additive manual meeting-link fields; left undefined on historical provider records.
+    // Manual meeting-link fields.
     meetingMode: {
       type: String,
       enum: {
         values: LIVE_CLASS_MEETING_MODES,
         message: "Invalid live class meetingMode: {VALUE}.",
       },
-      default: undefined,
+      default: "manual",
       immutable: true,
       index: true,
     },
@@ -376,29 +259,6 @@ const liveClassSchema = new Schema(
       trim: true,
       default: undefined,
       maxlength: [2048, "meetingUrl cannot exceed 2048 characters."],
-      select: false,
-    },
-
-    // Opaque, cryptographically random provider room identifier (used by Jitsi).
-    // Google Meet records store space identity in googleMeet and leave this null.
-    providerRoomId: {
-      type: String,
-      trim: true,
-      immutable: true,
-      default: null,
-      maxlength: [160, "providerRoomId cannot exceed 160 characters."],
-    },
-
-    // Google Meet space identity & async provisioning state.
-    googleMeet: {
-      type: googleMeetMetadataSchema,
-      default: undefined,
-    },
-
-    // Non-secret provider descriptor metadata (e.g. room mode, capabilities).
-    providerMetadata: {
-      type: Schema.Types.Mixed,
-      default: {},
       select: false,
     },
 
@@ -432,17 +292,18 @@ liveClassSchema.post("save", function updatePersistedStatus(doc) {
 });
 
 liveClassSchema.pre("validate", function validateScheduleAndLifecycle(next) {
-  if (this.meetingMode === "manual") {
+  if (
+    this.isNew ||
+    this.isModified("meetingPlatform") ||
+    this.isModified("meetingUrl") ||
+    this.isSelected("meetingUrl")
+  ) {
     if (!LIVE_CLASS_MEETING_PLATFORMS.includes(this.meetingPlatform)) {
       this.invalidate(
         "meetingPlatform",
         "meetingPlatform is required for manual live classes and must be google_meet, zoom, microsoft_teams, or other."
       );
-    } else if (
-      this.isNew ||
-      this.isModified("meetingUrl") ||
-      this.isSelected("meetingUrl")
-    ) {
+    } else {
       try {
         const validated = validateManualMeetingInput({
           meetingPlatform: this.meetingPlatform,
@@ -459,22 +320,6 @@ liveClassSchema.pre("validate", function validateScheduleAndLifecycle(next) {
         this.invalidate(targetField, error.message);
       }
     }
-  } else if (this.provider === "jitsi") {
-    if (this.isNew && !this.providerRoomId) {
-      this.providerRoomId = generateDefaultProviderRoomId();
-    }
-
-    if (
-      typeof this.providerRoomId !== "string" ||
-      !/^[a-zA-Z0-9_-]{16,160}$/.test(this.providerRoomId)
-    ) {
-      this.invalidate(
-        "providerRoomId",
-        "providerRoomId is required for Jitsi classes and must be 16-160 alphanumeric, underscore, or hyphen characters."
-      );
-    }
-  } else if (this.provider === "google_meet" && !this.googleMeet) {
-    this.googleMeet = { provisioningStatus: "not_started" };
   }
 
   if (this.scheduledStartAt && this.scheduledEndAt) {
@@ -511,33 +356,6 @@ liveClassSchema.pre("validate", function validateScheduleAndLifecycle(next) {
 
   next();
 });
-
-liveClassSchema.index(
-  { provider: 1, providerRoomId: 1 },
-  {
-    unique: true,
-    partialFilterExpression: {
-      providerRoomId: { $type: "string" },
-    },
-    name: "uniq_live_class_provider_room",
-  }
-);
-
-liveClassSchema.index(
-  { instituteId: 1, "googleMeet.spaceName": 1 },
-  {
-    unique: true,
-    partialFilterExpression: {
-      "googleMeet.spaceName": { $type: "string" },
-    },
-    name: "uniq_live_class_institute_google_meet_space",
-  }
-);
-
-liveClassSchema.index(
-  { instituteId: 1, provider: 1, "googleMeet.provisioningStatus": 1 },
-  { name: "idx_live_class_institute_provider_provisioning" }
-);
 
 liveClassSchema.index(
   { instituteId: 1, batch_id: 1, scheduledStartAt: 1, status: 1 },

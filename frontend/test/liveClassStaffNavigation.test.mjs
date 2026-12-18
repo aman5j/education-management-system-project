@@ -392,13 +392,13 @@ test("liveClassHelpers handle multi-course, optional subject/batch, multi-conduc
     "https://zoom.us/j/9988776655"
   );
 
-  // Legacy class edit without audience preserves omitted audience and provider fields
-  const legacyClass = {
-    id: "lcLegacy",
-    title: "Legacy Class",
+  // Legacy class edit without audience preserves omitted audience while validating platform
+  const legacyAudienceClass = {
+    id: "lcLegacyAudience",
+    title: "Legacy Audience Class",
     description: "Old desc",
-    meetingMode: "provider",
-    provider: "google_meet",
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
     course: { id: "c1", title: "Course 1" },
     batch: { id: "b1", name: "Batch 1" },
     faculty: { id: "u1", name: "Faculty 1" },
@@ -406,7 +406,7 @@ test("liveClassHelpers handle multi-course, optional subject/batch, multi-conduc
     scheduledStartAt: "2027-03-02T09:00:00.000Z",
     scheduledEndAt: "2027-03-02T10:00:00.000Z",
   };
-  const legacyForm = buildFormStateFromLiveClass(legacyClass, {
+  const legacyForm = buildFormStateFromLiveClass(legacyAudienceClass, {
     canAssignOthers: true,
   });
   assert.deepEqual(legacyForm.courseIds, ["c1"]);
@@ -415,12 +415,12 @@ test("liveClassHelpers handle multi-course, optional subject/batch, multi-conduc
   assert.equal(legacyForm.facultyMode, "");
 
   const legacyUpdate = validateAndBuildLiveClassPayload(legacyForm, {
-    editingClass: legacyClass,
+    editingClass: legacyAudienceClass,
     canAssignOthers: true,
     audienceTouched: false,
   });
   assert.equal("audience" in legacyUpdate.payload, false);
-  assert.equal("meetingPlatform" in legacyUpdate.payload, false);
+  assert.equal(legacyUpdate.payload.meetingPlatform, "google_meet");
   assert.equal("meetingUrl" in legacyUpdate.payload, false);
 
   // Faculty audience does not grant conductor privileges
@@ -450,7 +450,7 @@ test("liveClassHelpers handle multi-course, optional subject/batch, multi-conduc
 
   assert.equal(formatCourseSummary({ courses: [{ title: "A" }, { title: "B" }] }), "A, B");
   assert.equal(formatConductorSummary({ conductors: [{ name: "F1" }, { name: "F2" }] }), "F1, F2");
-  assert.match(formatAudienceSummary(legacyClass), /Legacy/);
+  assert.match(formatAudienceSummary(legacyAudienceClass), /Legacy/);
 });
 
 test("Package C + Manual viewer role badges, manage_own permissions, safe launcher, and UI source contracts", async () => {
@@ -467,8 +467,12 @@ test("Package C + Manual viewer role badges, manage_own permissions, safe launch
     "Microsoft Teams"
   );
   assert.equal(
-    formatMeetingPlatformLabel({ meetingMode: "provider", provider: "jitsi" }),
-    "Jitsi"
+    formatMeetingPlatformLabel({ meetingPlatform: "google_meet" }),
+    "Google Meet"
+  );
+  assert.equal(
+    formatMeetingPlatformLabel({ meetingPlatform: "other" }),
+    "Other"
   );
   assert.equal(
     formatHostSummary({ host: { id: "h1", name: "Host Prof" } }),
@@ -483,13 +487,6 @@ test("Package C + Manual viewer role badges, manage_own permissions, safe launch
     label: "Assigned Faculty",
     className: "is-conductor",
   });
-  assert.deepEqual(
-    getViewerRoleMeta("conductor", { meetingMode: "provider", provider: "google_meet" }),
-    {
-      label: "Conductor",
-      className: "is-conductor",
-    }
-  );
   assert.deepEqual(getViewerRoleMeta("faculty_attendee"), {
     label: "Faculty Attendee",
     className: "is-attendee",
@@ -573,7 +570,7 @@ test("Package C + Manual viewer role badges, manage_own permissions, safe launch
   assert.equal(serverAttendeePerms.canEndClass, false);
   assert.equal(serverAttendeePerms.canJoinClass, true);
 
-  const [serviceSrc, formSrc, adminSrc, staffSrc, studentSrc, cardSrc] =
+  const [serviceSrc, formSrc, adminSrc, staffSrc, studentSrc, viewSrc] =
     await Promise.all([
       fs.readFile(path.resolve("src/services/liveClassService.js"), "utf8"),
       fs.readFile(
@@ -590,7 +587,7 @@ test("Package C + Manual viewer role badges, manage_own permissions, safe launch
         "utf8"
       ),
       fs.readFile(
-        path.resolve("src/pages/admin/settings/GoogleMeetIntegrationCard.jsx"),
+        path.resolve("src/pages/admin/liveClasses/ViewLiveClassModal.jsx"),
         "utf8"
       ),
     ]);
@@ -599,6 +596,8 @@ test("Package C + Manual viewer role badges, manage_own permissions, safe launch
   assert.match(serviceSrc, /\/live-classes\/student-options/);
   assert.match(serviceSrc, /\/live-classes\/faculty-audience-options/);
   assert.doesNotMatch(serviceSrc, /api\.get\(["']\/students["']/);
+  assert.doesNotMatch(serviceSrc, /provision-meeting/);
+  assert.doesNotMatch(serviceSrc, /google-meet/);
 
   assert.match(formSrc, /getLiveClassStudentOptions/);
   assert.match(formSrc, /getLiveClassFacultyAudienceOptions/);
@@ -606,25 +605,29 @@ test("Package C + Manual viewer role badges, manage_own permissions, safe launch
   assert.match(formSrc, /lc-meeting-url/);
   assert.match(formSrc, /lc-host-card/);
   assert.doesNotMatch(formSrc, /studentService/);
+  assert.doesNotMatch(formSrc, /Legacy provider/);
 
-  assert.match(adminSrc, /isManualLiveClass/);
   assert.match(adminSrc, /formatMeetingPlatformLabel/);
   assert.match(adminSrc, /live_classes\.manage_own/);
+  assert.doesNotMatch(adminSrc, /provisionLiveClassMeeting/);
+  assert.doesNotMatch(adminSrc, /Retry Meet|Recover Meet/);
 
   assert.match(staffSrc, /getViewerRoleMeta/);
   assert.match(staffSrc, /staff-lc__role-badge/);
   assert.match(staffSrc, /live_classes\.manage_own/);
   assert.match(staffSrc, /moveLiveClassToDraft/);
-  assert.match(staffSrc, /isManualLiveClass/);
+  assert.doesNotMatch(staffSrc, /provisionLiveClassMeeting/);
+  assert.doesNotMatch(staffSrc, /Jitsi/);
 
   assert.match(studentSrc, /typeof item\.canJoin === "boolean"/);
   assert.match(studentSrc, /formatCourseSummary/);
   assert.match(studentSrc, /formatConductorSummary/);
   assert.match(studentSrc, /formatMeetingPlatformLabel/);
   assert.doesNotMatch(studentSrc, /Open Google Meet/);
+  assert.doesNotMatch(studentSrc, /item\.provider/);
 
-  assert.match(cardSrc, /Legacy Optional/i);
-  assert.match(cardSrc, /manual meeting links/i);
+  assert.match(viewSrc, /Manual Meeting Link/);
+  assert.doesNotMatch(viewSrc, /meetingProvisioning/);
 });
 
 test("StaffRouteGuard allows Teacher with any accepted Live Classes permission and denies unauthorized or inactive roles", async () => {

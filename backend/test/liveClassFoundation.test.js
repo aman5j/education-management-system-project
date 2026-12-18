@@ -13,7 +13,8 @@ import Batch from "../src/models/Batch.js";
 import Course from "../src/models/Course.js";
 import LiveClass, {
   ALLOWED_LIVE_CLASS_TRANSITIONS,
-  LIVE_CLASS_PROVIDERS,
+  LIVE_CLASS_MEETING_MODES,
+  LIVE_CLASS_MEETING_PLATFORMS,
   LIVE_CLASS_STATUSES,
   canTransitionLiveClassStatus,
 } from "../src/models/LiveClass.js";
@@ -27,23 +28,14 @@ import StudentAdmission from "../src/models/StudentAdmission.js";
 import Subject from "../src/models/Subject.js";
 import User from "../src/models/User.js";
 import {
-  JITSI_PROVIDER_CAPABILITIES,
-  jitsiProviderAdapter,
-} from "../src/services/liveClass/jitsiProvider.adapter.js";
-import {
   assertStudentEligibleForLiveClass,
   assertValidLiveClassStatusTransition,
   canUserAccessLiveClass,
   parseUtcScheduleRange,
   requireTrustedInstituteId,
   validateLiveClassReferences,
+  validateManualMeetingInput,
 } from "../src/services/liveClass/liveClassPolicy.service.js";
-import {
-  LiveClassProviderError,
-  getLiveClassProviderAdapter,
-  listRegisteredLiveClassProviders,
-  registerLiveClassProvider,
-} from "../src/services/liveClass/providerAdapter.js";
 
 const runId = `${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
 const databaseName = `ems_live_classes_foundation_test_${runId}`;
@@ -411,6 +403,8 @@ describe("Live Classes Phase 1 — Backend Foundation", () => {
         course_id: courseA._id,
         batch_id: batchA._id,
         facultyId: staffA._id,
+        meetingPlatform: "google_meet",
+        meetingUrl: "https://meet.google.com/fnd-time-001",
         scheduledStartAt: end,
         scheduledEndAt: start,
         createdBy: adminA._id,
@@ -418,27 +412,37 @@ describe("Live Classes Phase 1 — Backend Foundation", () => {
       /scheduledEndAt must be later than scheduledStartAt/
     );
 
-    // Reject invalid provider
+    // Reject invalid meetingPlatform
     await assert.rejects(
       LiveClass.create({
         instituteId: instituteA,
-        title: "Unsupported Provider",
+        title: "Unsupported Platform",
         course_id: courseA._id,
         batch_id: batchA._id,
         facultyId: staffA._id,
+        meetingPlatform: "public_zoom",
+        meetingUrl: "https://zoom.us/j/123456",
         scheduledStartAt: start,
         scheduledEndAt: end,
-        provider: "public_zoom",
         createdBy: adminA._id,
       }),
-      /Unsupported live class provider/
+      /meetingPlatform is required for manual live classes|Unsupported meeting platform/
     );
 
-    const descriptor = jitsiProviderAdapter.generateRoomDescriptor({
-      instituteId: instituteA,
-      courseId: courseA._id,
-      batchId: batchA._id,
-    });
+    // Reject missing meetingUrl
+    await assert.rejects(
+      LiveClass.create({
+        instituteId: instituteA,
+        title: "Missing URL",
+        course_id: courseA._id,
+        batch_id: batchA._id,
+        meetingPlatform: "zoom",
+        scheduledStartAt: start,
+        scheduledEndAt: end,
+        createdBy: adminA._id,
+      }),
+      /Meeting URL is required/
+    );
 
     const created = await LiveClass.create({
       instituteId: instituteA,
@@ -448,17 +452,16 @@ describe("Live Classes Phase 1 — Backend Foundation", () => {
       subject_id: subjectA._id,
       batch_id: batchA._id,
       facultyId: staffA._id,
+      meetingPlatform: "zoom",
+      meetingUrl: "https://zoom.us/j/987654321",
       scheduledStartAt: start,
       scheduledEndAt: end,
-      provider: descriptor.provider,
-      providerRoomId: descriptor.providerRoomId,
-      providerMetadata: descriptor.providerMetadata,
       createdBy: adminA._id,
     });
 
     assert.equal(created.status, "Draft");
-    assert.equal(created.provider, "jitsi");
-    assert.match(created.providerRoomId, /^ems_lc_[a-f0-9]{32}$/);
+    assert.equal(created.meetingMode, "manual");
+    assert.equal(created.meetingPlatform, "zoom");
 
     // Invalid lifecycle jump Draft -> Completed must fail
     created.status = "Completed";
@@ -484,26 +487,8 @@ describe("Live Classes Phase 1 — Backend Foundation", () => {
       /Invalid live class status transition from "Completed" to "Live"/
     );
 
-    // Duplicate providerRoomId across institutes must fail unique index
-    await assert.rejects(
-      LiveClass.create({
-        instituteId: instituteB,
-        title: "Collision Attempt",
-        course_id: courseB._id,
-        batch_id: batchB._id,
-        facultyId: staffB._id,
-        scheduledStartAt: start,
-        scheduledEndAt: end,
-        provider: "jitsi",
-        providerRoomId: descriptor.providerRoomId,
-        createdBy: staffB._id,
-      }),
-      (err) => err?.code === 11000
-    );
-
     const indexes = await LiveClass.collection.indexes();
     const indexNames = indexes.map((idx) => idx.name);
-    assert.ok(indexNames.includes("uniq_live_class_provider_room"));
     assert.ok(indexNames.includes("idx_live_class_institute_batch_schedule"));
     assert.ok(indexNames.includes("idx_live_class_institute_faculty_schedule"));
     assert.ok(indexNames.includes("idx_live_class_institute_course_status"));
@@ -516,7 +501,13 @@ describe("Live Classes Phase 1 — Backend Foundation", () => {
       "Completed",
       "Cancelled",
     ]);
-    assert.deepEqual(LIVE_CLASS_PROVIDERS, ["google_meet", "jitsi"]);
+    assert.deepEqual(LIVE_CLASS_MEETING_MODES, ["manual"]);
+    assert.deepEqual(LIVE_CLASS_MEETING_PLATFORMS, [
+      "google_meet",
+      "zoom",
+      "microsoft_teams",
+      "other",
+    ]);
     assert.equal(canTransitionLiveClassStatus("Scheduled", "Live"), true);
     assert.equal(canTransitionLiveClassStatus("Cancelled", "Scheduled"), false);
     assert.deepEqual(ALLOWED_LIVE_CLASS_TRANSITIONS.Completed, []);
@@ -532,6 +523,8 @@ describe("Live Classes Phase 1 — Backend Foundation", () => {
       course_id: courseA._id,
       batch_id: batchA._id,
       facultyId: staffA._id,
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/att-test-001",
       scheduledStartAt: start,
       scheduledEndAt: end,
       status: "Scheduled",
@@ -721,17 +714,19 @@ describe("Live Classes Phase 1 — Backend Foundation", () => {
       /must have an admin or staff role/
     );
 
-    // Staff resource-scope authorization
+    // Staff resource-scope authorization (host ownership via createdBy for manual classes)
     const classForStaffA = await LiveClass.create({
       instituteId: instituteA,
       title: "Scoped Live Class",
       course_id: courseA._id,
       batch_id: batchA._id,
       facultyId: staffA._id,
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/scp-live-001",
       scheduledStartAt: new Date("2026-12-22T09:00:00.000Z"),
       scheduledEndAt: new Date("2026-12-22T10:00:00.000Z"),
       status: "Scheduled",
-      createdBy: adminA._id,
+      createdBy: staffA._id,
     });
 
     const populatedStaffA = await User.findById(staffA._id).populate("assignedRole");
@@ -790,6 +785,8 @@ describe("Live Classes Phase 1 — Backend Foundation", () => {
       course_id: courseA._id,
       batch_id: batchA2._id,
       facultyId: staffA._id,
+      meetingPlatform: "zoom",
+      meetingUrl: "https://zoom.us/j/555666777",
       scheduledStartAt: new Date("2026-12-23T09:00:00.000Z"),
       scheduledEndAt: new Date("2026-12-23T10:00:00.000Z"),
       status: "Scheduled",
@@ -812,6 +809,8 @@ describe("Live Classes Phase 1 — Backend Foundation", () => {
       course_id: courseA._id,
       batch_id: batchA._id,
       facultyId: staffA._id,
+      meetingPlatform: "microsoft_teams",
+      meetingUrl: "https://teams.microsoft.com/l/meetup-join/draft-01",
       scheduledStartAt: new Date("2026-12-24T09:00:00.000Z"),
       scheduledEndAt: new Date("2026-12-24T10:00:00.000Z"),
       status: "Draft",
@@ -859,70 +858,39 @@ describe("Live Classes Phase 1 — Backend Foundation", () => {
     );
   });
 
-  test("provider adapter boundary supports Jitsi skeleton, blocks Phase 1 join/webhooks, and allows future providers", async () => {
-    assert.ok(listRegisteredLiveClassProviders().includes("jitsi"));
-    const adapter = getLiveClassProviderAdapter("jitsi");
-    const caps = adapter.getPublicCapabilities();
-
-    assert.deepEqual(caps, JITSI_PROVIDER_CAPABILITIES);
-    assert.equal(caps.publicRoomsAllowed, false);
-    assert.equal(caps.requiresAuthenticatedSession, true);
-    assert.equal(caps.recordingSupported, false);
-    assert.equal(caps.replaySupported, false);
-
-    const desc1 = adapter.generateRoomDescriptor({
-      instituteId: instituteA,
-      courseId: courseA._id,
-      batchId: batchA._id,
+  test("manual meeting validator supports Google Meet, Zoom, Microsoft Teams, and Other HTTPS links", () => {
+    const gm = validateManualMeetingInput({
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/abc-defg-hij",
     });
-    const desc2 = adapter.generateRoomDescriptor({
-      instituteId: instituteA,
-      courseId: courseA._id,
-      batchId: batchA._id,
+    assert.equal(gm.meetingMode, "manual");
+    assert.equal(gm.meetingPlatformLabel, "Google Meet");
+
+    const zm = validateManualMeetingInput({
+      meetingPlatform: "zoom",
+      meetingUrl: "https://zoom.us/j/123456789",
     });
-    assert.notEqual(desc1.providerRoomId, desc2.providerRoomId);
-    assert.ok(!desc1.providerRoomId.includes("meet.jit.si"));
+    assert.equal(zm.meetingPlatformLabel, "Zoom");
 
-    await assert.rejects(
-      adapter.buildJoinSession({}),
-      (err) =>
-        err instanceof LiveClassProviderError &&
-        err.statusCode === 501 &&
-        err.code === "PROVIDER_JOIN_NOT_IMPLEMENTED_IN_PHASE_1"
-    );
+    const ms = validateManualMeetingInput({
+      meetingPlatform: "microsoft_teams",
+      meetingUrl: "https://teams.microsoft.com/l/meetup-join/19:test",
+    });
+    assert.equal(ms.meetingPlatformLabel, "Microsoft Teams");
 
-    await assert.rejects(
-      adapter.verifyAttendanceWebhook({}),
-      (err) =>
-        err instanceof LiveClassProviderError &&
-        err.statusCode === 501 &&
-        err.code === "PROVIDER_WEBHOOK_NOT_IMPLEMENTED_IN_PHASE_1"
-    );
+    const oth = validateManualMeetingInput({
+      meetingPlatform: "other",
+      meetingUrl: "https://live.example.com/session-1",
+    });
+    assert.equal(oth.meetingPlatformLabel, "Other");
 
     assert.throws(
-      () => getLiveClassProviderAdapter("unknown_provider"),
-      /Unsupported live class provider/
-    );
-
-    // Future provider adapter registration check
-    registerLiveClassProvider({
-      providerName: "custom_test_provider",
-      generateRoomDescriptor: () => ({
-        provider: "custom_test_provider",
-        providerRoomId: `custom_${crypto.randomBytes(8).toString("hex")}`,
-        providerMetadata: {},
-      }),
-      buildJoinSession: async () => ({}),
-      verifyAttendanceWebhook: async () => ({}),
-      getPublicCapabilities: () => ({
-        provider: "custom_test_provider",
-        recordingSupported: false,
-      }),
-    });
-
-    assert.equal(
-      getLiveClassProviderAdapter("custom_test_provider").providerName,
-      "custom_test_provider"
+      () =>
+        validateManualMeetingInput({
+          meetingPlatform: "other",
+          meetingUrl: "http://live.example.com/session-1",
+        }),
+      (err) => err.code === "UNSUPPORTED_MEETING_URL_PROTOCOL"
     );
   });
 });

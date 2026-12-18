@@ -32,16 +32,11 @@ process.env.JWT_ACCESS_SECRET = `access-${runId}-${crypto.randomBytes(20).toStri
 process.env.JWT_REFRESH_SECRET = `refresh-${runId}-${crypto.randomBytes(20).toString("hex")}`;
 process.env.JWT_ACCESS_EXPIRES_IN = "15m";
 process.env.JWT_REFRESH_EXPIRES_IN = "1h";
-process.env.GOOGLE_OAUTH_CLIENT_ID = "test-google-client-id.apps.googleusercontent.com";
-process.env.GOOGLE_OAUTH_CLIENT_SECRET = "test-google-client-secret";
-process.env.GOOGLE_OAUTH_REDIRECT_URI = "http://127.0.0.1:5000/api/integrations/google-meet/oauth/callback";
-process.env.GOOGLE_OAUTH_TOKEN_ENCRYPTION_KEY = crypto.randomBytes(32).toString("hex");
 process.env.LIVE_CLASS_START_EARLY_MINUTES = "15";
 process.env.LIVE_CLASS_START_LATE_GRACE_MINUTES = "0";
 delete process.env.EMS_DEV_INSTITUTE_ID;
 
 const originalFetch = globalThis.fetch;
-let spaceSeq = 0;
 
 let mongoose;
 let server;
@@ -56,8 +51,6 @@ let Student;
 let StudentAdmission;
 let LiveClass;
 let LiveClassAttendance;
-let GoogleMeetIntegration;
-let encryptToken;
 let PERMISSIONS;
 let ALL_PERMISSION_KEYS;
 let STUDENT_PERMISSIONS;
@@ -432,18 +425,6 @@ const makeInstituteBundle = async (key) => {
     staffManager: await login(institute, staffManager.email, password, "staff"),
   };
 
-  const encrypted = encryptToken(`1//refresh-pkga-${key}`, { instituteId });
-  await GoogleMeetIntegration.create({
-    instituteId,
-    status: "connected",
-    connectedGoogleEmail: `host-pkga-${key}@test.invalid`,
-    connectedGoogleSub: `sub-pkga-${key}`,
-    grantedScopes: ["https://www.googleapis.com/auth/meetings.space.created"],
-    ...encrypted,
-    connectedBy: adminUser._id,
-    connectedAt: new Date(),
-  });
-
   return {
     institute,
     adminUser,
@@ -486,40 +467,9 @@ before(async () => {
   StudentAdmission = (await import("../src/models/StudentAdmission.js")).default;
   LiveClass = (await import("../src/models/LiveClass.js")).default;
   LiveClassAttendance = (await import("../src/models/LiveClassAttendance.js")).default;
-  GoogleMeetIntegration = (await import("../src/models/GoogleMeetIntegration.js")).default;
-  ({ encryptToken } = await import("../src/services/liveClass/tokenCrypto.service.js"));
   ({ PERMISSIONS, ALL_PERMISSION_KEYS, STUDENT_PERMISSIONS } = await import(
     "../src/constants/permissions.js"
   ));
-
-  globalThis.fetch = async (url, options) => {
-    const target = String(url);
-    if (target.startsWith("https://oauth2.googleapis.com/token")) {
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({ access_token: "ya29.pkga-test-token" });
-        },
-      };
-    }
-    if (target.startsWith("https://meet.googleapis.com/v2/spaces")) {
-      spaceSeq += 1;
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({
-            name: `spaces/pkgaSpace${spaceSeq}`,
-            meetingUri: `https://meet.google.com/pkg-a000-00${spaceSeq}`,
-            meetingCode: `pkg-a000-00${spaceSeq}`,
-            config: { accessType: "TRUSTED" },
-          });
-        },
-      };
-    }
-    return originalFetch(url, options);
-  };
 
   await Promise.all([
     LiveClass.syncIndexes(),
@@ -786,12 +736,12 @@ test("1 & 2. Deep reference validation: cross-institute, inactive/archived/close
   assert.equal(validRes.status, 201);
 });
 
-test("3-10 & 13. Primary/secondary/legacy conductor authorization, faculty attendee join, and live_classes.join isolation", async () => {
+test("3-10 & 13. Host ownership, institute manager authorization, faculty attendee join, and live_classes.join isolation", async () => {
   const nowMs = Date.now();
   const startAt = new Date(nowMs + 5 * 60 * 1000);
   const endAt = new Date(nowMs + 65 * 60 * 1000);
 
-  // Class with multiple conductors + selected faculty attendee
+  // Manual class hosted by primaryConductor with assigned faculty metadata + selected faculty attendee
   const multiClass = await LiveClass.create({
     instituteId: bundleA.institute._id,
     title: "Multi Conductor Selected Faculty Class",
@@ -809,28 +759,33 @@ test("3-10 & 13. Primary/secondary/legacy conductor authorization, faculty atten
     scheduledStartAt: startAt,
     scheduledEndAt: endAt,
     status: "Scheduled",
-    provider: "google_meet",
-    googleMeet: {
-      spaceName: "spaces/pkgAMultiSpace1",
-      meetingUri: "https://meet.google.com/pkg-mult-001",
-      provisioningStatus: "ready",
-    },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/pkg-mult-001",
+    createdBy: bundleA.primaryConductor._id,
   });
 
-  // Secondary conductor can list, read detail, start, join, and end
-  const secList = await request(bundleA.institute, "/api/live-classes", {
-    token: bundleA.tokens.secondaryConductor,
-  });
-  assert.equal(secList.status, 200);
-  assert.ok(secList.data.data.liveClasses.some((c) => c.id === String(multiClass._id)));
+  // Non-host secondary conductor without manage permission cannot start another host's manual class
+  const secStartDenied = await request(
+    bundleA.institute,
+    `/api/live-classes/${multiClass._id}/start`,
+    { method: "POST", token: bundleA.tokens.secondaryConductor }
+  );
+  assert.equal(secStartDenied.status, 403);
 
-  const secDetail = await request(
+  // Host (primaryConductor) can list, read detail, and start
+  const hostList = await request(bundleA.institute, "/api/live-classes", {
+    token: bundleA.tokens.primaryConductor,
+  });
+  assert.equal(hostList.status, 200);
+  assert.ok(hostList.data.data.liveClasses.some((c) => c.id === String(multiClass._id)));
+
+  const hostDetail = await request(
     bundleA.institute,
     `/api/live-classes/${multiClass._id}`,
-    { token: bundleA.tokens.secondaryConductor }
+    { token: bundleA.tokens.primaryConductor }
   );
-  assert.equal(secDetail.status, 200);
+  assert.equal(hostDetail.status, 200);
 
   // Faculty attendee with live_classes.join CANNOT start even when invited
   const attStartDenied = await request(
@@ -841,27 +796,27 @@ test("3-10 & 13. Primary/secondary/legacy conductor authorization, faculty atten
   assert.equal(attStartDenied.status, 403);
   assert.ok(!JSON.stringify(attStartDenied.data).includes("meet.google.com"));
 
-  // Secondary conductor starts the class
-  const secStart = await request(
+  // Host starts the class
+  const hostStart = await request(
     bundleA.institute,
     `/api/live-classes/${multiClass._id}/start`,
-    { method: "POST", token: bundleA.tokens.secondaryConductor }
+    { method: "POST", token: bundleA.tokens.primaryConductor }
   );
-  assert.equal(secStart.status, 200);
-  assert.equal(secStart.data.data.meetingSession.joinedAs, "faculty");
+  assert.equal(hostStart.status, 200);
+  assert.equal(hostStart.data.data.meetingSession.joinedAs, "host");
   assert.equal(
-    secStart.data.data.meetingSession.meetingUri,
+    hostStart.data.data.meetingSession.meetingUrl,
     "https://meet.google.com/pkg-mult-001"
   );
 
-  // Primary conductor can also join
-  const priJoin = await request(
+  // Institute manager can also join
+  const mgrJoin = await request(
     bundleA.institute,
     `/api/live-classes/${multiClass._id}/join`,
-    { method: "POST", token: bundleA.tokens.primaryConductor }
+    { method: "POST", token: bundleA.tokens.staffManager }
   );
-  assert.equal(priJoin.status, 200);
-  assert.equal(priJoin.data.data.meetingSession.joinedAs, "faculty");
+  assert.equal(mgrJoin.status, 200);
+  assert.equal(mgrJoin.data.data.meetingSession.joinedAs, "faculty");
 
   // Invited faculty attendee can list, view detail, and join with joinedAs: faculty_attendee
   const attList = await request(bundleA.institute, "/api/live-classes", {
@@ -878,7 +833,7 @@ test("3-10 & 13. Primary/secondary/legacy conductor authorization, faculty atten
   assert.equal(attJoin.status, 200);
   assert.equal(attJoin.data.data.meetingSession.joinedAs, "faculty_attendee");
   assert.equal(
-    attJoin.data.data.meetingSession.meetingUri,
+    attJoin.data.data.meetingSession.meetingUrl,
     "https://meet.google.com/pkg-mult-001"
   );
 
@@ -890,7 +845,7 @@ test("3-10 & 13. Primary/secondary/legacy conductor authorization, faculty atten
   );
   assert.equal(attEndDenied.status, 403);
 
-  // Uninvited faculty attendee is rejected from detail and join (no URI leak)
+  // Uninvited faculty attendee is rejected from detail and join (no URL leak)
   const uninvitedDetail = await request(
     bundleA.institute,
     `/api/live-classes/${multiClass._id}`,
@@ -906,13 +861,13 @@ test("3-10 & 13. Primary/secondary/legacy conductor authorization, faculty atten
   assert.equal(uninvitedJoin.status, 403);
   assert.ok(!JSON.stringify(uninvitedJoin.data).includes("meet.google.com"));
 
-  // Secondary conductor can end the class
-  const secEnd = await request(
+  // Host can end the class
+  const hostEnd = await request(
     bundleA.institute,
     `/api/live-classes/${multiClass._id}/end`,
-    { method: "POST", token: bundleA.tokens.secondaryConductor }
+    { method: "POST", token: bundleA.tokens.primaryConductor }
   );
-  assert.equal(secEnd.status, 200);
+  assert.equal(hostEnd.status, 200);
 
   // Class with facultyMode: "all" allows any same-institute staff with live_classes.join
   const allFacultyClass = await LiveClass.create({
@@ -929,13 +884,10 @@ test("3-10 & 13. Primary/secondary/legacy conductor authorization, faculty atten
     scheduledStartAt: startAt,
     scheduledEndAt: endAt,
     status: "Live",
-    provider: "google_meet",
-    googleMeet: {
-      spaceName: "spaces/pkgAAllFacSpace",
-      meetingUri: "https://meet.google.com/pkg-allf-002",
-      provisioningStatus: "ready",
-    },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/pkg-allf-002",
+    createdBy: bundleA.primaryConductor._id,
   });
 
   const allFacJoin = await request(
@@ -954,7 +906,7 @@ test("3-10 & 13. Primary/secondary/legacy conductor authorization, faculty atten
   );
   assert.equal(crossAllFacJoin.status, 404);
 
-  // Legacy record WITHOUT audience preserves previous authorization (conductor yes, attendee no)
+  // Record WITHOUT audience preserves previous authorization (host yes, attendee no)
   const legacyNoAudience = await LiveClass.create({
     instituteId: bundleA.institute._id,
     title: "Legacy No Audience Class",
@@ -964,13 +916,10 @@ test("3-10 & 13. Primary/secondary/legacy conductor authorization, faculty atten
     scheduledStartAt: startAt,
     scheduledEndAt: endAt,
     status: "Live",
-    provider: "google_meet",
-    googleMeet: {
-      spaceName: "spaces/pkgALegacySpace",
-      meetingUri: "https://meet.google.com/pkg-lega-003",
-      provisioningStatus: "ready",
-    },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/pkg-lega-003",
+    createdBy: bundleA.primaryConductor._id,
   });
 
   const legacyCondJoin = await request(
@@ -979,7 +928,7 @@ test("3-10 & 13. Primary/secondary/legacy conductor authorization, faculty atten
     { method: "POST", token: bundleA.tokens.primaryConductor }
   );
   assert.equal(legacyCondJoin.status, 200);
-  assert.equal(legacyCondJoin.data.data.meetingSession.joinedAs, "faculty");
+  assert.equal(legacyCondJoin.data.data.meetingSession.joinedAs, "host");
 
   const legacyAttJoin = await request(
     bundleA.institute,
@@ -1079,36 +1028,15 @@ test("11 & 12. Multi-conductor schedule conflicts and optional batch handling", 
   assert.equal(selfUpdate.status, 200);
 });
 
-test("14 & 16. Provider descriptor unscoped safety (Google Meet + Jitsi) and LiveClassAttendance preservation", async () => {
-  const { googleMeetProviderAdapter } = await import(
-    "../src/services/liveClass/googleMeetProvider.adapter.js"
-  );
-  const { jitsiProviderAdapter } = await import(
-    "../src/services/liveClass/jitsiProvider.adapter.js"
-  );
-
-  const meetDesc = googleMeetProviderAdapter.generateRoomDescriptor({
-    instituteId: bundleA.institute._id,
-    courseId: "unscoped",
-    batchId: "unscoped",
-  });
-  assert.equal(meetDesc.provider, "google_meet");
-  assert.equal(meetDesc.providerRoomId, null);
-  assert.equal(meetDesc.googleMeet.provisioningStatus, "not_started");
-
-  const jitsiDesc = jitsiProviderAdapter.generateRoomDescriptor({
-    instituteId: bundleA.institute._id,
-    courseId: "unscoped",
-    batchId: "unscoped",
-  });
-  assert.equal(jitsiDesc.provider, "jitsi");
-  assert.match(jitsiDesc.providerRoomId, /^ems_lc_[a-f0-9]{32}$/);
-
-  // Attendance uniqueness index & records preserved
+test("14 & 16. Manual meeting metadata isolation and LiveClassAttendance preservation", async () => {
+  // Attendance uniqueness index & records preserved with manual classes
   const lc = await LiveClass.create({
     instituteId: bundleA.institute._id,
     title: "Attendance Preservation Class",
     facultyId: bundleA.primaryConductor._id,
+    meetingMode: "manual",
+    meetingPlatform: "zoom",
+    meetingUrl: "https://zoom.us/j/123456789",
     scheduledStartAt: new Date("2027-02-12T09:00:00.000Z"),
     scheduledEndAt: new Date("2027-02-12T10:00:00.000Z"),
     status: "Scheduled",

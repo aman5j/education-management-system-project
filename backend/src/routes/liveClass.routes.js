@@ -22,7 +22,6 @@ import {
   listLiveClasses,
   listStudentLiveClasses,
   moveLiveClassToDraft,
-  provisionLiveClassMeeting,
   scheduleLiveClass,
   startLiveClass,
   updateLiveClass,
@@ -233,12 +232,6 @@ router.patch(
     PERMISSIONS.LIVE_CLASSES_MANAGE_OWN
   ),
   cancelLiveClass
-);
-
-router.post(
-  "/:id/provision-meeting",
-  requirePermission(PERMISSIONS.LIVE_CLASSES_MANAGE),
-  provisionLiveClassMeeting
 );
 
 router.post(

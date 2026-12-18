@@ -19,12 +19,10 @@ import {
   MEETING_PLATFORM_OPTIONS,
   STUDENT_AUDIENCE_MODE_OPTIONS,
   buildFormStateFromLiveClass,
-  formatMeetingPlatformLabel,
   getAvailableBatchOptions,
   getAvailableSubjectOptions,
   getId,
   getMeetingPlatformOption,
-  isManualLiveClass,
   isUserHostForClass,
   reconcileCourseDependentSelections,
   uniqueIds,
@@ -454,7 +452,6 @@ export default function LiveClassFormModal({
   };
 
   const selfId = String(currentUserId || "");
-  const manualClass = isManualLiveClass(editingClass);
   const resolvedPlatformOptions =
     Array.isArray(platformOptions) && platformOptions.length > 0
       ? platformOptions
@@ -475,9 +472,7 @@ export default function LiveClassFormModal({
   const userCanStartEditedClass =
     canConduct &&
     (!editingClass || ["Draft", "Scheduled"].includes(editingClass.status)) &&
-    (canAssignOthers ||
-      (manualClass && isEditingHost) ||
-      (Boolean(selfId) && form.conductorIds.includes(selfId)));
+    (canAssignOthers || isEditingHost);
 
   const displayError = validationError || submitError;
 
@@ -713,113 +708,92 @@ export default function LiveClassFormModal({
           <section className="lc-form-section">
             <div className="lc-section-head">
               <h3 className="lc-section-title">
-                Meeting Details {manualClass && <span>*</span>}
+                Meeting Details <span>*</span>
               </h3>
               <span className="lc-section-hint">
-                {manualClass
-                  ? "Choose a platform and paste your manual HTTPS meeting link"
-                  : "Legacy provider meeting details"}
+                Choose a platform and paste your manual HTTPS meeting link
               </span>
             </div>
 
-            {manualClass ? (
-              <>
-                <div className="lc-field">
-                  <label>
-                    Meeting Platform <span>*</span>
-                  </label>
-                  <div className="lc-platform-grid" role="group" aria-label="Meeting Platform">
-                    {resolvedPlatformOptions.map((option) => {
-                      const active = form.meetingPlatform === option.value;
-                      return (
-                        <button
-                          key={option.value}
-                          type="button"
-                          className={`lc-platform-option ${active ? "is-selected" : ""}`}
-                          aria-pressed={active}
-                          onClick={() => {
-                            setValidationError("");
-                            setForm((prev) => ({
-                              ...prev,
-                              meetingPlatform: option.value,
-                            }));
-                          }}
-                        >
-                          {option.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="lc-field" style={{ marginBottom: 0 }}>
-                  <label htmlFor="lc-meeting-url">
-                    Meeting URL {!editingClass ? <span>*</span> : "(Optional update)"}
-                  </label>
-                  <input
-                    id="lc-meeting-url"
-                    type="url"
-                    placeholder={activePlatformMeta.placeholder}
-                    value={form.meetingUrl}
-                    onChange={(event) => {
-                      setValidationError("");
-                      setForm((prev) => ({
-                        ...prev,
-                        meetingUrl: event.target.value,
-                      }));
-                    }}
-                  />
-                  <small className="lc-help-text">
-                    {editingClass
-                      ? `Leave blank to keep the existing saved ${activePlatformMeta.label} URL, or paste a new link to replace it. ${activePlatformMeta.hint}`
-                      : activePlatformMeta.hint}
-                  </small>
-                </div>
-              </>
-            ) : (
-              <div className="lc-info-box" style={{ marginBottom: 0 }}>
-                <div>
-                  <strong>Legacy {formatMeetingPlatformLabel(editingClass)} session:</strong>{" "}
-                  This record uses legacy provider mode and keeps its existing meeting metadata.
-                </div>
+            <div className="lc-field">
+              <label>
+                Meeting Platform <span>*</span>
+              </label>
+              <div className="lc-platform-grid" role="group" aria-label="Meeting Platform">
+                {resolvedPlatformOptions.map((option) => {
+                  const active = form.meetingPlatform === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`lc-platform-option ${active ? "is-selected" : ""}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        setValidationError("");
+                        setForm((prev) => ({
+                          ...prev,
+                          meetingPlatform: option.value,
+                        }));
+                      }}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </div>
+
+            <div className="lc-field" style={{ marginBottom: 0 }}>
+              <label htmlFor="lc-meeting-url">
+                Meeting URL {!editingClass ? <span>*</span> : "(Optional update)"}
+              </label>
+              <input
+                id="lc-meeting-url"
+                type="url"
+                placeholder={activePlatformMeta.placeholder}
+                value={form.meetingUrl}
+                onChange={(event) => {
+                  setValidationError("");
+                  setForm((prev) => ({
+                    ...prev,
+                    meetingUrl: event.target.value,
+                  }));
+                }}
+              />
+              <small className="lc-help-text">
+                {editingClass
+                  ? `Leave blank to keep the existing saved ${activePlatformMeta.label} URL, or paste a new link to replace it. ${activePlatformMeta.hint}`
+                  : activePlatformMeta.hint}
+              </small>
+            </div>
           </section>
 
           {/* 4. Host & Assigned Faculty */}
           <section className="lc-form-section">
             <div className="lc-section-head">
-              <h3 className="lc-section-title">
-                {manualClass ? "Host & Faculty Assignment" : <>Conductors <span>*</span></>}
-              </h3>
+              <h3 className="lc-section-title">Host &amp; Faculty Assignment</h3>
               <span className="lc-section-hint">
-                {manualClass
-                  ? "The class creator is automatically the host. Additional faculty assignment is optional."
-                  : "Authorized conductors who can start, conduct, and end this class"}
+                The class creator is automatically the host. Additional faculty assignment is optional.
               </span>
             </div>
 
-            {manualClass && (
-              <div className="lc-host-card">
-                <div className="lc-host-card__identity">
-                  <strong>{hostDisplayName}</strong>
-                  <span>
-                    {hostDisplayEmail
-                      ? `${hostDisplayEmail} • Automatic class host`
-                      : "Automatic class host (read-only)"}
-                  </span>
-                </div>
-                <span className="lc-host-badge">Host</span>
+            <div className="lc-host-card">
+              <div className="lc-host-card__identity">
+                <strong>{hostDisplayName}</strong>
+                <span>
+                  {hostDisplayEmail
+                    ? `${hostDisplayEmail} • Automatic class host`
+                    : "Automatic class host (read-only)"}
+                </span>
               </div>
-            )}
+              <span className="lc-host-badge">Host</span>
+            </div>
 
             {canAssignOthers ? (
               <>
-                {manualClass && (
-                  <div className="lc-label-row" style={{ marginBottom: 6 }}>
-                    <label>Assigned Faculty (Optional)</label>
-                  </div>
-                )}
+                <div className="lc-label-row" style={{ marginBottom: 6 }}>
+                  <label>Assigned Faculty (Optional)</label>
+                </div>
 
                 {form.conductorIds.length > 0 && (
                   <div className="lc-chip-list">
@@ -846,11 +820,7 @@ export default function LiveClassFormModal({
                     <FiSearch />
                     <input
                       type="search"
-                      placeholder={
-                        manualClass
-                          ? "Search optional faculty/staff to assign..."
-                          : "Search eligible faculty or admin conductors..."
-                      }
+                      placeholder="Search optional faculty/staff to assign..."
                       value={conductorSearch}
                       onChange={(event) =>
                         setConductorSearch(event.target.value)
@@ -889,9 +859,7 @@ export default function LiveClassFormModal({
             ) : (
               <div className="lc-field" style={{ marginBottom: 0 }}>
                 <small className="lc-help-text">
-                  {manualClass
-                    ? "You do not need to select faculty members; you remain the host automatically. Assigning other faculty members requires live_classes.manage permission."
-                    : "Assigning other conductors requires institute management permission."}
+                  You do not need to select faculty members; you remain the host automatically. Assigning other faculty members requires live_classes.manage permission.
                 </small>
               </div>
             )}

@@ -32,10 +32,6 @@ process.env.JWT_ACCESS_SECRET = `access-${runId}-${crypto.randomBytes(20).toStri
 process.env.JWT_REFRESH_SECRET = `refresh-${runId}-${crypto.randomBytes(20).toString("hex")}`;
 process.env.JWT_ACCESS_EXPIRES_IN = "15m";
 process.env.JWT_REFRESH_EXPIRES_IN = "1h";
-process.env.GOOGLE_OAUTH_CLIENT_ID = "test-google-client-id.apps.googleusercontent.com";
-process.env.GOOGLE_OAUTH_CLIENT_SECRET = "test-google-client-secret";
-process.env.GOOGLE_OAUTH_REDIRECT_URI = "http://127.0.0.1:5000/api/integrations/google-meet/oauth/callback";
-process.env.GOOGLE_OAUTH_TOKEN_ENCRYPTION_KEY = crypto.randomBytes(32).toString("hex");
 delete process.env.EMS_DEV_INSTITUTE_ID;
 
 const originalFetch = globalThis.fetch;
@@ -53,8 +49,6 @@ let Batch;
 let Student;
 let StudentAdmission;
 let LiveClass;
-let GoogleMeetIntegration;
-let encryptToken;
 let PERMISSIONS;
 
 let bundleA;
@@ -335,18 +329,6 @@ const makeInstituteBundle = async (key) => {
     staffManager: await login(institute, staffManager.email, password, "staff"),
   };
 
-  const encrypted = encryptToken(`1//refresh-p722-${key}`, { instituteId });
-  await GoogleMeetIntegration.create({
-    instituteId,
-    status: "connected",
-    connectedGoogleEmail: `host-p722-${key}@test.invalid`,
-    connectedGoogleSub: `sub-p722-${key}`,
-    grantedScopes: ["https://www.googleapis.com/auth/meetings.space.created"],
-    ...encrypted,
-    connectedBy: adminUser._id,
-    connectedAt: new Date(),
-  });
-
   return {
     institute,
     adminUser,
@@ -383,38 +365,7 @@ before(async () => {
   Student = (await import("../src/models/Student.js")).default;
   StudentAdmission = (await import("../src/models/StudentAdmission.js")).default;
   LiveClass = (await import("../src/models/LiveClass.js")).default;
-  GoogleMeetIntegration = (await import("../src/models/GoogleMeetIntegration.js")).default;
-  ({ encryptToken } = await import("../src/services/liveClass/tokenCrypto.service.js"));
   ({ PERMISSIONS } = await import("../src/constants/permissions.js"));
-
-  globalThis.fetch = async (url, options) => {
-    const target = String(url);
-    if (target.startsWith("https://oauth2.googleapis.com/token")) {
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({ access_token: "ya29.p722-test-token" });
-        },
-      };
-    }
-    if (target.startsWith("https://meet.googleapis.com/v2/spaces")) {
-      spaceSeq += 1;
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({
-            name: `spaces/p722Space${spaceSeq}`,
-            meetingUri: `https://meet.google.com/p72-2abc-00${spaceSeq}`,
-            meetingCode: `p72-2abc-00${spaceSeq}`,
-            config: { accessType: "TRUSTED" },
-          });
-        },
-      };
-    }
-    return originalFetch(url, options);
-  };
 
   await Promise.all([
     LiveClass.syncIndexes(),
@@ -1062,8 +1013,9 @@ test("15. Partial update preserves omitted fields and legacy documents without a
     scheduledStartAt: new Date("2027-01-14T09:00:00.000Z"),
     scheduledEndAt: new Date("2027-01-14T10:00:00.000Z"),
     status: "Draft",
-    provider: "google_meet",
-    providerRoomId: null,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/leg-acyp-722",
     createdBy: bundleA.adminUser._id,
   });
 

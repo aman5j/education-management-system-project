@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import mongoose from "mongoose";
 
 import {
@@ -15,13 +14,6 @@ import Student from "../../models/Student.js";
 import StudentAdmission from "../../models/StudentAdmission.js";
 import User from "../../models/User.js";
 import {
-  GoogleMeetClientError,
-} from "./googleMeetClient.service.js";
-import {
-  GoogleOAuthError,
-  getValidGoogleMeetAccessToken,
-} from "./googleOAuth.service.js";
-import {
   LiveClassPolicyError,
   LIVE_CLASS_MEETING_PLATFORM_OPTIONS,
   assertStudentEligibleForLiveClass,
@@ -34,7 +26,6 @@ import {
   canUserManageLiveClass,
   getMeetingPlatformLabel,
   isManualLiveClass,
-  isUserAssignedConductor,
   isUserInFacultyAudience,
   isUserLiveClassOwnerOrConductor,
   isUserManualHost,
@@ -47,13 +38,6 @@ import {
   validateLiveClassReferences,
   validateManualMeetingInput,
 } from "./liveClassPolicy.service.js";
-import {
-  DEFAULT_LIVE_CLASS_PROVIDER,
-  getLiveClassProviderAdapter,
-} from "./providerAdapter.js";
-import { TokenCryptoError } from "./tokenCrypto.service.js";
-
-const PROVISION_LOCK_TTL_MS = 30 * 1000;
 
 const isValidObjectId = (value) =>
   Boolean(value) && mongoose.isValidObjectId(String(value));
@@ -251,37 +235,9 @@ export const serializeLiveClass = (item, { user = null } = {}) => {
     actualStartedAt: item.actualStartedAt || null,
     actualEndedAt: item.actualEndedAt || null,
     status: item.status,
-    meetingMode: manual ? "manual" : "provider",
-    meetingPlatform: manual
-      ? item.meetingPlatform || null
-      : item.provider || null,
-    meetingPlatformLabel: manual
-      ? getMeetingPlatformLabel(item.meetingPlatform)
-      : item.provider === "google_meet"
-        ? "Google Meet"
-        : item.provider === "jitsi"
-          ? "Jitsi"
-          : "",
-    provider: item.provider || null,
-    meetingProvisioning: manual
-      ? null
-      : item.provider === "google_meet"
-        ? {
-            status: item.googleMeet?.provisioningStatus || "not_started",
-            hasSpace: Boolean(item.googleMeet?.spaceName),
-            accessType: item.googleMeet?.accessType || "",
-            provisionedAt: item.googleMeet?.provisionedAt || null,
-            lastErrorCode: item.googleMeet?.lastErrorCode || "",
-            lastErrorMessage: item.googleMeet?.lastErrorMessage || "",
-          }
-        : {
-            status: item.providerRoomId ? "ready" : "not_started",
-            hasSpace: Boolean(item.providerRoomId),
-            accessType: "",
-            provisionedAt: item.createdAt || null,
-            lastErrorCode: "",
-            lastErrorMessage: "",
-          },
+    meetingMode: manual ? "manual" : item.meetingMode || "manual",
+    meetingPlatform: item.meetingPlatform || null,
+    meetingPlatformLabel: getMeetingPlatformLabel(item.meetingPlatform),
     cancellationReason: item.cancellationReason || "",
     cancelledAt: item.cancelledAt || null,
     host: item.createdBy
@@ -1319,373 +1275,6 @@ export const getLiveClassByIdService = async ({
   return serializeLiveClass(liveClass, { user });
 };
 
-export const provisionGoogleMeetSpaceForClass = async (
-  {
-    instituteId,
-    liveClassId,
-    user,
-    allowRecovery = false,
-    confirmOrphanRisk = false,
-    accessType,
-    prefetchedAccessToken = "",
-  },
-  { fetchImpl = fetch } = {}
-) => {
-  if (!isValidObjectId(liveClassId)) {
-    throw new LiveClassPolicyError("Invalid live class ID.", {
-      statusCode: 400,
-      code: "INVALID_LIVE_CLASS_ID",
-    });
-  }
-
-  const liveClass = await LiveClass.findOne({ _id: liveClassId, instituteId }).select(
-    "+googleMeet.meetingUri"
-  );
-
-  if (!liveClass) {
-    throw new LiveClassPolicyError("Live class not found.", {
-      statusCode: 404,
-      code: "LIVE_CLASS_NOT_FOUND",
-    });
-  }
-
-  // Legacy Jitsi records do not use Google Meet space provisioning.
-  if (liveClass.provider !== "google_meet") {
-    const hydratedJitsi = await populateLiveClassQuery(
-      LiveClass.findOne({ _id: liveClass._id, instituteId }),
-      instituteId
-    ).lean();
-    return serializeLiveClass(hydratedJitsi);
-  }
-
-  if (liveClass.status !== "Scheduled") {
-    throw new LiveClassPolicyError(
-      "Google Meet spaces can only be provisioned for Scheduled live classes.",
-      {
-        statusCode: 400,
-        code: "PROVISIONING_REQUIRES_SCHEDULED_CLASS",
-      }
-    );
-  }
-
-  if (
-    liveClass.googleMeet?.provisioningStatus === "ready" &&
-    liveClass.googleMeet?.spaceName &&
-    liveClass.googleMeet?.meetingUri
-  ) {
-    const hydratedReady = await populateLiveClassQuery(
-      LiveClass.findOne({ _id: liveClass._id, instituteId }),
-      instituteId
-    ).lean();
-    return serializeLiveClass(hydratedReady);
-  }
-
-  if (liveClass.googleMeet?.provisioningStatus === "unknown") {
-    if (!allowRecovery) {
-      throw new LiveClassPolicyError(
-        "Previous Google Meet space creation had an uncertain outcome. An administrator must run explicit recovery after reviewing for orphaned meeting spaces.",
-        {
-          statusCode: 409,
-          code: "GOOGLE_MEET_PROVISIONING_UNKNOWN",
-        }
-      );
-    }
-
-    if (user?.role !== "admin") {
-      throw new LiveClassPolicyError(
-        "Only an institute administrator can recover an uncertain Google Meet provisioning attempt.",
-        {
-          statusCode: 403,
-          code: "ADMIN_RECOVERY_REQUIRED",
-        }
-      );
-    }
-
-    if (confirmOrphanRisk !== true) {
-      throw new LiveClassPolicyError(
-        "Explicitly confirm orphan space risk (confirmOrphanRisk: true) before recovering an uncertain provisioning attempt.",
-        {
-          statusCode: 400,
-          code: "RECOVERY_CONFIRMATION_REQUIRED",
-        }
-      );
-    }
-  }
-
-  let accessToken = prefetchedAccessToken;
-  if (!accessToken) {
-    try {
-      ({ accessToken } = await getValidGoogleMeetAccessToken(
-        { instituteId },
-        { fetchImpl }
-      ));
-    } catch (error) {
-      if (
-        (error instanceof GoogleOAuthError || error instanceof TokenCryptoError) &&
-        liveClass.googleMeet?.provisioningStatus !== "ready"
-      ) {
-        await LiveClass.findOneAndUpdate(
-          {
-            _id: liveClass._id,
-            instituteId,
-            provider: "google_meet",
-            "googleMeet.spaceName": { $exists: false },
-            "googleMeet.provisioningStatus": { $in: ["not_started", "failed", "unknown"] },
-          },
-          {
-            $set: {
-              "googleMeet.provisioningStatus": "failed",
-              "googleMeet.lastErrorCode": error.code || "GOOGLE_MEET_AUTH_ERROR",
-              "googleMeet.lastErrorMessage": error.message,
-              updatedBy: user._id,
-            },
-          }
-        );
-      }
-      throw error;
-    }
-  }
-
-  const now = new Date();
-  const requestId = `gm_req_${crypto.randomUUID()}`;
-  const lockExpiresAt = new Date(now.getTime() + PROVISION_LOCK_TTL_MS);
-  const allowedStatuses = allowRecovery
-    ? ["not_started", "failed", "unknown"]
-    : ["not_started", "failed"];
-
-  let locked = await LiveClass.findOneAndUpdate(
-    {
-      _id: liveClass._id,
-      instituteId,
-      provider: "google_meet",
-      status: "Scheduled",
-      "googleMeet.spaceName": { $exists: false },
-      $or: [
-        { "googleMeet.provisioningStatus": { $in: allowedStatuses } },
-        { "googleMeet.provisioningStatus": { $exists: false } },
-      ],
-    },
-    {
-      $set: {
-        "googleMeet.provisioningStatus": "pending",
-        "googleMeet.provisionRequestId": requestId,
-        "googleMeet.lockExpiresAt": lockExpiresAt,
-        "googleMeet.lastErrorCode": "",
-        "googleMeet.lastErrorMessage": "",
-        updatedBy: user._id,
-      },
-    },
-    { new: true }
-  ).select("+googleMeet.meetingUri");
-
-  if (!locked) {
-    const latest = await LiveClass.findOne({
-      _id: liveClass._id,
-      instituteId,
-    }).select("+googleMeet.meetingUri");
-
-    if (
-      latest?.googleMeet?.provisioningStatus === "ready" &&
-      latest?.googleMeet?.spaceName &&
-      latest?.googleMeet?.meetingUri
-    ) {
-      const hydratedReady = await populateLiveClassQuery(
-        LiveClass.findOne({ _id: latest._id, instituteId }),
-        instituteId
-      ).lean();
-      return serializeLiveClass(hydratedReady);
-    }
-
-    if (latest?.googleMeet?.provisioningStatus === "unknown") {
-      throw new LiveClassPolicyError(
-        "Previous Google Meet space creation had an uncertain outcome. Explicit administrator recovery is required.",
-        {
-          statusCode: 409,
-          code: "GOOGLE_MEET_PROVISIONING_UNKNOWN",
-        }
-      );
-    }
-
-    if (latest?.googleMeet?.provisioningStatus === "pending") {
-      const lockExpiryMs = latest.googleMeet.lockExpiresAt
-        ? new Date(latest.googleMeet.lockExpiresAt).getTime()
-        : 0;
-
-      if (lockExpiryMs > now.getTime()) {
-        throw new LiveClassPolicyError(
-          "Meeting space creation is already in progress. Please wait and check status.",
-          {
-            statusCode: 409,
-            code: "MEETING_PROVISIONING_IN_PROGRESS",
-          }
-        );
-      }
-
-      // Expired pending lock (e.g., server restarted mid-flight).
-      // Never blindly retry; require explicit admin recovery.
-      if (!allowRecovery) {
-        await LiveClass.findOneAndUpdate(
-          {
-            _id: latest._id,
-            instituteId,
-            "googleMeet.provisioningStatus": "pending",
-            "googleMeet.provisionRequestId":
-              latest.googleMeet.provisionRequestId,
-          },
-          {
-            $set: {
-              "googleMeet.provisioningStatus": "unknown",
-              "googleMeet.lockExpiresAt": null,
-              "googleMeet.lastErrorCode": "GOOGLE_MEET_PROVISIONING_UNKNOWN",
-              "googleMeet.lastErrorMessage":
-                "Previous space creation did not complete before lock expiry. Administrator recovery is required.",
-              updatedBy: user._id,
-            },
-          }
-        );
-
-        throw new LiveClassPolicyError(
-          "Previous space creation did not complete before lock expiry. Explicit administrator recovery is required.",
-          {
-            statusCode: 409,
-            code: "GOOGLE_MEET_PROVISIONING_UNKNOWN",
-          }
-        );
-      }
-
-      if (user?.role !== "admin") {
-        throw new LiveClassPolicyError(
-          "Only an institute administrator can recover an interrupted Google Meet provisioning attempt.",
-          {
-            statusCode: 403,
-            code: "ADMIN_RECOVERY_REQUIRED",
-          }
-        );
-      }
-
-      if (confirmOrphanRisk !== true) {
-        throw new LiveClassPolicyError(
-          "Explicitly confirm orphan space risk (confirmOrphanRisk: true) before recovering an interrupted provisioning attempt.",
-          {
-            statusCode: 400,
-            code: "RECOVERY_CONFIRMATION_REQUIRED",
-          }
-        );
-      }
-
-      locked = await LiveClass.findOneAndUpdate(
-        {
-          _id: latest._id,
-          instituteId,
-          provider: "google_meet",
-          status: "Scheduled",
-          "googleMeet.spaceName": { $exists: false },
-          "googleMeet.provisioningStatus": "pending",
-          "googleMeet.provisionRequestId":
-            latest.googleMeet.provisionRequestId,
-        },
-        {
-          $set: {
-            "googleMeet.provisioningStatus": "pending",
-            "googleMeet.provisionRequestId": requestId,
-            "googleMeet.lockExpiresAt": lockExpiresAt,
-            "googleMeet.lastErrorCode": "",
-            "googleMeet.lastErrorMessage": "",
-            updatedBy: user._id,
-          },
-        },
-        { new: true }
-      ).select("+googleMeet.meetingUri");
-
-      if (!locked) {
-        throw new LiveClassPolicyError(
-          "Meeting space creation is already in progress.",
-          {
-            statusCode: 409,
-            code: "MEETING_PROVISIONING_IN_PROGRESS",
-          }
-        );
-      }
-    } else {
-      throw new LiveClassPolicyError(
-        "Unable to acquire Google Meet provisioning lock.",
-        {
-          statusCode: 409,
-          code: "MEETING_PROVISIONING_LOCK_FAILED",
-        }
-      );
-    }
-  }
-
-  const providerAdapter = getLiveClassProviderAdapter("google_meet");
-
-  try {
-    const space = await providerAdapter.provisionSpace(
-      { accessToken, accessType },
-      { fetchImpl }
-    );
-
-    await LiveClass.findOneAndUpdate(
-      {
-        _id: liveClass._id,
-        instituteId,
-        "googleMeet.provisionRequestId": requestId,
-      },
-      {
-        $set: {
-          "googleMeet.spaceName": space.spaceName,
-          "googleMeet.meetingUri": space.meetingUri,
-          "googleMeet.meetingCode": space.meetingCode || "",
-          "googleMeet.accessType": space.accessType || "",
-          "googleMeet.provisioningStatus": "ready",
-          "googleMeet.provisionedAt": new Date(),
-          "googleMeet.provisionedBy": user._id,
-          "googleMeet.lockExpiresAt": null,
-          "googleMeet.lastErrorCode": "",
-          "googleMeet.lastErrorMessage": "",
-          updatedBy: user._id,
-        },
-      }
-    );
-
-    const hydrated = await populateLiveClassQuery(
-      LiveClass.findOne({ _id: liveClass._id, instituteId }),
-      instituteId
-    ).lean();
-
-    return serializeLiveClass(hydrated);
-  } catch (error) {
-    const isUncertain =
-      error instanceof GoogleMeetClientError &&
-      error.outcomeCertainty === "uncertain";
-
-    await LiveClass.findOneAndUpdate(
-      {
-        _id: liveClass._id,
-        instituteId,
-        "googleMeet.provisionRequestId": requestId,
-      },
-      {
-        $set: {
-          "googleMeet.provisioningStatus": isUncertain ? "unknown" : "failed",
-          "googleMeet.lockExpiresAt": null,
-          "googleMeet.lastErrorCode":
-            error.code ||
-            (isUncertain
-              ? "GOOGLE_MEET_PROVISIONING_UNKNOWN"
-              : "GOOGLE_MEET_PROVISIONING_FAILED"),
-          "googleMeet.lastErrorMessage": String(
-            error.message || "Google Meet provisioning failed."
-          ).slice(0, 500),
-          updatedBy: user._id,
-        },
-      }
-    );
-
-    throw error;
-  }
-};
-
 export const createLiveClassService = async ({
   instituteId,
   user,
@@ -1859,7 +1448,7 @@ export const updateLiveClassService = async ({
     const requestedStatus = String(payload.status).trim();
     if (!["Draft", "Scheduled"].includes(requestedStatus)) {
       throw new LiveClassPolicyError(
-        `Status transition to "${requestedStatus}" is not allowed via edit in Phase 2.`,
+        `Status transition to "${requestedStatus}" is not allowed via edit.`,
         {
           statusCode: 400,
           code: "INVALID_STATUS_TRANSITION",
@@ -1898,36 +1487,44 @@ export const updateLiveClassService = async ({
     payload.meetingUrl !== undefined;
 
   let nextManualMeeting = null;
-  if (manual) {
-    if (
-      hasUrlUpdate &&
-      (payload.meetingUrl === null || String(payload.meetingUrl).trim() === "")
-    ) {
-      throw new LiveClassPolicyError("Meeting URL is required.", {
-        statusCode: 400,
-        code: "MEETING_URL_REQUIRED",
-      });
-    }
+  if (
+    hasUrlUpdate &&
+    (payload.meetingUrl === null || String(payload.meetingUrl).trim() === "")
+  ) {
+    throw new LiveClassPolicyError("Meeting URL is required.", {
+      statusCode: 400,
+      code: "MEETING_URL_REQUIRED",
+    });
+  }
 
-    if (
-      hasPlatformUpdate &&
-      (payload.meetingPlatform === null ||
-        String(payload.meetingPlatform).trim() === "")
-    ) {
-      throw new LiveClassPolicyError("Meeting platform is required.", {
-        statusCode: 400,
-        code: "MEETING_PLATFORM_REQUIRED",
-      });
-    }
+  if (
+    hasPlatformUpdate &&
+    (payload.meetingPlatform === null ||
+      String(payload.meetingPlatform).trim() === "")
+  ) {
+    throw new LiveClassPolicyError("Meeting platform is required.", {
+      statusCode: 400,
+      code: "MEETING_PLATFORM_REQUIRED",
+    });
+  }
 
-    if (hasPlatformUpdate || hasUrlUpdate || nextStatus === "Scheduled") {
-      nextManualMeeting = validateManualMeetingInput({
-        meetingPlatform: hasPlatformUpdate
-          ? payload.meetingPlatform
-          : liveClass.meetingPlatform,
-        meetingUrl: hasUrlUpdate ? payload.meetingUrl : liveClass.meetingUrl,
-      });
-    }
+  if (
+    manual &&
+    (hasPlatformUpdate || hasUrlUpdate || nextStatus === "Scheduled")
+  ) {
+    nextManualMeeting = validateManualMeetingInput({
+      meetingPlatform: hasPlatformUpdate
+        ? payload.meetingPlatform
+        : liveClass.meetingPlatform,
+      meetingUrl: hasUrlUpdate ? payload.meetingUrl : liveClass.meetingUrl,
+    });
+  } else if (!manual && (hasPlatformUpdate || hasUrlUpdate)) {
+    nextManualMeeting = validateManualMeetingInput({
+      meetingPlatform: hasPlatformUpdate
+        ? payload.meetingPlatform
+        : liveClass.meetingPlatform,
+      meetingUrl: hasUrlUpdate ? payload.meetingUrl : liveClass.meetingUrl,
+    });
   }
 
   const courseSelection = normalizeCourseSelection({
@@ -1982,37 +1579,23 @@ export const updateLiveClassService = async ({
     requireConductor: !manual,
   });
 
-  let prefetchedAccessToken = "";
   if (nextStatus === "Scheduled") {
     await checkScheduleConflicts({
       instituteId,
       facultyId: conductorSelection.facultyId,
       conductorIds: conductorSelection.effectiveConductorIds,
       hostUserId: manual ? liveClass.createdBy : null,
-      meetingMode: manual ? "manual" : "provider",
+      meetingMode: manual ? "manual" : null,
       batch_id: nextBatchId,
       scheduledStartAt,
       scheduledEndAt,
       excludeLiveClassId: liveClass._id,
     });
-
-    if (
-      !manual &&
-      liveClass.status === "Draft" &&
-      liveClass.provider === "google_meet" &&
-      liveClass.googleMeet?.provisioningStatus !== "ready"
-    ) {
-      ({ accessToken: prefetchedAccessToken } = await getValidGoogleMeetAccessToken(
-        { instituteId }
-      ));
-    }
   }
-
-  const wasDraft = liveClass.status === "Draft";
 
   liveClass.title = title;
   liveClass.description = description;
-  if (manual && nextManualMeeting) {
+  if (nextManualMeeting) {
     liveClass.meetingPlatform = nextManualMeeting.meetingPlatform;
     liveClass.meetingUrl = nextManualMeeting.meetingUrl;
   }
@@ -2036,20 +1619,6 @@ export const updateLiveClassService = async ({
 
   await liveClass.save();
 
-  if (
-    !manual &&
-    wasDraft &&
-    nextStatus === "Scheduled" &&
-    liveClass.provider === "google_meet"
-  ) {
-    return provisionGoogleMeetSpaceForClass({
-      instituteId,
-      liveClassId: liveClass._id,
-      user,
-      prefetchedAccessToken,
-    });
-  }
-
   const hydrated = await populateLiveClassQuery(
     LiveClass.findOne({ _id: liveClass._id, instituteId }),
     instituteId
@@ -2058,10 +1627,11 @@ export const updateLiveClassService = async ({
   return serializeLiveClass(hydrated, { user });
 };
 
-export const scheduleLiveClassService = async (
-  { instituteId, user, liveClassId },
-  { fetchImpl = fetch } = {}
-) => {
+export const scheduleLiveClassService = async ({
+  instituteId,
+  user,
+  liveClassId,
+}) => {
   if (!isValidObjectId(liveClassId)) {
     throw new LiveClassPolicyError("Invalid live class ID.", {
       statusCode: 400,
@@ -2094,21 +1664,12 @@ export const scheduleLiveClassService = async (
 
   const manual = isManualLiveClass(liveClass);
 
-  if (manual) {
-    validateManualMeetingInput({
-      meetingPlatform: liveClass.meetingPlatform,
-      meetingUrl: liveClass.meetingUrl,
-    });
-  }
+  validateManualMeetingInput({
+    meetingPlatform: liveClass.meetingPlatform,
+    meetingUrl: liveClass.meetingUrl,
+  });
 
   if (liveClass.status === "Scheduled") {
-    if (!manual && liveClass.provider === "google_meet") {
-      return provisionGoogleMeetSpaceForClass(
-        { instituteId, liveClassId: liveClass._id, user },
-        { fetchImpl }
-      );
-    }
-
     const hydratedExisting = await populateLiveClassQuery(
       LiveClass.findOne({ _id: liveClass._id, instituteId }),
       instituteId
@@ -2140,35 +1701,16 @@ export const scheduleLiveClassService = async (
     facultyId: liveClass.facultyId,
     conductorIds: liveClass.conductorIds,
     hostUserId: manual ? liveClass.createdBy : null,
-    meetingMode: manual ? "manual" : "provider",
+    meetingMode: manual ? "manual" : null,
     batch_id: liveClass.batch_id,
     scheduledStartAt: liveClass.scheduledStartAt,
     scheduledEndAt: liveClass.scheduledEndAt,
     excludeLiveClassId: liveClass._id,
   });
 
-  let prefetchedAccessToken = "";
-  if (
-    !manual &&
-    liveClass.provider === "google_meet" &&
-    liveClass.googleMeet?.provisioningStatus !== "ready"
-  ) {
-    ({ accessToken: prefetchedAccessToken } = await getValidGoogleMeetAccessToken(
-      { instituteId },
-      { fetchImpl }
-    ));
-  }
-
   liveClass.status = "Scheduled";
   liveClass.updatedBy = user._id;
   await liveClass.save();
-
-  if (!manual && liveClass.provider === "google_meet") {
-    return provisionGoogleMeetSpaceForClass(
-      { instituteId, liveClassId: liveClass._id, user, prefetchedAccessToken },
-      { fetchImpl }
-    );
-  }
 
   const hydrated = await populateLiveClassQuery(
     LiveClass.findOne({ _id: liveClass._id, instituteId }),
@@ -2176,67 +1718,6 @@ export const scheduleLiveClassService = async (
   ).lean();
 
   return serializeLiveClass(hydrated, { user });
-};
-
-export const retryLiveClassProvisioningService = async (
-  { instituteId, user, liveClassId, confirmOrphanRisk = false },
-  { fetchImpl = fetch } = {}
-) => {
-  if (!isValidObjectId(liveClassId)) {
-    throw new LiveClassPolicyError("Invalid live class ID.", {
-      statusCode: 400,
-      code: "INVALID_LIVE_CLASS_ID",
-    });
-  }
-
-  const liveClass = await LiveClass.findOne({ _id: liveClassId, instituteId });
-
-  if (!liveClass) {
-    throw new LiveClassPolicyError("Live class not found.", {
-      statusCode: 404,
-      code: "LIVE_CLASS_NOT_FOUND",
-    });
-  }
-
-  const access = canUserAccessLiveClass({
-    user,
-    liveClass,
-    requiredPermission: PERMISSIONS.LIVE_CLASSES_MANAGE,
-  });
-
-  if (!access.allowed) {
-    throw new LiveClassPolicyError(access.reason, {
-      statusCode: 403,
-      code: "LIVE_CLASS_ACCESS_DENIED",
-    });
-  }
-
-  if (isManualLiveClass(liveClass)) {
-    throw new LiveClassPolicyError(
-      "Manual meeting classes do not use Google Meet provisioning.",
-      {
-        statusCode: 400,
-        code: "MANUAL_MEETING_NO_PROVISIONING",
-      }
-    );
-  }
-
-  const needsRecovery =
-    liveClass.googleMeet?.provisioningStatus === "unknown" ||
-    (liveClass.googleMeet?.provisioningStatus === "pending" &&
-      liveClass.googleMeet?.lockExpiresAt &&
-      new Date(liveClass.googleMeet.lockExpiresAt) <= new Date());
-
-  return provisionGoogleMeetSpaceForClass(
-    {
-      instituteId,
-      liveClassId: liveClass._id,
-      user,
-      allowRecovery: needsRecovery,
-      confirmOrphanRisk,
-    },
-    { fetchImpl }
-  );
 };
 
 export const moveLiveClassToDraftService = async ({
@@ -2383,7 +1864,7 @@ const loadAuthorizedConductClass = async ({
 
   let query = LiveClass.findOne({ _id: liveClassId, instituteId });
   if (selectMeetingUri) {
-    query = query.select("+googleMeet.meetingUri +meetingUrl");
+    query = query.select("+meetingUrl");
   }
 
   const liveClass = await query;
@@ -2421,7 +1902,7 @@ const loadAuthorizedJoinClass = async ({
 
   let query = LiveClass.findOne({ _id: liveClassId, instituteId });
   if (selectMeetingUri) {
-    query = query.select("+googleMeet.meetingUri +meetingUrl");
+    query = query.select("+meetingUrl");
   }
 
   const liveClass = await query;
@@ -2451,47 +1932,16 @@ const buildAuthorizedSessionResult = async ({
   instituteId,
   liveClass,
   user,
-  action,
   alreadyLive,
   joinedAs = "faculty",
 }) => {
-  if (isManualLiveClass(liveClass)) {
-    const validated = validateManualMeetingInput(
-      {
-        meetingPlatform: liveClass.meetingPlatform,
-        meetingUrl: liveClass.meetingUrl,
-      },
-      { statusCode: 409 }
-    );
-
-    const hydrated = await populateLiveClassQuery(
-      LiveClass.findOne({ _id: liveClass._id, instituteId }),
-      instituteId
-    ).lean();
-
-    return {
-      liveClass: serializeLiveClass(hydrated, { user }),
-      meetingSession: {
-        meetingMode: "manual",
-        meetingPlatform: validated.meetingPlatform,
-        meetingPlatformLabel: validated.meetingPlatformLabel,
-        provider: null,
-        launchMode: "external_tab",
-        meetingUrl: validated.meetingUrl,
-        meetingUri: validated.meetingUrl,
-        accessType: "",
-        joinedAs,
-        alreadyLive,
-      },
-    };
-  }
-
-  const adapter = getLiveClassProviderAdapter(liveClass.provider);
-  const session = await adapter.buildJoinSession({
-    liveClass,
-    user,
-    action,
-  });
+  const validated = validateManualMeetingInput(
+    {
+      meetingPlatform: liveClass.meetingPlatform,
+      meetingUrl: liveClass.meetingUrl,
+    },
+    { statusCode: 409 }
+  );
 
   const hydrated = await populateLiveClassQuery(
     LiveClass.findOne({ _id: liveClass._id, instituteId }),
@@ -2501,40 +1951,16 @@ const buildAuthorizedSessionResult = async ({
   return {
     liveClass: serializeLiveClass(hydrated, { user }),
     meetingSession: {
-      provider: session.provider,
-      launchMode: session.launchMode,
-      meetingUri: session.meetingUri,
-      accessType: session.accessType || "",
+      meetingMode: "manual",
+      meetingPlatform: validated.meetingPlatform,
+      meetingPlatformLabel: validated.meetingPlatformLabel,
+      launchMode: "external_tab",
+      meetingUrl: validated.meetingUrl,
+      meetingUri: validated.meetingUrl,
       joinedAs,
       alreadyLive,
     },
   };
-};
-
-const assertReadyGoogleMeetSessionClass = (liveClass) => {
-  if (liveClass.provider !== "google_meet") {
-    throw new LiveClassPolicyError(
-      "Only Google Meet live classes support Phase 4D faculty start/join sessions.",
-      {
-        statusCode: 400,
-        code: "UNSUPPORTED_PROVIDER_FOR_GOOGLE_MEET_SESSION",
-      }
-    );
-  }
-
-  if (
-    liveClass.googleMeet?.provisioningStatus !== "ready" ||
-    !liveClass.googleMeet?.spaceName ||
-    !liveClass.googleMeet?.meetingUri
-  ) {
-    throw new LiveClassPolicyError(
-      "Google Meet space is not provisioned yet. Provision or recover the meeting space first.",
-      {
-        statusCode: 409,
-        code: "GOOGLE_MEET_NOT_PROVISIONED",
-      }
-    );
-  }
 };
 
 export const startLiveClassService = async (
@@ -2547,18 +1973,6 @@ export const startLiveClassService = async (
     liveClassId,
     selectMeetingUri: true,
   });
-
-  const manual = isManualLiveClass(liveClass);
-
-  if (!manual && liveClass.provider !== "google_meet") {
-    throw new LiveClassPolicyError(
-      "Only Google Meet live classes support starting via Google Meet.",
-      {
-        statusCode: 400,
-        code: "UNSUPPORTED_PROVIDER_FOR_GOOGLE_MEET_SESSION",
-      }
-    );
-  }
 
   if (liveClass.status === "Draft") {
     throw new LiveClassPolicyError(
@@ -2590,20 +2004,18 @@ export const startLiveClassService = async (
     );
   }
 
-  if (manual) {
-    validateManualMeetingInput(
-      {
-        meetingPlatform: liveClass.meetingPlatform,
-        meetingUrl: liveClass.meetingUrl,
-      },
-      { statusCode: 409 }
-    );
-  } else {
-    assertReadyGoogleMeetSessionClass(liveClass);
-  }
+  validateManualMeetingInput(
+    {
+      meetingPlatform: liveClass.meetingPlatform,
+      meetingUrl: liveClass.meetingUrl,
+    },
+    { statusCode: 409 }
+  );
 
   const startJoinedAs =
-    manual && isUserManualHost({ user, liveClass }) ? "host" : "faculty";
+    isManualLiveClass(liveClass) && isUserManualHost({ user, liveClass })
+      ? "host"
+      : "faculty";
 
   // Safe rejoin response if the class is already Live (preserve original actualStartedAt).
   if (liveClass.status === "Live") {
@@ -2611,7 +2023,6 @@ export const startLiveClassService = async (
       instituteId,
       liveClass,
       user,
-      action: "rejoin",
       alreadyLive: true,
       joinedAs: startJoinedAs,
     });
@@ -2624,22 +2035,13 @@ export const startLiveClassService = async (
   });
 
   const startedAt = now instanceof Date ? now : new Date(now);
-  const atomicFilter = manual
-    ? {
-        _id: liveClass._id,
-        instituteId,
-        meetingMode: "manual",
-        status: "Scheduled",
-        meetingUrl: { $type: "string", $ne: "" },
-      }
-    : {
-        _id: liveClass._id,
-        instituteId,
-        provider: "google_meet",
-        status: "Scheduled",
-        "googleMeet.provisioningStatus": "ready",
-        "googleMeet.spaceName": { $exists: true, $ne: "" },
-      };
+  const atomicFilter = {
+    _id: liveClass._id,
+    instituteId,
+    meetingMode: "manual",
+    status: "Scheduled",
+    meetingUrl: { $type: "string", $ne: "" },
+  };
 
   const updated = await LiveClass.findOneAndUpdate(
     atomicFilter,
@@ -2651,32 +2053,27 @@ export const startLiveClassService = async (
       },
     },
     { new: true }
-  ).select("+googleMeet.meetingUri +meetingUrl");
+  ).select("+meetingUrl");
 
   if (!updated) {
     const latest = await LiveClass.findOne({
       _id: liveClass._id,
       instituteId,
-    }).select("+googleMeet.meetingUri +meetingUrl");
+    }).select("+meetingUrl");
 
     if (latest?.status === "Live") {
-      if (manual) {
-        validateManualMeetingInput(
-          {
-            meetingPlatform: latest.meetingPlatform,
-            meetingUrl: latest.meetingUrl,
-          },
-          { statusCode: 409 }
-        );
-      } else {
-        assertReadyGoogleMeetSessionClass(latest);
-      }
+      validateManualMeetingInput(
+        {
+          meetingPlatform: latest.meetingPlatform,
+          meetingUrl: latest.meetingUrl,
+        },
+        { statusCode: 409 }
+      );
 
       return buildAuthorizedSessionResult({
         instituteId,
         liveClass: latest,
         user,
-        action: "rejoin",
         alreadyLive: true,
         joinedAs: startJoinedAs,
       });
@@ -2705,7 +2102,6 @@ export const startLiveClassService = async (
     instituteId,
     liveClass: updated,
     user,
-    action: "start",
     alreadyLive: false,
     joinedAs: startJoinedAs,
   });
@@ -2722,18 +2118,6 @@ export const joinLiveClassService = async ({
     liveClassId,
     selectMeetingUri: true,
   });
-
-  const manual = isManualLiveClass(liveClass);
-
-  if (!manual && liveClass.provider !== "google_meet") {
-    throw new LiveClassPolicyError(
-      "Only Google Meet live classes support joining via Google Meet.",
-      {
-        statusCode: 400,
-        code: "UNSUPPORTED_PROVIDER_FOR_GOOGLE_MEET_SESSION",
-      }
-    );
-  }
 
   if (liveClass.status === "Completed") {
     throw new LiveClassPolicyError("Completed live classes cannot be joined.", {
@@ -2759,23 +2143,18 @@ export const joinLiveClassService = async ({
     );
   }
 
-  if (manual) {
-    validateManualMeetingInput(
-      {
-        meetingPlatform: liveClass.meetingPlatform,
-        meetingUrl: liveClass.meetingUrl,
-      },
-      { statusCode: 409 }
-    );
-  } else {
-    assertReadyGoogleMeetSessionClass(liveClass);
-  }
+  validateManualMeetingInput(
+    {
+      meetingPlatform: liveClass.meetingPlatform,
+      meetingUrl: liveClass.meetingUrl,
+    },
+    { statusCode: 409 }
+  );
 
   return buildAuthorizedSessionResult({
     instituteId,
     liveClass,
     user,
-    action: "join",
     alreadyLive: true,
     joinedAs,
   });
@@ -2868,7 +2247,7 @@ export const STUDENT_VISIBLE_LIVE_CLASS_STATUSES = Object.freeze([
 ]);
 
 const STUDENT_LIVE_CLASS_PROJECTION =
-  "_id title description course_id courseIds subject_id batch_id facultyId conductorIds scheduledStartAt scheduledEndAt actualStartedAt actualEndedAt status meetingMode meetingPlatform provider createdAt updatedAt";
+  "_id title description course_id courseIds subject_id batch_id facultyId conductorIds scheduledStartAt scheduledEndAt actualStartedAt actualEndedAt status meetingMode meetingPlatform createdAt updatedAt";
 
 const populateStudentLiveClassQuery = (query, instituteId) =>
   query
@@ -2961,26 +2340,15 @@ export const serializeStudentLiveClass = (item) => {
       : null,
     conductorIds: conductors.map((conductor) => conductor.id),
     conductors,
-    canJoin: Boolean(
-      item.status === "Live" && (manual || item.provider === "google_meet")
-    ),
+    canJoin: Boolean(item.status === "Live" && manual && item.meetingPlatform),
     scheduledStartAt: item.scheduledStartAt,
     scheduledEndAt: item.scheduledEndAt,
     actualStartedAt: item.actualStartedAt || null,
     actualEndedAt: item.actualEndedAt || null,
     status: item.status,
-    meetingMode: manual ? "manual" : "provider",
-    meetingPlatform: manual
-      ? item.meetingPlatform || null
-      : item.provider || null,
-    meetingPlatformLabel: manual
-      ? getMeetingPlatformLabel(item.meetingPlatform)
-      : item.provider === "google_meet"
-        ? "Google Meet"
-        : item.provider === "jitsi"
-          ? "Jitsi"
-          : "",
-    provider: item.provider || null,
+    meetingMode: manual ? "manual" : item.meetingMode || "manual",
+    meetingPlatform: item.meetingPlatform || null,
+    meetingPlatformLabel: getMeetingPlatformLabel(item.meetingPlatform),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   };
@@ -3198,7 +2566,7 @@ export const joinStudentLiveClassService = async ({
   const liveClass = await LiveClass.findOne({
     _id: liveClassId,
     instituteId,
-  }).select("+googleMeet.meetingUri +meetingUrl");
+  }).select("+meetingUrl");
 
   if (!liveClass) {
     throw new LiveClassPolicyError("Live class not found.", {
@@ -3237,44 +2605,13 @@ export const joinStudentLiveClassService = async ({
     );
   }
 
-  const manual = isManualLiveClass(liveClass);
-  let session;
-
-  if (manual) {
-    const validated = validateManualMeetingInput(
-      {
-        meetingPlatform: liveClass.meetingPlatform,
-        meetingUrl: liveClass.meetingUrl,
-      },
-      { statusCode: 409 }
-    );
-    session = {
-      meetingMode: "manual",
-      meetingPlatform: validated.meetingPlatform,
-      meetingPlatformLabel: validated.meetingPlatformLabel,
-      provider: null,
-      launchMode: "external_tab",
-      meetingUrl: validated.meetingUrl,
-      meetingUri: validated.meetingUrl,
-    };
-  } else {
-    if (liveClass.provider !== "google_meet") {
-      throw new LiveClassPolicyError(
-        "This live class does not support Google Meet student join.",
-        {
-          statusCode: 400,
-          code: "UNSUPPORTED_PROVIDER_FOR_GOOGLE_MEET_SESSION",
-        }
-      );
-    }
-
-    const adapter = getLiveClassProviderAdapter(liveClass.provider);
-    session = await adapter.buildJoinSession({
-      liveClass,
-      user,
-      action: "student_join",
-    });
-  }
+  const validated = validateManualMeetingInput(
+    {
+      meetingPlatform: liveClass.meetingPlatform,
+      meetingUrl: liveClass.meetingUrl,
+    },
+    { statusCode: 409 }
+  );
 
   const hydrated = await populateStudentLiveClassQuery(
     LiveClass.findOne({
@@ -3297,22 +2634,14 @@ export const joinStudentLiveClassService = async ({
 
   return {
     liveClass: serializeStudentLiveClass(hydrated),
-    meetingSession: manual
-      ? {
-          meetingMode: "manual",
-          meetingPlatform: session.meetingPlatform,
-          meetingPlatformLabel: session.meetingPlatformLabel,
-          provider: null,
-          launchMode: session.launchMode,
-          meetingUrl: session.meetingUrl,
-          meetingUri: session.meetingUri,
-          joinedAs: "student",
-        }
-      : {
-          provider: session.provider,
-          launchMode: session.launchMode,
-          meetingUri: session.meetingUri,
-          joinedAs: "student",
-        },
+    meetingSession: {
+      meetingMode: "manual",
+      meetingPlatform: validated.meetingPlatform,
+      meetingPlatformLabel: validated.meetingPlatformLabel,
+      launchMode: "external_tab",
+      meetingUrl: validated.meetingUrl,
+      meetingUri: validated.meetingUrl,
+      joinedAs: "student",
+    },
   };
 };

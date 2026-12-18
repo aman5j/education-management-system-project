@@ -665,14 +665,18 @@ test("Host ownership, anti-spoofing, permission boundaries, and manual schedulin
   assert.ok(!JSON.stringify(createRes.data).includes("9988776655"));
   assert.ok(!JSON.stringify(createRes.data).includes("SecretToken123"));
 
-  // Provisioning endpoint must reject manual classes without calling Google API
-  const provManualRes = await apiRequest(
-    instA.institute,
-    `/api/live-classes/${created.id}/provision-meeting`,
-    { method: "POST", token: instA.tokens.admin }
-  );
-  assert.equal(provManualRes.status, 400);
-  assert.equal(provManualRes.data.code, "MANUAL_MEETING_NO_PROVISIONING");
+  // Provisioning endpoint must be retired (404) and Google OAuth routes retired (404)
+  const [provManualRes, oauthStatusRes] = await Promise.all([
+    apiRequest(instA.institute, `/api/live-classes/${created.id}/provision-meeting`, {
+      method: "POST",
+      token: instA.tokens.admin,
+    }),
+    apiRequest(instA.institute, "/api/integrations/google-meet/status", {
+      token: instA.tokens.admin,
+    }),
+  ]);
+  assert.equal(provManualRes.status, 404);
+  assert.equal(oauthStatusRes.status, 404);
   assert.equal(googleApiCalls, 0);
 
   // 3. Ordinary list/detail never expose meetingUrl
@@ -1026,78 +1030,58 @@ test("Missing/invalid saved meetingUrl prevents start and join without marking c
   assert.equal(stuJoinRes.data.code, "MEETING_URL_REQUIRED");
 });
 
-test("Legacy Google Meet & Jitsi records remain readable and tenant isolation holds", async () => {
+test("All four manual platforms (Google Meet, Zoom, Microsoft Teams, Other) create, start, join, and isolate tenants", async () => {
   const nowMs = Date.now();
-  const [legacyMeet, legacyJitsi] = await Promise.all([
-    LiveClass.create({
-      instituteId: instA.institute._id,
-      title: "Historical Google Meet",
-      course_id: instA.course._id,
-      batch_id: instA.batch._id,
-      facultyId: instA.teacherTwo._id,
-      scheduledStartAt: new Date(nowMs + 5 * 60 * 1000),
-      scheduledEndAt: new Date(nowMs + 65 * 60 * 1000),
-      status: "Scheduled",
-      provider: "google_meet",
-      googleMeet: {
-        spaceName: `spaces/hist-${runId}`,
-        meetingUri: "https://meet.google.com/his-tori-cal",
-        provisioningStatus: "ready",
+  const platforms = [
+    { platform: "google_meet", url: "https://meet.google.com/all-plat-001", label: "Google Meet" },
+    { platform: "zoom", url: "https://zoom.us/j/777888999", label: "Zoom" },
+    { platform: "microsoft_teams", url: "https://teams.microsoft.com/l/meetup-join/19%3aplat/0", label: "Microsoft Teams" },
+    { platform: "other", url: "https://live.example.org/classroom-1", label: "Other" },
+  ];
+
+  for (let i = 0; i < platforms.length; i += 1) {
+    const spec = platforms[i];
+    const startAt = new Date(nowMs + (i + 1) * 2 * 60 * 1000).toISOString();
+    const endAt = new Date(nowMs + (i + 1) * 2 * 60 * 1000 + 45 * 60 * 1000).toISOString();
+    const createRes = await apiRequest(instA.institute, "/api/live-classes", {
+      method: "POST",
+      token: instA.tokens.admin,
+      body: {
+        title: `Platform ${spec.label}`,
+        meetingPlatform: spec.platform,
+        meetingUrl: spec.url,
+        scheduledStartAt: startAt,
+        scheduledEndAt: endAt,
+        status: "Scheduled",
       },
-      createdBy: instA.adminUser._id,
-    }),
-    LiveClass.create({
-      instituteId: instA.institute._id,
-      title: "Historical Jitsi",
-      course_id: instA.course._id,
-      batch_id: instA.batch._id,
-      facultyId: instA.teacherTwo._id,
-      scheduledStartAt: new Date(nowMs + 120 * 60 * 1000),
-      scheduledEndAt: new Date(nowMs + 180 * 60 * 1000),
-      status: "Scheduled",
-      provider: "jitsi",
-      providerRoomId: `ems_lc_${crypto.randomBytes(16).toString("hex")}`,
-      createdBy: instA.adminUser._id,
-    }),
-  ]);
+    });
+    assert.equal(createRes.status, 201, JSON.stringify(createRes.data));
+    const lc = createRes.data.data.liveClass;
+    assert.equal(lc.meetingMode, "manual");
+    assert.equal(lc.meetingPlatform, spec.platform);
+    assert.equal(lc.meetingPlatformLabel, spec.label);
+    assert.equal(lc.provider, undefined);
+    assert.equal(lc.meetingProvisioning, undefined);
 
-  // Legacy conductor teacherTwo can read and start historical Google Meet class
-  const meetDetail = await apiRequest(
-    instA.institute,
-    `/api/live-classes/${legacyMeet._id}`,
-    { token: instA.tokens.teacherTwo }
-  );
-  assert.equal(meetDetail.status, 200);
-  assert.equal(meetDetail.data.data.liveClass.provider, "google_meet");
-  assert.equal(meetDetail.data.data.liveClass.meetingMode, "provider");
+    const startRes = await apiRequest(instA.institute, `/api/live-classes/${lc.id}/start`, {
+      method: "POST",
+      token: instA.tokens.admin,
+    });
+    assert.equal(startRes.status, 200);
+    assert.equal(startRes.data.data.meetingSession.meetingUrl, spec.url);
+    assert.equal(startRes.data.data.meetingSession.meetingPlatform, spec.platform);
 
-  const meetStart = await apiRequest(
-    instA.institute,
-    `/api/live-classes/${legacyMeet._id}/start`,
-    { method: "POST", token: instA.tokens.teacherTwo }
-  );
-  assert.equal(meetStart.status, 200);
-  assert.equal(
-    meetStart.data.data.meetingSession.meetingUri,
-    "https://meet.google.com/his-tori-cal"
-  );
+    const endRes = await apiRequest(instA.institute, `/api/live-classes/${lc.id}/end`, {
+      method: "POST",
+      token: instA.tokens.admin,
+    });
+    assert.equal(endRes.status, 200);
 
-  // Legacy Jitsi remains readable
-  const jitsiDetail = await apiRequest(
-    instA.institute,
-    `/api/live-classes/${legacyJitsi._id}`,
-    { token: instA.tokens.teacherTwo }
-  );
-  assert.equal(jitsiDetail.status, 200);
-  assert.equal(jitsiDetail.data.data.liveClass.provider, "jitsi");
-
-  // Cross-institute access denied (404) & cross-institute user references rejected
-  const crossDetail = await apiRequest(
-    instB.institute,
-    `/api/live-classes/${legacyMeet._id}`,
-    { token: instB.tokens.admin }
-  );
-  assert.equal(crossDetail.status, 404);
+    const crossDetail = await apiRequest(instB.institute, `/api/live-classes/${lc.id}`, {
+      token: instB.tokens.admin,
+    });
+    assert.equal(crossDetail.status, 404);
+  }
 
   const crossRefCreate = await apiRequest(instA.institute, "/api/live-classes", {
     method: "POST",

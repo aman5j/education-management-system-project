@@ -1,6 +1,6 @@
 import { LiveClassPolicyError } from "./liveClassErrors.js";
 
-export const LIVE_CLASS_MEETING_MODES = Object.freeze(["manual", "provider"]);
+export const LIVE_CLASS_MEETING_MODES = Object.freeze(["manual"]);
 
 export const LIVE_CLASS_MEETING_PLATFORMS = Object.freeze([
   "google_meet",

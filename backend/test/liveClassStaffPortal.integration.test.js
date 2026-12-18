@@ -32,10 +32,6 @@ process.env.JWT_ACCESS_SECRET = `access-${runId}-${crypto.randomBytes(20).toStri
 process.env.JWT_REFRESH_SECRET = `refresh-${runId}-${crypto.randomBytes(20).toString("hex")}`;
 process.env.JWT_ACCESS_EXPIRES_IN = "15m";
 process.env.JWT_REFRESH_EXPIRES_IN = "1h";
-process.env.GOOGLE_OAUTH_CLIENT_ID = "test-google-client-id.apps.googleusercontent.com";
-process.env.GOOGLE_OAUTH_CLIENT_SECRET = "test-google-client-secret";
-process.env.GOOGLE_OAUTH_REDIRECT_URI = "http://127.0.0.1:5000/api/integrations/google-meet/oauth/callback";
-process.env.GOOGLE_OAUTH_TOKEN_ENCRYPTION_KEY = crypto.randomBytes(32).toString("hex");
 delete process.env.EMS_DEV_INSTITUTE_ID;
 
 const originalFetch = globalThis.fetch;
@@ -52,8 +48,6 @@ let Course;
 let Batch;
 let Student;
 let LiveClass;
-let GoogleMeetIntegration;
-let encryptToken;
 let PERMISSIONS;
 
 let bundleA;
@@ -280,18 +274,6 @@ const makeInstituteBundle = async (key) => {
     student: await login(institute, studentUser.email, password, "student"),
   };
 
-  const encrypted = encryptToken(`1//refresh-staff-${key}`, { instituteId });
-  await GoogleMeetIntegration.create({
-    instituteId,
-    status: "connected",
-    connectedGoogleEmail: `host-staff-${key}@test.invalid`,
-    connectedGoogleSub: `sub-staff-${key}`,
-    grantedScopes: ["https://www.googleapis.com/auth/meetings.space.created"],
-    ...encrypted,
-    connectedBy: adminUser._id,
-    connectedAt: new Date(),
-  });
-
   return {
     institute,
     adminUser,
@@ -320,38 +302,7 @@ before(async () => {
   Batch = (await import("../src/models/Batch.js")).default;
   Student = (await import("../src/models/Student.js")).default;
   LiveClass = (await import("../src/models/LiveClass.js")).default;
-  GoogleMeetIntegration = (await import("../src/models/GoogleMeetIntegration.js")).default;
-  ({ encryptToken } = await import("../src/services/liveClass/tokenCrypto.service.js"));
   ({ PERMISSIONS } = await import("../src/constants/permissions.js"));
-
-  globalThis.fetch = async (url, options) => {
-    const target = String(url);
-    if (target.startsWith("https://oauth2.googleapis.com/token")) {
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({ access_token: "ya29.staff-test-token" });
-        },
-      };
-    }
-    if (target.startsWith("https://meet.googleapis.com/v2/spaces")) {
-      spaceSeq += 1;
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({
-            name: `spaces/staffSpace${spaceSeq}`,
-            meetingUri: `https://meet.google.com/xyz-uvwx-00${spaceSeq}`,
-            meetingCode: `xyz-uvwx-00${spaceSeq}`,
-            config: { accessType: "TRUSTED" },
-          });
-        },
-      };
-    }
-    return originalFetch(url, options);
-  };
 
   await Promise.all([
     LiveClass.syncIndexes(),
@@ -424,7 +375,7 @@ test("academic-options works for Live Classes staff without courses.view/batches
 });
 
 test("Staff Portal authorization, own-class vs other-faculty scoping, manage permissions, and cross-institute isolation", async () => {
-  // Legacy Google Meet class assigned to staffViewOnly preserves legacy facultyId scoping
+  // Manual class hosted by staffViewOnly for own-class scoping verification
   const classForViewStaffDoc = await LiveClass.create({
     instituteId: bundleA.institute._id,
     title: "Assigned to View Staff",
@@ -435,13 +386,10 @@ test("Staff Portal authorization, own-class vs other-faculty scoping, manage per
     scheduledStartAt: new Date("2026-12-30T09:00:00.000Z"),
     scheduledEndAt: new Date("2026-12-30T10:00:00.000Z"),
     status: "Scheduled",
-    provider: "google_meet",
-    googleMeet: {
-      spaceName: "spaces/staffPortalViewLegacy1",
-      meetingUri: "https://meet.google.com/stf-view-001",
-      provisioningStatus: "ready",
-    },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/stf-view-001",
+    createdBy: bundleA.staffViewOnly._id,
   });
   const classForViewStaff = { id: String(classForViewStaffDoc._id) };
 

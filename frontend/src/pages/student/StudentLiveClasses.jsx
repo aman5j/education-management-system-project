@@ -30,7 +30,6 @@ import {
   formatScheduleDateTime,
   getResponseData,
   getStatusClassName,
-  isManualLiveClass,
   openMeetingUrlSafe,
 } from "../admin/liveClasses/liveClassHelpers";
 import "../../styles/LiveClasses.css";
@@ -405,13 +404,11 @@ export default function StudentLiveClasses() {
           <div className="slc-cards">
             {liveClasses.map((item) => {
               const loadingThis = detailLoadingId === item.id;
-              const manualClass = isManualLiveClass(item);
               const platformLabel = formatMeetingPlatformLabel(item);
               const canJoinClass =
                 typeof item.canJoin === "boolean"
                   ? item.canJoin
-                  : item.status === "Live" &&
-                    (manualClass || item.provider === "google_meet");
+                  : item.status === "Live";
 
               return (
                 <article key={item.id} className="slc-card">
@@ -674,9 +671,7 @@ export default function StudentLiveClasses() {
             <div className="lc-modal-foot">
               {(typeof selectedClass.canJoin === "boolean"
                 ? selectedClass.canJoin
-                : selectedClass.status === "Live" &&
-                  (isManualLiveClass(selectedClass) ||
-                    selectedClass.provider === "google_meet")) && (
+                : selectedClass.status === "Live") && (
                   <button
                     type="button"
                     className="lc-btn lc-primary"

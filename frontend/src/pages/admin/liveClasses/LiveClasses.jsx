@@ -33,7 +33,6 @@ import {
   getLiveClasses,
   joinLiveClass,
   moveLiveClassToDraft,
-  provisionLiveClassMeeting,
   scheduleLiveClass,
   startLiveClass,
   updateLiveClass,
@@ -58,11 +57,9 @@ import {
   formatScheduleDateTime,
   getClassRowPermissions,
   getId,
-  getProvisioningMeta,
   getResponseData,
   getStartWindowState,
   getStatusClassName,
-  isManualLiveClass,
   openMeetingUrlSafe,
 } from "./liveClassHelpers";
 import "../../../styles/LiveClasses.css";
@@ -348,19 +345,6 @@ export default function LiveClasses() {
         throw new Error("Unable to schedule live class before starting.");
       }
 
-      if (!isManualLiveClass(savedClass)) {
-        if (savedClass.meetingProvisioning?.status !== "ready") {
-          const provRes = await provisionLiveClassMeeting(savedClass.id);
-          savedClass = getResponseData(provRes)?.liveClass || savedClass;
-        }
-
-        if (savedClass.meetingProvisioning?.status !== "ready") {
-          throw new Error(
-            "Google Meet space is not ready yet. The class remains Scheduled."
-          );
-        }
-      }
-
       const startRes = await startLiveClass(savedClass.id);
       const startData = getResponseData(startRes);
       const targetClass = startData?.liveClass || savedClass;
@@ -393,38 +377,6 @@ export default function LiveClasses() {
     try {
       await scheduleLiveClass(item.id);
       notification.success("Live class scheduled successfully.");
-      await loadLiveClasses();
-    } catch (error) {
-      notification.error(getApiErrorMessage(error));
-      await loadLiveClasses();
-    } finally {
-      setActionId("");
-    }
-  };
-
-  const handleProvisionMeeting = async (item) => {
-    const provStatus = item?.meetingProvisioning?.status || "not_started";
-    const isUnknown = provStatus === "unknown";
-
-    if (isUnknown) {
-      const confirmed = await notification.confirm({
-        title: "Recover Google Meet Space?",
-        text: "The previous Google Meet creation attempt timed out or ended with an uncertain outcome. Continuing may create a new Google Meet space while leaving an orphaned space in your Google account. Proceed with recovery?",
-        confirmText: "Recover & Create Space",
-        cancelText: "Cancel",
-        icon: "warning",
-      });
-
-      if (!confirmed) return;
-    }
-
-    setActionId(item.id);
-    try {
-      await provisionLiveClassMeeting(
-        item.id,
-        isUnknown ? { confirmOrphanRisk: true } : {}
-      );
-      notification.success("Google Meet space provisioned successfully.");
       await loadLiveClasses();
     } catch (error) {
       notification.error(getApiErrorMessage(error));
@@ -845,36 +797,17 @@ export default function LiveClasses() {
                 {liveClasses.map((item) => {
                   const busy = actionId === item.id;
                   const editable = ["Draft", "Scheduled"].includes(item.status);
-                  const manualClass = isManualLiveClass(item);
                   const platformLabel = formatMeetingPlatformLabel(item);
-                  const provMeta = getProvisioningMeta(item);
-                  const isLegacyGoogleMeet =
-                    !manualClass && item.provider === "google_meet";
-                  const isLegacyGoogleMeetScheduled =
-                    isLegacyGoogleMeet && item.status === "Scheduled";
                   const startWindow = getStartWindowState(item);
                   const rowPerms = getClassRowPermissions(user, item);
                   const canStartMeet =
                     rowPerms.canStartClass &&
                     item.status === "Scheduled" &&
-                    startWindow.canStart &&
-                    (manualClass ||
-                      (isLegacyGoogleMeet && provMeta.status === "ready"));
+                    startWindow.canStart;
                   const canJoinMeet =
-                    rowPerms.canJoinClass &&
-                    item.status === "Live" &&
-                    (manualClass ||
-                      (isLegacyGoogleMeet && provMeta.status === "ready"));
+                    rowPerms.canJoinClass && item.status === "Live";
                   const canEndMeet =
                     rowPerms.canEndClass && item.status === "Live";
-                  const canRetryProvision =
-                    rowPerms.canManageClass &&
-                    isLegacyGoogleMeetScheduled &&
-                    ["not_started", "failed"].includes(provMeta.status);
-                  const canRecoverProvision =
-                    user?.role === "admin" &&
-                    isLegacyGoogleMeetScheduled &&
-                    provMeta.status === "unknown";
 
                   return (
                     <tr key={item.id}>
@@ -938,19 +871,7 @@ export default function LiveClasses() {
                             {platformLabel}
                           </span>
                         </div>
-                        {manualClass ? (
-                          <small className="lc-sub">Manual Link</small>
-                        ) : (
-                          <small
-                            className={`lc-prov-badge ${provMeta.className}`}
-                            style={{ marginTop: 4 }}
-                            title={
-                              item.meetingProvisioning?.lastErrorMessage || ""
-                            }
-                          >
-                            {provMeta.label}
-                          </small>
-                        )}
+                        <small className="lc-sub">Manual Link</small>
                       </td>
 
                       <td>
@@ -994,28 +915,6 @@ export default function LiveClasses() {
                               disabled={busy}
                             >
                               <FiRotateCcw /> Draft
-                            </button>
-                          )}
-
-                          {canRetryProvision && (
-                            <button
-                              type="button"
-                              className="tablebtn pending"
-                              onClick={() => handleProvisionMeeting(item)}
-                              disabled={busy}
-                            >
-                              <FiRefreshCw /> Retry Meet
-                            </button>
-                          )}
-
-                          {canRecoverProvision && (
-                            <button
-                              type="button"
-                              className="tablebtn pending"
-                              onClick={() => handleProvisionMeeting(item)}
-                              disabled={busy}
-                            >
-                              <FiRefreshCw /> Recover Meet
                             </button>
                           )}
 

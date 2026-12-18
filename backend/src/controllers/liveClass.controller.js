@@ -16,28 +16,17 @@ import {
   listLiveClassesService,
   listStudentLiveClassesService,
   moveLiveClassToDraftService,
-  retryLiveClassProvisioningService,
   scheduleLiveClassService,
   startLiveClassService,
   updateLiveClassService,
 } from "../services/liveClass/liveClass.service.js";
-import { GoogleMeetClientError } from "../services/liveClass/googleMeetClient.service.js";
-import { GoogleOAuthError } from "../services/liveClass/googleOAuth.service.js";
 import {
   LiveClassPolicyError,
   requireTrustedInstituteId,
 } from "../services/liveClass/liveClassPolicy.service.js";
-import { LiveClassProviderError } from "../services/liveClass/providerAdapter.js";
-import { TokenCryptoError } from "../services/liveClass/tokenCrypto.service.js";
 
 const handleLiveClassError = (res, error, next) => {
-  if (
-    error instanceof LiveClassPolicyError ||
-    error instanceof LiveClassProviderError ||
-    error instanceof GoogleMeetClientError ||
-    error instanceof GoogleOAuthError ||
-    error instanceof TokenCryptoError
-  ) {
+  if (error instanceof LiveClassPolicyError) {
     return res.status(error.statusCode || 400).json({
       success: false,
       message: error.message,
@@ -281,26 +270,6 @@ export const cancelLiveClass = async (req, res, next) => {
   }
 };
 
-export const provisionLiveClassMeeting = async (req, res, next) => {
-  try {
-    const instituteId = requireTrustedInstituteId(req);
-    const liveClass = await retryLiveClassProvisioningService({
-      instituteId,
-      user: req.user,
-      liveClassId: req.params.id,
-      confirmOrphanRisk: req.body?.confirmOrphanRisk === true,
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: "Google Meet space provisioned successfully.",
-      data: { liveClass },
-    });
-  } catch (error) {
-    return handleLiveClassError(res, error, next);
-  }
-};
-
 export const startLiveClass = async (req, res, next) => {
   try {
     const instituteId = requireTrustedInstituteId(req);
@@ -353,9 +322,7 @@ export const endLiveClass = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       message:
-        liveClass.meetingMode === "manual"
-          ? "Live class marked as completed in EMS. Note: ending the EMS session does not terminate the external meeting."
-          : "Live class marked as completed in EMS. Note: ending the EMS session does not disconnect an ongoing Google Meet call.",
+        "Live class marked as completed in EMS. Note: ending the EMS session does not terminate the external meeting.",
       data: { liveClass },
     });
   } catch (error) {

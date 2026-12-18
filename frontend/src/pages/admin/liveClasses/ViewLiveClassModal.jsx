@@ -6,28 +6,18 @@ import {
   formatHostSummary,
   formatMeetingPlatformLabel,
   formatScheduleDateTime,
-  getProvisioningMeta,
   getStatusClassName,
-  isManualLiveClass,
 } from "./liveClassHelpers";
 
 export default function ViewLiveClassModal({ liveClass, onClose }) {
   if (!liveClass) return null;
 
-  const manualClass = isManualLiveClass(liveClass);
   const platformLabel = formatMeetingPlatformLabel(liveClass);
-  const provMeta = getProvisioningMeta(liveClass);
   const courseList =
     Array.isArray(liveClass.courses) && liveClass.courses.length > 0
       ? liveClass.courses
       : liveClass.course
         ? [liveClass.course]
-        : [];
-  const conductorList =
-    Array.isArray(liveClass.conductors) && liveClass.conductors.length > 0
-      ? liveClass.conductors
-      : liveClass.faculty
-        ? [liveClass.faculty]
         : [];
 
   return (
@@ -101,13 +91,7 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
             </div>
 
             <div className="lc-detail-item">
-              <span>
-                {manualClass
-                  ? "Assigned Faculty"
-                  : conductorList.length > 1
-                    ? "Conductors"
-                    : "Conductor"}
-              </span>
+              <span>Assigned Faculty</span>
               <strong>{formatConductorSummary(liveClass)}</strong>
             </div>
 
@@ -141,30 +125,14 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
             )}
 
             <div className="lc-detail-item">
-              <span>{manualClass ? "Meeting Platform" : "Video Provider"}</span>
+              <span>Meeting Platform</span>
               <strong>{platformLabel}</strong>
             </div>
 
-            {manualClass ? (
-              <div className="lc-detail-item">
-                <span>Meeting Mode</span>
-                <strong>Manual Meeting Link</strong>
-              </div>
-            ) : (
-              <div className="lc-detail-item">
-                <span>Meeting Space Status</span>
-                <div>
-                  <span className={`lc-prov-badge ${provMeta.className}`}>
-                    {provMeta.label}
-                  </span>
-                  {liveClass.meetingProvisioning?.lastErrorMessage && (
-                    <p style={{ marginTop: 6, color: "#b42318", fontSize: 12 }}>
-                      {liveClass.meetingProvisioning.lastErrorMessage}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
+            <div className="lc-detail-item">
+              <span>Meeting Mode</span>
+              <strong>Manual Meeting Link</strong>
+            </div>
 
             <div className="lc-detail-item is-full">
               <span>Last Updated</span>

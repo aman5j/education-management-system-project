@@ -32,20 +32,11 @@ process.env.JWT_ACCESS_SECRET = `access-${runId}-${crypto.randomBytes(20).toStri
 process.env.JWT_REFRESH_SECRET = `refresh-${runId}-${crypto.randomBytes(20).toString("hex")}`;
 process.env.JWT_ACCESS_EXPIRES_IN = "15m";
 process.env.JWT_REFRESH_EXPIRES_IN = "1h";
-process.env.GOOGLE_OAUTH_CLIENT_ID = "test-google-client-id.apps.googleusercontent.com";
-process.env.GOOGLE_OAUTH_CLIENT_SECRET = "test-google-client-secret";
-process.env.GOOGLE_OAUTH_REDIRECT_URI =
-  "http://127.0.0.1:5000/api/integrations/google-meet/oauth/callback";
-process.env.GOOGLE_OAUTH_TOKEN_ENCRYPTION_KEY = crypto
-  .randomBytes(32)
-  .toString("hex");
 process.env.LIVE_CLASS_START_EARLY_MINUTES = "15";
 process.env.LIVE_CLASS_START_LATE_GRACE_MINUTES = "0";
 delete process.env.EMS_DEV_INSTITUTE_ID;
 
 const originalFetch = globalThis.fetch;
-let spaceSeq = 0;
-let googleCreateCalls = 0;
 
 let mongoose;
 let server;
@@ -58,8 +49,6 @@ let Course;
 let Batch;
 let Student;
 let LiveClass;
-let GoogleMeetIntegration;
-let encryptToken;
 let PERMISSIONS;
 
 let bundleA;
@@ -248,18 +237,6 @@ const makeInstituteBundle = async (key) => {
     status: "Ongoing",
   });
 
-  const encrypted = encryptToken(`1//refresh-fac-${key}`, { instituteId });
-  await GoogleMeetIntegration.create({
-    instituteId,
-    status: "connected",
-    connectedGoogleEmail: `host-fac-${key}@test.invalid`,
-    connectedGoogleSub: `sub-fac-${key}`,
-    grantedScopes: ["https://www.googleapis.com/auth/meetings.space.created"],
-    ...encrypted,
-    connectedBy: adminUser._id,
-    connectedAt: new Date(),
-  });
-
   const tokens = {
     admin: await login(institute, adminUser.email, password, "admin"),
     staffViewOnly: await login(institute, staffViewOnly.email, password, "staff"),
@@ -297,43 +274,7 @@ before(async () => {
   Batch = (await import("../src/models/Batch.js")).default;
   Student = (await import("../src/models/Student.js")).default;
   LiveClass = (await import("../src/models/LiveClass.js")).default;
-  GoogleMeetIntegration = (
-    await import("../src/models/GoogleMeetIntegration.js")
-  ).default;
-  ({ encryptToken } = await import(
-    "../src/services/liveClass/tokenCrypto.service.js"
-  ));
   ({ PERMISSIONS } = await import("../src/constants/permissions.js"));
-
-  globalThis.fetch = async (url, options) => {
-    const target = String(url);
-    if (target.startsWith("https://oauth2.googleapis.com/token")) {
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({ access_token: "ya29.faculty-ops-token" });
-        },
-      };
-    }
-    if (target.startsWith("https://meet.googleapis.com/v2/spaces")) {
-      googleCreateCalls += 1;
-      spaceSeq += 1;
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify({
-            name: `spaces/facOpsSpace${spaceSeq}`,
-            meetingUri: `https://meet.google.com/fac-ops0-00${spaceSeq}`,
-            meetingCode: `fac-ops0-00${spaceSeq}`,
-            config: { accessType: "TRUSTED" },
-          });
-        },
-      };
-    }
-    return originalFetch(url, options);
-  };
 
   await Promise.all([
     LiveClass.syncIndexes(),
@@ -341,7 +282,6 @@ before(async () => {
     Subject.syncIndexes(),
     Batch.syncIndexes(),
     Student.syncIndexes(),
-    GoogleMeetIntegration.syncIndexes(),
   ]);
 
   const app = (await import("../src/app.js")).default;
@@ -364,7 +304,7 @@ after(async () => {
   }
 });
 
-test("1-5 & 11-12. Faculty visibility, ownership scoping, student/cross-institute isolation, and meetingUri protection", async () => {
+test("1-5 & 11-12. Faculty visibility, ownership scoping, student/cross-institute isolation, and meetingUrl protection", async () => {
   const nowMs = Date.now();
   const classForFac1 = await LiveClass.create({
     instituteId: bundleA.institute._id,
@@ -376,16 +316,10 @@ test("1-5 & 11-12. Faculty visibility, ownership scoping, student/cross-institut
     scheduledStartAt: new Date(nowMs + 5 * 60 * 1000),
     scheduledEndAt: new Date(nowMs + 65 * 60 * 1000),
     status: "Scheduled",
-    provider: "google_meet",
-    googleMeet: {
-      spaceName: "spaces/fac1ReadySpace",
-      meetingUri: "https://meet.google.com/aaa-fac1-001",
-      meetingCode: "aaa-fac1-001",
-      accessType: "TRUSTED",
-      provisioningStatus: "ready",
-      provisionedAt: new Date(),
-    },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/aaa-fac1-001",
+    createdBy: bundleA.facultyOne._id,
   });
 
   const classForFac2 = await LiveClass.create({
@@ -397,16 +331,10 @@ test("1-5 & 11-12. Faculty visibility, ownership scoping, student/cross-institut
     scheduledStartAt: new Date(nowMs + 5 * 60 * 1000),
     scheduledEndAt: new Date(nowMs + 65 * 60 * 1000),
     status: "Scheduled",
-    provider: "google_meet",
-    googleMeet: {
-      spaceName: "spaces/fac2ReadySpace",
-      meetingUri: "https://meet.google.com/bbb-fac2-002",
-      meetingCode: "bbb-fac2-002",
-      accessType: "TRUSTED",
-      provisioningStatus: "ready",
-      provisionedAt: new Date(),
-    },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "zoom",
+    meetingUrl: "https://zoom.us/j/222333444",
+    createdBy: bundleA.facultyTwo._id,
   });
 
   // 1. Assigned faculty views own class; never receives meetingUri in list/detail
@@ -442,7 +370,7 @@ test("1-5 & 11-12. Faculty visibility, ownership scoping, student/cross-institut
   assert.equal(fac2StartOther.status, 403);
   assert.ok(!JSON.stringify(fac2StartOther.data).includes("meet.google.com"));
 
-  // View-only staff (assigned to them? test even if assigned!) cannot start/join/end
+  // View-only staff cannot start/join/end even when hosting
   const classForViewStaff = await LiveClass.create({
     instituteId: bundleA.institute._id,
     title: "View Only Staff Class",
@@ -452,13 +380,10 @@ test("1-5 & 11-12. Faculty visibility, ownership scoping, student/cross-institut
     scheduledStartAt: new Date(nowMs + 5 * 60 * 1000),
     scheduledEndAt: new Date(nowMs + 65 * 60 * 1000),
     status: "Scheduled",
-    provider: "google_meet",
-    googleMeet: {
-      spaceName: "spaces/viewOnlyReadySpace",
-      meetingUri: "https://meet.google.com/ccc-view-003",
-      provisioningStatus: "ready",
-    },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/ccc-view-003",
+    createdBy: bundleA.staffViewOnly._id,
   });
 
   const viewStaffStartRes = await apiRequest(
@@ -514,32 +439,36 @@ test("1-5 & 11-12. Faculty visibility, ownership scoping, student/cross-institut
   }
 });
 
-test("6-10 & 13-15. Start window, unprovisioned guard, actualStartedAt, concurrent Start, Join/Rejoin, End, and Completed restart block", async () => {
+test("6-10 & 13-15. Start window, missing URL guard, actualStartedAt, concurrent Start, Join/Rejoin, End, and Completed restart block", async () => {
   const nowMs = Date.now();
-  const baseCreatesBefore = googleCreateCalls;
 
-  // 6. Unprovisioned class cannot start
-  const unprovisioned = await LiveClass.create({
+  // 6. Missing manual meeting URL cannot start
+  const missingUrlClass = await LiveClass.create({
     instituteId: bundleA.institute._id,
-    title: "Unprovisioned Class",
+    title: "Missing URL Class",
     course_id: bundleA.course._id,
     batch_id: bundleA.batch._id,
     facultyId: bundleA.facultyOne._id,
     scheduledStartAt: new Date(nowMs + 5 * 60 * 1000),
     scheduledEndAt: new Date(nowMs + 65 * 60 * 1000),
     status: "Scheduled",
-    provider: "google_meet",
-    googleMeet: { provisioningStatus: "not_started" },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/tmp-will-unset",
+    createdBy: bundleA.facultyOne._id,
   });
+  await LiveClass.collection.updateOne(
+    { _id: missingUrlClass._id },
+    { $unset: { meetingUrl: "" } }
+  );
 
-  const unprovStartRes = await apiRequest(
+  const missingUrlStartRes = await apiRequest(
     bundleA.institute,
-    `/api/live-classes/${unprovisioned._id}/start`,
+    `/api/live-classes/${missingUrlClass._id}/start`,
     { method: "POST", token: bundleA.tokens.facultyOne }
   );
-  assert.equal(unprovStartRes.status, 409);
-  assert.equal(unprovStartRes.data.code, "GOOGLE_MEET_NOT_PROVISIONED");
+  assert.equal(missingUrlStartRes.status, 409);
+  assert.equal(missingUrlStartRes.data.code, "MEETING_URL_REQUIRED");
 
   // 7. Outside allowed time window (too early + expired)
   const tooEarlyClass = await LiveClass.create({
@@ -551,13 +480,10 @@ test("6-10 & 13-15. Start window, unprovisioned guard, actualStartedAt, concurre
     scheduledStartAt: new Date(nowMs + 3 * 60 * 60 * 1000),
     scheduledEndAt: new Date(nowMs + 4 * 60 * 60 * 1000),
     status: "Scheduled",
-    provider: "google_meet",
-    googleMeet: {
-      spaceName: "spaces/tooEarlySpace",
-      meetingUri: "https://meet.google.com/ear-ly00-001",
-      provisioningStatus: "ready",
-    },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/ear-ly00-001",
+    createdBy: bundleA.facultyOne._id,
   });
 
   const tooEarlyRes = await apiRequest(
@@ -578,13 +504,10 @@ test("6-10 & 13-15. Start window, unprovisioned guard, actualStartedAt, concurre
     scheduledStartAt: new Date(nowMs - 3 * 60 * 60 * 1000),
     scheduledEndAt: new Date(nowMs - 2 * 60 * 60 * 1000),
     status: "Scheduled",
-    provider: "google_meet",
-    googleMeet: {
-      spaceName: "spaces/expiredSpace",
-      meetingUri: "https://meet.google.com/exp-ired-001",
-      provisioningStatus: "ready",
-    },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/exp-ired-001",
+    createdBy: bundleA.facultyOne._id,
   });
 
   const expiredRes = await apiRequest(
@@ -605,15 +528,10 @@ test("6-10 & 13-15. Start window, unprovisioned guard, actualStartedAt, concurre
     scheduledStartAt: new Date(nowMs + 10 * 60 * 1000),
     scheduledEndAt: new Date(nowMs + 70 * 60 * 1000),
     status: "Scheduled",
-    provider: "google_meet",
-    googleMeet: {
-      spaceName: "spaces/lifecycleReadySpace",
-      meetingUri: "https://meet.google.com/lif-ecyc-001",
-      meetingCode: "lif-ecyc-001",
-      accessType: "TRUSTED",
-      provisioningStatus: "ready",
-    },
-    createdBy: bundleA.adminUser._id,
+    meetingMode: "manual",
+    meetingPlatform: "google_meet",
+    meetingUrl: "https://meet.google.com/lif-ecyc-001",
+    createdBy: bundleA.facultyOne._id,
   });
 
   // Cannot join or end before starting
@@ -657,11 +575,9 @@ test("6-10 & 13-15. Start window, unprovisioned guard, actualStartedAt, concurre
     startB.data.data.liveClass.actualStartedAt
   );
   assert.equal(
-    startA.data.data.meetingSession.meetingUri,
+    startA.data.data.meetingSession.meetingUrl,
     "https://meet.google.com/lif-ecyc-001"
   );
-  assert.ok(!JSON.stringify(startA.data).includes("1//refresh-fac-a"));
-  assert.ok(!JSON.stringify(startA.data).includes("ya29.faculty-ops-token"));
 
   const originalStartedAt = startA.data.data.liveClass.actualStartedAt;
 
@@ -679,7 +595,7 @@ test("6-10 & 13-15. Start window, unprovisioned guard, actualStartedAt, concurre
     originalStartedAt
   );
 
-  // 10. Authorized faculty & manager can rejoin via POST /join without creating new Meet space
+  // 10. Authorized faculty & manager can rejoin via POST /join
   const joinRes = await apiRequest(
     bundleA.institute,
     `/api/live-classes/${lifecycleClass._id}/join`,
@@ -687,10 +603,9 @@ test("6-10 & 13-15. Start window, unprovisioned guard, actualStartedAt, concurre
   );
   assert.equal(joinRes.status, 200);
   assert.equal(
-    joinRes.data.data.meetingSession.meetingUri,
+    joinRes.data.data.meetingSession.meetingUrl,
     "https://meet.google.com/lif-ecyc-001"
   );
-  assert.equal(googleCreateCalls, baseCreatesBefore);
 
   // Admin can also join an active Live class
   const adminJoinRes = await apiRequest(
@@ -700,7 +615,7 @@ test("6-10 & 13-15. Start window, unprovisioned guard, actualStartedAt, concurre
   );
   assert.equal(adminJoinRes.status, 200);
 
-  // 13. End sets actualEndedAt, preserves actualStartedAt, never leaks meetingUri
+  // 13. End sets actualEndedAt, preserves actualStartedAt, never leaks meetingUrl
   const endRes = await apiRequest(
     bundleA.institute,
     `/api/live-classes/${lifecycleClass._id}/end`,
@@ -740,42 +655,4 @@ test("6-10 & 13-15. Start window, unprovisioned guard, actualStartedAt, concurre
   );
   assert.equal(joinCompletedRes.status, 400);
   assert.equal(joinCompletedRes.data.code, "LIVE_CLASS_ALREADY_COMPLETED");
-});
-
-test("16. Existing Jitsi compatibility preserved while rejecting Google Meet faculty start/join", async () => {
-  const nowMs = Date.now();
-  const legacyJitsi = await LiveClass.create({
-    instituteId: bundleA.institute._id,
-    title: "Legacy Jitsi Class",
-    course_id: bundleA.course._id,
-    batch_id: bundleA.batch._id,
-    facultyId: bundleA.facultyOne._id,
-    scheduledStartAt: new Date(nowMs + 5 * 60 * 1000),
-    scheduledEndAt: new Date(nowMs + 65 * 60 * 1000),
-    status: "Scheduled",
-    provider: "jitsi",
-    providerRoomId: `ems_lc_${crypto.randomBytes(16).toString("hex")}`,
-    createdBy: bundleA.adminUser._id,
-  });
-
-  // Read works cleanly
-  const detailRes = await apiRequest(
-    bundleA.institute,
-    `/api/live-classes/${legacyJitsi._id}`,
-    { token: bundleA.tokens.facultyOne }
-  );
-  assert.equal(detailRes.status, 200);
-  assert.equal(detailRes.data.data.liveClass.provider, "jitsi");
-
-  // Starting Jitsi via Google Meet endpoint rejects safely
-  const startJitsiRes = await apiRequest(
-    bundleA.institute,
-    `/api/live-classes/${legacyJitsi._id}/start`,
-    { method: "POST", token: bundleA.tokens.facultyOne }
-  );
-  assert.equal(startJitsiRes.status, 400);
-  assert.equal(
-    startJitsiRes.data.code,
-    "UNSUPPORTED_PROVIDER_FOR_GOOGLE_MEET_SESSION"
-  );
 });

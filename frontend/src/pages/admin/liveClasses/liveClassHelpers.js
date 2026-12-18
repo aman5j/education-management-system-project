@@ -150,16 +150,6 @@ export const getEffectiveConductorIds = (item) => {
   return uniqueIds([primaryId, ...list].filter(Boolean));
 };
 
-export const isManualLiveClass = (item) => {
-  if (!item) return true;
-  if (item.meetingMode === "manual") return true;
-  if (item.meetingMode === "provider") return false;
-  if (item.provider === "google_meet" || item.provider === "jitsi") {
-    return false;
-  }
-  return true;
-};
-
 export const getMeetingPlatformOption = (platform) =>
   MEETING_PLATFORM_OPTIONS.find((option) => option.value === platform) ||
   MEETING_PLATFORM_OPTIONS[0];
@@ -173,9 +163,7 @@ export const buildFormStateFromLiveClass = (editingClass) => {
       editingClass.meetingPlatform
     )
       ? editingClass.meetingPlatform
-      : VALID_PLATFORM_VALUES.has(editingClass.provider)
-        ? editingClass.provider
-        : LIVE_CLASS_PLATFORMS.GOOGLE_MEET;
+      : LIVE_CLASS_PLATFORMS.GOOGLE_MEET;
 
     return {
       title: editingClass.title || "",
@@ -333,71 +321,52 @@ export const validateAndBuildLiveClassPayload = (
   const subject_id = form.subject_id ? String(form.subject_id).trim() : null;
   const batch_id = form.batch_id ? String(form.batch_id).trim() : null;
 
-  const manualClass = isManualLiveClass(editingClass);
-  const selfId = currentUserId ? String(currentUserId) : "";
+  const meetingPlatform = String(form.meetingPlatform || "").trim();
+  if (!VALID_PLATFORM_VALUES.has(meetingPlatform)) {
+    return {
+      error: "Please select a valid meeting platform.",
+    };
+  }
 
-  let meetingPlatformPayload;
+  const meetingUrl =
+    typeof form.meetingUrl === "string" ? form.meetingUrl.trim() : "";
+
+  if (!editingClass && !meetingUrl) {
+    return {
+      error: "Meeting URL is required.",
+    };
+  }
+
   let meetingUrlPayload;
+  if (meetingUrl) {
+    let parsed = null;
+    try {
+      parsed = new URL(meetingUrl);
+    } catch {
+      parsed = null;
+    }
 
-  if (manualClass) {
-    const meetingPlatform = String(form.meetingPlatform || "").trim();
-    if (!VALID_PLATFORM_VALUES.has(meetingPlatform)) {
+    if (
+      !parsed ||
+      parsed.protocol !== "https:" ||
+      !parsed.hostname ||
+      parsed.username ||
+      parsed.password
+    ) {
       return {
-        error: "Please select a valid meeting platform.",
+        error:
+          "Please enter a valid HTTPS meeting URL without embedded credentials.",
       };
     }
 
-    const meetingUrl =
-      typeof form.meetingUrl === "string" ? form.meetingUrl.trim() : "";
-
-    if (!editingClass && !meetingUrl) {
-      return {
-        error: "Meeting URL is required.",
-      };
-    }
-
-    if (meetingUrl) {
-      let parsed = null;
-      try {
-        parsed = new URL(meetingUrl);
-      } catch {
-        parsed = null;
-      }
-
-      if (
-        !parsed ||
-        parsed.protocol !== "https:" ||
-        !parsed.hostname ||
-        parsed.username ||
-        parsed.password
-      ) {
-        return {
-          error:
-            "Please enter a valid HTTPS meeting URL without embedded credentials.",
-        };
-      }
-
-      meetingUrlPayload = meetingUrl;
-    }
-
-    meetingPlatformPayload = meetingPlatform;
+    meetingUrlPayload = meetingUrl;
   }
 
   const effectiveConductorIds = canAssignOthers
     ? uniqueIds(form.conductorIds || [])
-    : manualClass
-      ? editingClass
-        ? getEffectiveConductorIds(editingClass)
-        : []
-      : selfId
-        ? [selfId]
-        : uniqueIds(form.conductorIds || []);
-
-  if (!manualClass && effectiveConductorIds.length === 0) {
-    return {
-      error: "Please select at least one conductor for this live class.",
-    };
-  }
+    : editingClass
+      ? getEffectiveConductorIds(editingClass)
+      : [];
 
   if (!form.scheduledStartAt || !form.scheduledEndAt) {
     return {
@@ -471,23 +440,16 @@ export const validateAndBuildLiveClassPayload = (
     course_id: courseIds.length === 1 ? courseIds[0] : null,
     subject_id,
     batch_id,
-    ...(manualClass
+    meetingPlatform,
+    ...(meetingUrlPayload !== undefined
+      ? { meetingUrl: meetingUrlPayload }
+      : {}),
+    ...(canAssignOthers
       ? {
-          meetingPlatform: meetingPlatformPayload,
-          ...(meetingUrlPayload !== undefined
-            ? { meetingUrl: meetingUrlPayload }
-            : {}),
-          ...(canAssignOthers
-            ? {
-                conductorIds: effectiveConductorIds,
-                facultyId: effectiveConductorIds[0] || null,
-              }
-            : {}),
-        }
-      : {
           conductorIds: effectiveConductorIds,
-          facultyId: effectiveConductorIds[0],
-        }),
+          facultyId: effectiveConductorIds[0] || null,
+        }
+      : {}),
     scheduledStartAt: startDate.toISOString(),
     scheduledEndAt: endDate.toISOString(),
     ...(audiencePayload !== undefined ? { audience: audiencePayload } : {}),
@@ -524,13 +486,13 @@ export const isUserFacultyAttendeeForClass = (user, item) => {
   return false;
 };
 
-export const getViewerRoleMeta = (viewerRole, item = null) => {
+export const getViewerRoleMeta = (viewerRole) => {
   if (viewerRole === "host") {
     return { label: "Host", className: "is-host" };
   }
   if (viewerRole === "conductor") {
     return {
-      label: item && !isManualLiveClass(item) ? "Conductor" : "Assigned Faculty",
+      label: "Assigned Faculty",
       className: "is-conductor",
     };
   }
@@ -548,7 +510,6 @@ export const getClassRowPermissions = (user, item) => {
   const hasManageOwn = hasPermission(user, "live_classes.manage_own");
   const hasConduct = hasPermission(user, "live_classes.conduct");
   const hasJoin = hasPermission(user, "live_classes.join");
-  const manual = isManualLiveClass(item);
   const isHost = isUserHostForClass(user, item);
   const isConductor = isUserConductorForClass(user, item);
   const isAttendee = isUserFacultyAttendeeForClass(user, item);
@@ -559,8 +520,7 @@ export const getClassRowPermissions = (user, item) => {
       ? item.viewerCanManage
       : computedCanManageClass;
 
-  const computedCanConduct =
-    canManage || (hasConduct && (manual ? isHost || isConductor : isConductor));
+  const computedCanConduct = canManage || (hasConduct && isHost);
   const computedCanJoin =
     computedCanConduct || (hasJoin && isAttendee);
 
@@ -593,7 +553,6 @@ export const getClassRowPermissions = (user, item) => {
     canManage,
     hasManageOwn,
     canManageClass,
-    isManual: manual,
     isHost,
     isConductor,
     isAttendee,
@@ -702,49 +661,12 @@ export const getStatusClassName = (status) => {
   }
 };
 
-export const getProvisioningMeta = (item) => {
-  const status = item?.meetingProvisioning?.status || "not_started";
-  switch (status) {
-    case "ready":
-      return {
-        status,
-        label: "Ready",
-        className: "is-ready",
-      };
-    case "pending":
-      return {
-        status,
-        label: "Pending",
-        className: "is-pending",
-      };
-    case "failed":
-      return {
-        status,
-        label: "Failed",
-        className: "is-failed",
-      };
-    case "unknown":
-      return {
-        status,
-        label: "Outcome unknown",
-        className: "is-unknown",
-      };
-    default:
-      return {
-        status: "not_started",
-        label: "Not created",
-        className: "is-not-started",
-      };
-  }
-};
-
-export const formatProviderLabel = (provider) => {
-  if (provider === "google_meet") return "Google Meet";
-  if (provider === "zoom") return "Zoom";
-  if (provider === "microsoft_teams") return "Microsoft Teams";
-  if (provider === "other") return "Other";
-  if (provider === "jitsi") return "Jitsi";
-  return provider || "Google Meet";
+export const formatPlatformLabel = (platform) => {
+  if (platform === "google_meet") return "Google Meet";
+  if (platform === "zoom") return "Zoom";
+  if (platform === "microsoft_teams") return "Microsoft Teams";
+  if (platform === "other") return "Other";
+  return platform || "Manual Link";
 };
 
 export const formatMeetingPlatformLabel = (itemOrPlatform) => {
@@ -752,14 +674,10 @@ export const formatMeetingPlatformLabel = (itemOrPlatform) => {
     if (itemOrPlatform.meetingPlatformLabel) {
       return itemOrPlatform.meetingPlatformLabel;
     }
-    const platformKey =
-      itemOrPlatform.meetingPlatform || itemOrPlatform.provider || "";
-    if (!platformKey) {
-      return isManualLiveClass(itemOrPlatform) ? "Manual Link" : "Legacy";
-    }
-    return formatProviderLabel(platformKey);
+    const platformKey = itemOrPlatform.meetingPlatform || "";
+    return formatPlatformLabel(platformKey);
   }
-  return formatProviderLabel(itemOrPlatform);
+  return formatPlatformLabel(itemOrPlatform);
 };
 
 export const LIVE_CLASS_START_EARLY_MINUTES = 15;
