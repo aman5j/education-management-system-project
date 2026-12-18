@@ -112,8 +112,8 @@ const PaymentTable = ({
   );
 
   return (
-    <div className="plist">
-      <div className="plist-head">
+    <div className="common-card">
+      {/* <div className="plist-head">
         <div>
           <h2>Payment Records</h2>
           <span>
@@ -126,10 +126,10 @@ const PaymentTable = ({
           <span>All statuses, this page</span>
           <strong>{money(pageTotal)}</strong>
         </div>
-      </div>
+      </div> */}
 
-      <div className="plist-scroll">
-        <table className="plist-table">
+      <div className="common-table-wrapper">
+        <table className="common-table">
           <thead>
             <tr>
               <th>Student</th>
@@ -153,9 +153,8 @@ const PaymentTable = ({
                   .join(" ") || "—";
 
               const initials =
-                `${student?.firstName?.charAt(0) || ""}${
-                  student?.surname?.charAt(0) || ""
-                }`.toUpperCase() || "?";
+                `${student?.firstName?.charAt(0) || ""}${student?.surname?.charAt(0) || ""
+                  }`.toUpperCase() || "?";
 
               const tone =
                 [...name].reduce(
@@ -180,7 +179,7 @@ const PaymentTable = ({
                   className={`is-${status.toLowerCase()}`}
                 >
                   <td className="plist-main">
-                    <div className="plist-student">
+                    {/* <div className="plist-student">
                       <span className={`plist-avatar tone-${tone}`}>
                         {initials}
                       </span>
@@ -191,7 +190,21 @@ const PaymentTable = ({
                           Roll No: {student?.rollNo || "—"}
                         </small>
                       </div>
-                    </div>
+                    </div> */}
+
+                    <div class="student-name-cell">
+                      
+                      <div class="student-avatar-wrapper">
+                        <div class="student-avatar student-avatar-placeholder">
+                          {initials}
+                        </div>
+                        
+                        </div>
+                        <div>
+                          <strong>{name}</strong>
+                          Roll No: {student?.rollNo || "—"}</div>
+                          </div>
+
                   </td>
 
                   <td data-label="Course">
@@ -202,17 +215,17 @@ const PaymentTable = ({
                     </span>
                   </td>
 
-                  <td data-label="Receipt">
+                  <td className="whitespacewrap" data-label="Receipt">
                     <div>
                       <span className="plist-receipt">
                         {receipt}
                       </span>
 
-                      <small>
+                     
                         {formatDate(payment.payment_date)}
                         {dayLabel(payment.payment_date) &&
                           ` · ${dayLabel(payment.payment_date)}`}
-                      </small>
+                     
                     </div>
                   </td>
 
@@ -252,18 +265,18 @@ const PaymentTable = ({
                       {canManagePayments && (
                         <Link
                           to={`${basePath}/payments/${payment._id}/edit`}
-                          className="edit"
+                          className="tablebtn pending"
                           title="Edit payment"
                           aria-label={`Edit payment ${receipt}`}
                         >
-                          <FiEdit2 />
+                          <FiEdit2 /> Edit
                         </Link>
                       )}
 
                       {canDownload && (
                         <button
                           type="button"
-                          className="download"
+                          className="tablebtn accept"
                           title={
                             isDownloading
                               ? issuanceStepLabel || "Preparing receipt PDF"
@@ -278,24 +291,26 @@ const PaymentTable = ({
                             onDownloadReceipt?.(payment)
                           }
                         >
+
                           {isDownloading ? (
                             <FiClock className="plist-download-loading" />
                           ) : (
                             <LuFileDown />
                           )}
+                          Fees
                         </button>
                       )}
 
                       {canManagePayments && (
                         <button
                           type="button"
-                          className="remove"
+                          className="tablebtn cancle"
                           title="Delete payment"
                           aria-label={`Delete payment ${receipt}`}
                           disabled={Boolean(deletingId)}
                           onClick={() => onDelete?.(payment._id)}
                         >
-                          <FiTrash2 />
+                          <FiTrash2 /> Delete
                         </button>
                       )}
                     </div>

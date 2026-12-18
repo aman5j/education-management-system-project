@@ -1067,6 +1067,7 @@ color: #172b4d !important;
 
 /* table button  */
 .tablebtn{
+  text-decoration: none;
     cursor: pointer;
     border: 1px solid #0000;
     border-radius: 4px;

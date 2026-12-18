@@ -1,15 +1,35 @@
-
 import { useMemo, useState } from "react";
 import {
   FiImage,
   FiSearch,
   FiArrowUp,
   FiArrowDown,
-  FiCheckCircle,
   FiInfo,
+  FiLock,
 } from "react-icons/fi";
 
 import { getAssetUrl } from "../../../../utils/assetUrl";
+import "./CourseCategory.css"
+
+const isActiveCategory = (category) => category.status === "Active";
+
+function CategoryIcon({ icon, size = "md" }) {
+  return (
+    <span className={`we-course-category-icon ${size}`}>
+      {icon ? (
+        <img
+          src={getAssetUrl(icon)}
+          alt=""
+          onError={(event) => {
+            event.currentTarget.style.display = "none";
+          }}
+        />
+      ) : (
+        <FiImage />
+      )}
+    </span>
+  );
+}
 
 export default function CourseCategoriesControls({
   categories = [],
@@ -17,6 +37,7 @@ export default function CourseCategoriesControls({
   onChange,
 }) {
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
 
   const selectedSet = useMemo(
     () => new Set(selectedCategoryIds.map(String)),
@@ -24,24 +45,9 @@ export default function CourseCategoriesControls({
   );
 
   const activeCategories = useMemo(
-    () =>
-      categories.filter(
-        (category) => category.status === "Active"
-      ),
+    () => categories.filter(isActiveCategory),
     [categories]
   );
-
-  const filteredCategories = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
-    if (!query) return categories;
-
-    return categories.filter((category) =>
-      category.categoryName
-        ?.toLowerCase()
-        .includes(query)
-    );
-  }, [categories, search]);
 
   const selectedCategories = useMemo(
     () =>
@@ -55,16 +61,26 @@ export default function CourseCategoriesControls({
     [selectedCategoryIds, activeCategories]
   );
 
+  const filteredCategories = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
+    return categories.filter((category) => {
+      if (filter === "selected" && !selectedSet.has(String(category._id))) {
+        return false;
+      }
+      if (!query) return true;
+      return category.categoryName?.toLowerCase().includes(query);
+    });
+  }, [categories, search, filter, selectedSet]);
+
   const toggleCategory = (category) => {
-    if (category.status !== "Active") return;
+    if (!isActiveCategory(category)) return;
 
     const id = String(category._id);
 
     if (selectedSet.has(id)) {
       onChange(
-        selectedCategoryIds.filter(
-          (selectedId) => String(selectedId) !== id
-        )
+        selectedCategoryIds.filter((selectedId) => String(selectedId) !== id)
       );
       return;
     }
@@ -73,198 +89,172 @@ export default function CourseCategoriesControls({
   };
 
   const selectAllActive = () => {
-    const nextIds = [
-      ...selectedCategoryIds.filter((id) =>
-        activeCategories.some(
-          (category) => String(category._id) === String(id)
-        )
-      ),
-      ...activeCategories
-        .filter(
-          (category) => !selectedSet.has(String(category._id))
-        )
-        .map((category) => String(category._id)),
-    ];
+    const keep = selectedCategories.map((category) => String(category._id));
+    const added = activeCategories
+      .filter((category) => !selectedSet.has(String(category._id)))
+      .map((category) => String(category._id));
 
-    onChange(nextIds);
+    onChange([...keep, ...added]);
   };
 
-  const clearSelection = () => {
-    onChange([]);
-  };
+  const clearSelection = () => onChange([]);
 
   const moveSelected = (index, direction) => {
-    const next = [...selectedCategoryIds];
     const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= selectedCategories.length) return;
 
-    if (
-      targetIndex < 0 ||
-      targetIndex >= next.length
-    ) {
-      return;
-    }
-
-    [next[index], next[targetIndex]] = [
-      next[targetIndex],
-      next[index],
-    ];
+    const next = selectedCategories.map((category) => String(category._id));
+    [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
 
     onChange(next);
   };
 
+  const progress = activeCategories.length
+    ? (selectedCategories.length / activeCategories.length) * 100
+    : 0;
+
   return (
     <div className="we-course-category-controls">
+      {/* Header */}
       <div className="we-course-category-intro">
-        <h4>Popular Course Categories</h4>
-        <p>
-          Select the categories you want to display in the
-          homepage Popular Category section.
-        </p>
-      </div>
-
-      <div className="we-course-category-stats">
-        <div>
-          <strong>{categories.length}</strong>
-          <span>Total categories</span>
+        <div className="we-course-category-intro-row">
+          <div>
+            <h4>Popular Categories</h4>
+            {/* <p>Choose what appears in the homepage Popular Category section.</p> */}
+          </div>
+          <span className="we-course-category-pill">
+            {selectedCategories.length} / {activeCategories.length}
+          </span>
         </div>
 
-        <div>
-          <strong>{activeCategories.length}</strong>
-          <span>Active categories</span>
-        </div>
-
-        <div>
-          <strong>{selectedCategories.length}</strong>
-          <span>Selected</span>
+        <div className="we-course-category-progress" aria-hidden="true">
+          <span style={{ width: `${progress}%` }} />
         </div>
       </div>
 
-      <div className="we-course-category-search">
+      {/* Search + filter */}
+      {/* <div className="we-course-category-search">
         <FiSearch />
-
         <input
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search categories..."
+          placeholder="Search categories…"
           aria-label="Search categories"
         />
+      </div> */}
+
+      <div className="we-course-category-bar">
+        <div className="we-course-category-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === "all"}
+            className={filter === "all" ? "active" : ""}
+            onClick={() => setFilter("all")}
+          >
+            All
+            <em>{categories.length}</em>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === "selected"}
+            className={filter === "selected" ? "active" : ""}
+            onClick={() => setFilter("selected")}
+          >
+            Selected
+            <em>{selectedCategories.length}</em>
+          </button>
+        </div>
+
+        <div className="we-course-category-bulk">
+          <button
+            type="button"
+            onClick={selectAllActive}
+            disabled={
+              !activeCategories.length ||
+              selectedCategories.length === activeCategories.length
+            }
+          >
+            Select all
+          </button>
+          <button
+            type="button"
+            onClick={clearSelection}
+            disabled={!selectedCategoryIds.length}
+          >
+            Clear
+          </button>
+        </div>
       </div>
 
-      <div className="we-course-category-actions">
-        <button
-          type="button"
-          onClick={selectAllActive}
-          disabled={!activeCategories.length}
-        >
-          <FiCheckCircle />
-          Select All Active
-        </button>
-
-        <button
-          type="button"
-          onClick={clearSelection}
-          disabled={!selectedCategoryIds.length}
-        >
-          Clear Selection
-        </button>
-      </div>
-
-      <div className="we-course-category-list">
-        {filteredCategories.length ? (
-          filteredCategories.map((category) => {
+      {/* Tile grid */}
+      {filteredCategories.length ? (
+        <div className="we-course-category-grid">
+          {filteredCategories.map((category) => {
             const id = String(category._id);
-            const isActive = category.status === "Active";
+            const isActive = isActiveCategory(category);
             const isSelected = selectedSet.has(id);
 
             return (
               <label
-                className={`we-course-category-option ${
-                  isSelected ? "selected" : ""
-                } ${!isActive ? "inactive" : ""}`}
+                className={`we-course-category-tile${
+                  isSelected ? " selected" : ""
+                }${!isActive ? " inactive" : ""}`}
                 key={id}
+                title={isActive ? "" : "Inactive categories cannot be selected"}
               >
-                <input
-                  type="checkbox"
-                  checked={isSelected}
-                  disabled={!isActive}
-                  onChange={() => toggleCategory(category)}
-                />
+                <span className="we-course-category-tile-top">
+                  <CategoryIcon icon={category.categoryIcon} />
 
-                <span className="we-course-category-option-image">
-                  {category.categoryIcon ? (
-                    <img
-                      src={getAssetUrl(category.categoryIcon)}
-                      alt=""
-                      onError={(event) => {
-                        event.currentTarget.style.display = "none";
-                      }}
+                  <span className="we-switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={isSelected}
+                      disabled={!isActive}
+                      onChange={() => toggleCategory(category)}
+                      aria-label={`Show ${category.categoryName} on homepage`}
                     />
-                  ) : (
-                    <FiImage />
-                  )}
+                    <span className="we-switch-track" />
+                  </span>
                 </span>
 
-                <span className="we-course-category-option-name">
+                <span className="we-course-category-tile-name">
                   <strong>{category.categoryName}</strong>
-                  <small>
-                    {category.status || "Unknown"}
-                  </small>
-                </span>
-
-                <span
-                  className={`we-course-category-status ${
-                    isActive ? "active" : "inactive"
-                  }`}
-                >
-                  {isActive ? "Active" : "Inactive"}
+                  {!isActive && (
+                    <small>
+                      <FiLock /> Inactive
+                    </small>
+                  )}
                 </span>
               </label>
             );
-          })
-        ) : (
-          <div className="we-course-category-empty">
-            <FiImage />
-            <strong>No categories found</strong>
-            <span>
-              Try another search or create a category in
-              Admin → Course Categories.
-            </span>
-          </div>
-        )}
-      </div>
+          })}
+        </div>
+      ) : (
+        <div className="we-course-category-empty">
+          <FiImage />
+          <strong>No categories found</strong>
+          <span>Try another search or add one in Admin → Course Categories.</span>
+        </div>
+      )}
 
-      <div className="we-course-category-selected">
-        <div className="we-course-category-selected-heading">
-          <div>
-            <h4>Selected Categories</h4>
-            <p>Arrange the display order on your website.</p>
-          </div>
-
-          <span>{selectedCategories.length} selected</span>
+      {/* Display order */}
+      <div className="we-course-category-order-section">
+        <div className="we-course-category-order-heading">
+          <h4>Display Order</h4>
+          <p>Top to bottom is left to right on your website.</p>
         </div>
 
         {selectedCategories.length ? (
-          <div className="we-course-category-selected-list">
+          <div className="we-course-category-order-list">
             {selectedCategories.map((category, index) => (
-              <div
-                className="we-course-category-selected-item"
-                key={category._id}
-              >
-                <span className="we-course-category-order">
-                  {index + 1}
-                </span>
+              <div className="we-course-category-order-item" key={category._id}>
+                <span className="we-course-category-order">{index + 1}</span>
 
-                <span className="we-course-category-option-image">
-                  {category.categoryIcon ? (
-                    <img
-                      src={getAssetUrl(category.categoryIcon)}
-                      alt=""
-                    />
-                  ) : (
-                    <FiImage />
-                  )}
-                </span>
+                <CategoryIcon icon={category.categoryIcon} size="sm" />
 
                 <strong>{category.categoryName}</strong>
 
@@ -278,7 +268,6 @@ export default function CourseCategoriesControls({
                   >
                     <FiArrowUp />
                   </button>
-
                   <button
                     type="button"
                     title="Move down"
@@ -293,23 +282,14 @@ export default function CourseCategoriesControls({
             ))}
           </div>
         ) : (
-          <div className="we-course-category-empty compact">
+          <div className="we-course-category-hint">
             <FiInfo />
             <span>
-              Select at least one Active category to show it
-              in the website preview.
+              Turn on at least one active category to show it on the website.
+              Names and icons come from Admin → Course Categories.
             </span>
           </div>
         )}
-      </div>
-
-      <div className="we-course-category-note">
-        <FiInfo />
-        <span>
-          Category names and icons always come from the
-          existing Admin Course Categories database.
-          Inactive categories cannot be selected.
-        </span>
       </div>
     </div>
   );
