@@ -71,28 +71,69 @@ const request = async (
   { token, method = "GET", body, form, headers = {}, origin = true } = {}
 ) => {
   const requestHeaders = { ...headers };
-  if (origin) requestHeaders.origin = `http://${institute.domain}`;
+  if (origin && institute?.domain) {
+    requestHeaders.host = institute.domain;
+    requestHeaders.origin = `http://${institute.domain}`;
+  }
   if (token) requestHeaders.authorization = `Bearer ${token}`;
 
   let payload;
   if (form) {
-    payload = form;
+    const formResponse = new Response(form);
+    const contentType = formResponse.headers.get("content-type");
+    if (contentType) requestHeaders["content-type"] = contentType;
+    payload = Buffer.from(await formResponse.arrayBuffer());
+    requestHeaders["content-length"] = payload.byteLength;
   } else if (body !== undefined) {
     requestHeaders["content-type"] = "application/json";
     payload = JSON.stringify(body);
+    requestHeaders["content-length"] = Buffer.byteLength(payload);
   }
 
-  const response = await fetch(`${baseUrl}${route}`, {
-    method,
-    headers: requestHeaders,
-    body: payload,
-  });
-  const contentType = response.headers.get("content-type") || "";
-  const data = contentType.includes("application/json")
-    ? await response.json()
-    : await response.text();
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: server.address().port,
+        path: route,
+        method,
+        headers: requestHeaders,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          const contentType = res.headers["content-type"] || "";
+          let data = text;
+          if (contentType.includes("application/json")) {
+            try {
+              data = JSON.parse(text);
+            } catch {
+              data = text;
+            }
+          }
+          resolve({
+            status: res.statusCode,
+            data,
+            response: {
+              status: res.statusCode,
+              headers: {
+                get: (name) => {
+                  const val = res.headers[String(name).toLowerCase()];
+                  return Array.isArray(val) ? val.join("; ") : val || null;
+                },
+              },
+            },
+          });
+        });
+      }
+    );
 
-  return { status: response.status, data, response };
+    req.on("error", reject);
+    if (payload !== undefined) req.write(payload);
+    req.end();
+  });
 };
 
 const login = async (
@@ -120,6 +161,8 @@ const makeBundle = async (key) => {
     contactEmail: `${key}-${runId}@test.invalid`,
     databaseName: `shared-db-record-${key}-${runId}`,
     domain: `${key}-${domainRunId}.test.invalid`,
+    domainVerificationStatus: "verified",
+    domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",
   });
@@ -729,9 +772,16 @@ test(
       const linkedLogin = await login(b, "student", createdUser, "NewStudentPassword!234");
       assert.ok(linkedLogin);
       const foreignLogin = await request(a.institute, "/api/auth/login", { method: "POST", body: { email: createdUser.email, password: "NewStudentPassword!234", role: "student" } });
-      assert.equal(foreignLogin.status, 200);
-      assert.equal(foreignLogin.data.data.user.instituteId, String(b.institute._id));
-      const crossDomainAccess = await request(a.institute, "/api/student-portal/dashboard", { token: foreignLogin.data.data.accessToken });
+      assert.equal(foreignLogin.status, 401);
+      const sharedLogin = await request(null, "/api/auth/login", {
+        origin: false,
+        headers: { origin: "https://education-management-frontend.netlify.app" },
+        method: "POST",
+        body: { email: createdUser.email, password: "NewStudentPassword!234", role: "student" },
+      });
+      assert.equal(sharedLogin.status, 200);
+      assert.equal(sharedLogin.data.data.user.instituteId, String(b.institute._id));
+      const crossDomainAccess = await request(a.institute, "/api/student-portal/dashboard", { token: sharedLogin.data.data.accessToken });
       assert.equal(crossDomainAccess.status, 401);
       assert.equal(crossDomainAccess.data.code, "INSTITUTE_SESSION_MISMATCH");
 

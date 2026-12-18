@@ -343,15 +343,6 @@ export default function StudentFees() {
                     <tbody>
                       {filteredAdmissions.map((item) => (
                         <tr key={item.admissionId}>
-                          {/* <td>
-                            <div className="student-name-cell">
-                              <div class="student-avatar-wrapper"><img alt="Narendra Lodhi" class="student-avatar" src="https://education-management-backend-79g1.onrender.com/uploads/students/1794900231774-WhatsApp-Image-2026-10-21-at-9-12-30-PM.jpeg" /></div>
-                           <div><strong>{item.course}</strong>{item.batch}</div>
-                            </div>
-
-                          </td> */}
-
-
                           <td>
                             <div className="student-name-cell">
                               <CourseThumbnail

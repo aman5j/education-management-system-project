@@ -71,22 +71,75 @@ let staffToken;
 const origin = (bundle) => `http://${bundle.institute.domain}`;
 
 const request = async (bundle, route, options = {}) => {
-  const headers = { ...(options.headers || {}), origin: options.origin || origin(bundle) };
-  if (options.token) headers.authorization = `Bearer ${options.token}`;
-  let body;
-  if (options.form) body = options.form;
-  else if (options.body !== undefined) {
-    headers["content-type"] = "application/json";
-    body = JSON.stringify(options.body);
+  const resolvedOrigin = options.origin || origin(bundle);
+  let resolvedHost = options.host;
+  if (!resolvedHost && options.origin === undefined) {
+    resolvedHost = bundle?.institute?.domain;
+  } else if (!resolvedHost && options.origin) {
+    try {
+      resolvedHost = new URL(options.origin).host;
+    } catch {
+      resolvedHost = undefined;
+    }
   }
-  const response = await fetch(`${baseUrl}/api/website-editor${route}`, {
-    method: options.method || "GET",
-    headers,
-    body,
+  const headers = {
+    ...(options.headers || {}),
+    ...(resolvedHost ? { host: resolvedHost } : {}),
+    origin: resolvedOrigin,
+  };
+  if (options.token) headers.authorization = `Bearer ${options.token}`;
+  let payload;
+  if (options.form) {
+    const formResponse = new Response(options.form);
+    const contentType = formResponse.headers.get("content-type");
+    if (contentType) headers["content-type"] = contentType;
+    payload = Buffer.from(await formResponse.arrayBuffer());
+    headers["content-length"] = payload.byteLength;
+  } else if (options.body !== undefined) {
+    headers["content-type"] = "application/json";
+    payload = JSON.stringify(options.body);
+    headers["content-length"] = Buffer.byteLength(payload);
+  }
+
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: server.address().port,
+        path: `/api/website-editor${route}`,
+        method: options.method || "GET",
+        headers,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const buffer = Buffer.concat(chunks);
+          const type = res.headers["content-type"] || "";
+          const data = type.includes("application/json")
+            ? JSON.parse(buffer.toString("utf8"))
+            : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+          resolve({
+            response: {
+              status: res.statusCode,
+              headers: {
+                get: (name) => {
+                  const val = res.headers[String(name).toLowerCase()];
+                  return Array.isArray(val) ? val.join("; ") : val || null;
+                },
+              },
+            },
+            status: res.statusCode,
+            data,
+          });
+        });
+      }
+    );
+
+    req.on("error", reject);
+    if (payload !== undefined) req.write(payload);
+    req.end();
   });
-  const type = response.headers.get("content-type") || "";
-  const data = type.includes("application/json") ? await response.json() : await response.arrayBuffer();
-  return { response, status: response.status, data };
 };
 
 const makeInstitute = async (suffix) => {
@@ -96,6 +149,8 @@ const makeInstitute = async (suffix) => {
     contactEmail: `${suffix}-${runId}@test.invalid`,
     databaseName: `website-security-${suffix}-${runId}`,
     domain: `${suffix}-${runId.replaceAll("_", "-")}.test.invalid`,
+    domainVerificationStatus: "verified",
+    domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",
   });

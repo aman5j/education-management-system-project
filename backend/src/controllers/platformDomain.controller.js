@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 
 import { getPlatformConnection } from "../config/platformDb.js";
 import getInstituteModel from "../models/Institute.js";
+import { validateCustomDomainPolicy } from "../utils/instituteDomain.js";
 
 const getInstituteModelInstance = () =>
   getInstituteModel(getPlatformConnection());
@@ -102,6 +103,15 @@ export const requestPlatformDomainVerification = async (
       });
     }
 
+    const domainPolicy = validateCustomDomainPolicy(institute.domain);
+    if (!domainPolicy.valid) {
+      return res.status(400).json({
+        success: false,
+        code: domainPolicy.code,
+        message: domainPolicy.message,
+      });
+    }
+
     if (institute.domainVerificationStatus === "verified") {
       return res.status(409).json({
         success: false,
@@ -161,6 +171,15 @@ export const verifyPlatformDomain = async (req, res, next) => {
       });
     }
 
+    const domainPolicy = validateCustomDomainPolicy(institute.domain);
+    if (!domainPolicy.valid) {
+      return res.status(400).json({
+        success: false,
+        code: domainPolicy.code,
+        message: domainPolicy.message,
+      });
+    }
+
     if (institute.domainVerificationStatus === "verified") {
       return res.status(200).json({
         success: true,
@@ -214,20 +233,16 @@ export const verifyPlatformDomain = async (req, res, next) => {
 
     const expectedPrefix = "ems-domain-verification=";
 
-    const matchingRecord = records
-      .map((parts) => parts.join(""))
-      .find((value) => value.startsWith(expectedPrefix));
+    const candidateTokens = records
+      .map((parts) => parts.join("").trim())
+      .filter((value) => value.startsWith(expectedPrefix))
+      .map((value) => value.slice(expectedPrefix.length));
 
-    const suppliedToken = matchingRecord
-      ? matchingRecord.slice(expectedPrefix.length)
-      : "";
+    const matched = candidateTokens.some((suppliedToken) =>
+      safeHashMatch(institute.domainVerificationTokenHash, suppliedToken)
+    );
 
-    if (
-      !safeHashMatch(
-        institute.domainVerificationTokenHash,
-        suppliedToken
-      )
-    ) {
+    if (!matched) {
       return res.status(409).json({
         success: false,
         code: "DOMAIN_VERIFICATION_VALUE_MISMATCH",

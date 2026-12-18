@@ -3,30 +3,51 @@ import mongoose from "mongoose";
 
 import { getPlatformConnection } from "../config/platformDb.js";
 import getInstituteModel from "../models/Institute.js";
+import {
+  isReservedSlug,
+  isValidSlugFormat,
+  slugifyInstituteName,
+  validateCustomDomainPolicy,
+} from "../utils/instituteDomain.js";
 
 const getInstituteModelInstance = () => {
   return getInstituteModel(getPlatformConnection());
-};
-
-const slugify = (value) => {
-  return String(value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
 };
 
 const escapeRegex = (value) => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 };
 
-const validDomain = (domain) => {
-  if (!domain) return true;
+const duplicateKeyResponse = (error) => {
+  const keyPattern = error?.keyPattern || {};
+  const msg = String(error?.message || "");
 
-  // Hostname only. No protocol, path, port, or spaces.
-  return /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/.test(
-    domain
-  );
+  if (keyPattern.domain || msg.includes("uniq_institute_domain_nonempty")) {
+    return {
+      code: "INSTITUTE_DOMAIN_ALREADY_EXISTS",
+      message: "This domain is already registered to another institute.",
+    };
+  }
+
+  if (keyPattern.slug || msg.includes("slug_1")) {
+    return {
+      code: "INSTITUTE_SLUG_ALREADY_EXISTS",
+      message: "An institute with this slug already exists.",
+    };
+  }
+
+  if (keyPattern.contactEmail || msg.includes("contactEmail")) {
+    return {
+      code: "INSTITUTE_EMAIL_ALREADY_EXISTS",
+      message: "An institute with this contact email already exists.",
+    };
+  }
+
+  return {
+    code: "INSTITUTE_DUPLICATE_VALUE",
+    message:
+      "An institute with the same unique slug, domain, or database identifier already exists.",
+  };
 };
 
 const serializeInstitute = (institute) => ({
@@ -37,9 +58,15 @@ const serializeInstitute = (institute) => ({
   phone: institute.phone || "",
   databaseName: institute.databaseName,
   domain: institute.domain || "",
+  domainVerificationStatus:
+    institute.domainVerificationStatus || "not_started",
   status: institute.status,
   provisioningStatus: institute.provisioningStatus,
   provisionedAt: institute.provisionedAt || null,
+  provisioningFailureSummary:
+    institute.provisioningFailureSummary || "",
+  provisioningLastCheckedAt:
+    institute.provisioningLastCheckedAt || null,
   createdAt: institute.createdAt,
   updatedAt: institute.updatedAt,
 });
@@ -232,45 +259,62 @@ export const createPlatformInstitute = async (req, res, next) => {
       });
     }
 
-    if (!validDomain(domain)) {
+    const domainPolicy = validateCustomDomainPolicy(domain);
+    if (!domainPolicy.valid) {
       return res.status(400).json({
         success: false,
-        message:
-          "Enter a valid hostname without https:// or a path.",
+        code: domainPolicy.code,
+        message: domainPolicy.message,
       });
     }
 
-    const slug = slugify(requestedSlug || name);
+    const normalizedDomain = domainPolicy.normalized;
+    const slug = slugifyInstituteName(requestedSlug || name);
 
-    if (!slug) {
+    if (!isValidSlugFormat(slug)) {
       return res.status(400).json({
         success: false,
-        message: "A valid institute slug could not be generated.",
+        message: slug.length > 150
+          ? "Institute slug cannot exceed 150 characters."
+          : "A valid institute slug could not be generated.",
       });
     }
 
-    if (slug.length > 150) {
+    if (isReservedSlug(slug)) {
       return res.status(400).json({
         success: false,
-        message: "Institute slug cannot exceed 150 characters.",
+        code: "RESERVED_INSTITUTE_SLUG",
+        message: "This institute slug is reserved by the platform.",
       });
+    }
+
+    const duplicateConditions = [{ slug }, { contactEmail }];
+    if (normalizedDomain) {
+      duplicateConditions.push({ domain: normalizedDomain });
     }
 
     const existing = await Institute.findOne({
-      $or: [
-        { slug },
-        { contactEmail },
-      ],
+      $or: duplicateConditions,
     })
-      .select("_id slug contactEmail")
+      .select("_id slug contactEmail domain")
       .lean();
 
     if (existing) {
+      const isSlugDup = existing.slug === slug;
+      const isDomainDup =
+        normalizedDomain && existing.domain === normalizedDomain;
+
       return res.status(409).json({
         success: false,
-        message:
-          existing.slug === slug
-            ? "An institute with this slug already exists."
+        code: isSlugDup
+          ? "INSTITUTE_SLUG_ALREADY_EXISTS"
+          : isDomainDup
+            ? "INSTITUTE_DOMAIN_ALREADY_EXISTS"
+            : "INSTITUTE_EMAIL_ALREADY_EXISTS",
+        message: isSlugDup
+          ? "An institute with this slug already exists."
+          : isDomainDup
+            ? "This domain is already registered to another institute."
             : "An institute with this contact email already exists.",
       });
     }
@@ -286,7 +330,7 @@ export const createPlatformInstitute = async (req, res, next) => {
       slug,
       contactEmail,
       phone,
-      domain,
+      domain: normalizedDomain,
       databaseName: `ems_institute_${instituteId.toString()}`,
 
       // New institutes stay unavailable until provisioning is completed.
@@ -305,10 +349,11 @@ export const createPlatformInstitute = async (req, res, next) => {
     });
   } catch (error) {
     if (error?.code === 11000) {
+      const duplicateError = duplicateKeyResponse(error);
       return res.status(409).json({
         success: false,
-        message:
-          "An institute with the same unique slug or database identifier already exists.",
+        code: duplicateError.code,
+        message: duplicateError.message,
       });
     }
 
@@ -368,12 +413,20 @@ export const updatePlatformInstitute = async (req, res, next) => {
     }
 
     if (req.body.slug !== undefined) {
-      const value = slugify(req.body.slug);
+      const value = slugifyInstituteName(req.body.slug);
 
-      if (!value || value.length > 150) {
+      if (!isValidSlugFormat(value)) {
         return res.status(400).json({
           success: false,
           message: "Enter a valid institute slug.",
+        });
+      }
+
+      if (isReservedSlug(value)) {
+        return res.status(400).json({
+          success: false,
+          code: "RESERVED_INSTITUTE_SLUG",
+          message: "This institute slug is reserved by the platform.",
         });
       }
 
@@ -413,32 +466,49 @@ export const updatePlatformInstitute = async (req, res, next) => {
         .trim()
         .toLowerCase();
 
-      if (!validDomain(value)) {
+      const domainPolicy = validateCustomDomainPolicy(value);
+      if (!domainPolicy.valid) {
         return res.status(400).json({
           success: false,
-          message: "Enter a valid hostname.",
+          code: domainPolicy.code,
+          message: domainPolicy.message,
         });
       }
 
-      institute.domain = value;
+      institute.domain = domainPolicy.normalized;
+    }
+
+    const duplicateConditions = [
+      { slug: institute.slug },
+      { contactEmail: institute.contactEmail },
+    ];
+    if (institute.domain) {
+      duplicateConditions.push({ domain: institute.domain });
     }
 
     const duplicate = await Institute.findOne({
       _id: { $ne: institute._id },
-      $or: [
-        { slug: institute.slug },
-        { contactEmail: institute.contactEmail },
-      ],
+      $or: duplicateConditions,
     })
-      .select("_id slug contactEmail")
+      .select("_id slug contactEmail domain")
       .lean();
 
     if (duplicate) {
+      const isSlugDup = duplicate.slug === institute.slug;
+      const isDomainDup =
+        institute.domain && duplicate.domain === institute.domain;
+
       return res.status(409).json({
         success: false,
-        message:
-          duplicate.slug === institute.slug
-            ? "Another institute already uses this slug."
+        code: isSlugDup
+          ? "INSTITUTE_SLUG_ALREADY_EXISTS"
+          : isDomainDup
+            ? "INSTITUTE_DOMAIN_ALREADY_EXISTS"
+            : "INSTITUTE_EMAIL_ALREADY_EXISTS",
+        message: isSlugDup
+          ? "Another institute already uses this slug."
+          : isDomainDup
+            ? "This domain is already registered to another institute."
             : "Another institute already uses this contact email.",
       });
     }
@@ -454,9 +524,11 @@ export const updatePlatformInstitute = async (req, res, next) => {
     });
   } catch (error) {
     if (error?.code === 11000) {
+      const duplicateError = duplicateKeyResponse(error);
       return res.status(409).json({
         success: false,
-        message: "An institute with the same unique value already exists.",
+        code: duplicateError.code,
+        message: duplicateError.message,
       });
     }
 
@@ -541,7 +613,7 @@ export const updatePlatformInstituteStatus = async (
 // ============================================================================
 
 // >>> START INSERTION: provisionPlatformInstitute controller & model checks <<<
-const PROVISIONING_MODEL_NAMES = [
+export const PROVISIONING_MODEL_NAMES = [
   "AlertNotice",
   "AlertNoticeDismissal",
   "Assignment",
@@ -552,8 +624,13 @@ const PROVISIONING_MODEL_NAMES = [
   "Batch",
   "Category",
   "Certificate",
+  "CertificateDesign",
   "Course",
   "CourseEnquiry",
+  "DocumentDesign",
+  "DocumentIssuance",
+  "DocumentIssuanceArtifact",
+  "DocumentVerification",
   "Exam",
   "ExamAccessRequest",
   "ExamResult",
@@ -562,6 +639,8 @@ const PROVISIONING_MODEL_NAMES = [
   "InstituteLogo",
   "InstituteSettings",
   "LeaveRequest",
+  "LiveClass",
+  "LiveClassAttendance",
   "Note",
   "Notification",
   "Payment",
@@ -596,6 +675,8 @@ const PROVISIONING_MODEL_NAMES = [
 
 // POST /api/platform/institutes/:id/provision
 export const provisionPlatformInstitute = async (req, res, next) => {
+  let institute = null;
+
   try {
     const { id } = req.params;
 
@@ -608,7 +689,7 @@ export const provisionPlatformInstitute = async (req, res, next) => {
 
     const Institute = getInstituteModelInstance();
 
-    const institute = await Institute.findById(id);
+    institute = await Institute.findById(id);
 
     if (!institute) {
       return res.status(404).json({
@@ -626,6 +707,12 @@ export const provisionPlatformInstitute = async (req, res, next) => {
       });
     }
 
+    // Transition: pending/failed/ready -> provisioning
+    institute.provisioningStatus = "provisioning";
+    institute.provisioningFailureSummary = "";
+    institute.provisioningLastCheckedAt = new Date();
+    await institute.save();
+
     const instituteId = institute._id;
     const instituteIdString = String(instituteId);
     const checks = [];
@@ -639,17 +726,33 @@ export const provisionPlatformInstitute = async (req, res, next) => {
       }
     };
 
-    // 1. Verify institute registry data.
-    addCheck(
-      "Institute registry",
-      Boolean(institute.name && institute.slug),
-      "Institute name and slug must be configured."
-    );
+    // 1. Verify institute registry data and free subdomain slug readiness.
+    const slugValid =
+      isValidSlugFormat(institute.slug) && !isReservedSlug(institute.slug);
 
     addCheck(
-      "Registered domain",
-      Boolean(institute.domain && institute.domain.trim()),
-      "A registered domain is required."
+      "Institute registry",
+      Boolean(institute.name && institute.slug && slugValid),
+      slugValid
+        ? "Institute name and free subdomain slug are valid."
+        : "Institute name and a valid non-reserved slug must be configured."
+    );
+
+    // Free subdomain readiness does NOT require a purchased custom domain.
+    // If an optional custom domain is set, validate its hostname policy.
+    const hasCustomDomain = Boolean(institute.domain && institute.domain.trim());
+    const customDomainPolicy = hasCustomDomain
+      ? validateCustomDomainPolicy(institute.domain)
+      : { valid: true };
+
+    addCheck(
+      "Free subdomain & optional custom domain policy",
+      slugValid && customDomainPolicy.valid,
+      hasCustomDomain
+        ? customDomainPolicy.valid
+          ? `Optional custom domain configured (${institute.domain}, verification: ${institute.domainVerificationStatus || "not_started"}).`
+          : customDomainPolicy.message
+        : "Free subdomain slug is ready; no custom domain required."
     );
 
     // 2. Verify an active Admin account exists for this institute.
@@ -753,15 +856,26 @@ export const provisionPlatformInstitute = async (req, res, next) => {
       }
     }
 
+    const totalModels = PROVISIONING_MODEL_NAMES.length;
     addCheck(
-      "All 50 institute-owned models",
-      modelResults.length === 50 &&
+      `All ${totalModels} institute-owned models`,
+      modelResults.length === totalModels &&
         modelResults.every((item) => item.passed),
-      `${modelResults.filter((item) => item.passed).length}/50 models passed.`
+      `${modelResults.filter((item) => item.passed).length}/${totalModels} models passed.`
     );
 
-    // 4. Never mark ready if any validation failed.
+    // 4. Never mark ready if any validation failed; record safe failure state.
     if (failures.length > 0) {
+      const failureSummary = failures
+        .map((item) => `${item.name}: ${item.details}`)
+        .join(" | ")
+        .slice(0, 1000);
+
+      institute.provisioningStatus = "failed";
+      institute.provisioningFailureSummary = failureSummary;
+      institute.provisioningLastCheckedAt = new Date();
+      await institute.save();
+
       return res.status(409).json({
         success: false,
         code: "INSTITUTE_PROVISIONING_VALIDATION_FAILED",
@@ -771,6 +885,7 @@ export const provisionPlatformInstitute = async (req, res, next) => {
           instituteId: instituteIdString,
           currentStatus: institute.status,
           currentProvisioningStatus: institute.provisioningStatus,
+          failureSummary,
           checks,
           modelResults,
           failures,
@@ -781,6 +896,8 @@ export const provisionPlatformInstitute = async (req, res, next) => {
     // 5. Mark provisioning ready, but do NOT activate the institute.
     institute.provisioningStatus = "ready";
     institute.provisionedAt = new Date();
+    institute.provisioningFailureSummary = "";
+    institute.provisioningLastCheckedAt = new Date();
 
     await institute.save();
 
@@ -795,6 +912,18 @@ export const provisionPlatformInstitute = async (req, res, next) => {
       },
     });
   } catch (error) {
+    if (institute) {
+      try {
+        institute.provisioningStatus = "failed";
+        institute.provisioningFailureSummary =
+          "Provisioning failed due to an internal validation error.";
+        institute.provisioningLastCheckedAt = new Date();
+        await institute.save();
+      } catch {
+        // Preserve original error propagation.
+      }
+    }
+
     return next(error);
   }
 };

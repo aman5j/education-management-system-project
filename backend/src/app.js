@@ -8,6 +8,11 @@ import path from "path";
 import { fileURLToPath } from "url"; // Needed for ES modules path resolution
 import platformRoutes from "./routes/platform.routes.js";
 import { resolveInstitute } from "./middleware/resolveInstitute.middleware.js";
+import {
+  isReservedPlatformHostname,
+  normalizeHostname,
+  parsePlatformSubdomain,
+} from "./utils/instituteDomain.js";
 
 import { getPlatformConnection } from "./config/platformDb.js";
 import getInstituteModel from "./models/Institute.js";
@@ -201,18 +206,58 @@ const allowedOrigins = new Set(
     "https://education-management-frontend.netlify.app",
     normalizeOrigin(process.env.FRONTEND_URL),
     normalizeOrigin(process.env.FRONTEND_PUBLIC_URL),
+    normalizeOrigin(process.env.PLATFORM_ADMIN_URL),
   ].filter(Boolean)
 );
 
-const isRegisteredInstituteOrigin = async (origin) => {
+export const isRegisteredInstituteOrigin = async (origin) => {
   try {
-    const hostname = new URL(origin).hostname.toLowerCase();
+    const parsed = new URL(origin);
+    const allowedProtocols =
+      process.env.NODE_ENV === "production"
+        ? ["https:"]
+        : ["http:", "https:"];
+
+    if (
+      !allowedProtocols.includes(parsed.protocol) ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return false;
+    }
+
+    const hostname = normalizeHostname(
+      parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "")
+    );
+    if (!hostname) return false;
+
+    if (isReservedPlatformHostname(hostname)) {
+      return false;
+    }
 
     const connection = getPlatformConnection();
     const Institute = getInstituteModel(connection);
 
+    const subdomain = parsePlatformSubdomain(hostname);
+    if (subdomain.isPlatformSubdomain) {
+      if (!subdomain.isValidSingleLabelSlug || subdomain.isReserved) {
+        return false;
+      }
+
+      const institute = await Institute.findOne({
+        slug: subdomain.slug,
+        status: "active",
+        provisioningStatus: "ready",
+      })
+        .select("_id")
+        .lean();
+
+      return Boolean(institute);
+    }
+
     const institute = await Institute.findOne({
       domain: hostname,
+      domainVerificationStatus: "verified",
       status: "active",
       provisioningStatus: "ready",
     })
@@ -226,14 +271,18 @@ const isRegisteredInstituteOrigin = async (origin) => {
   }
 };
 
+export const isCorsOriginAllowed = async (origin) => {
+  if (!origin || allowedOrigins.has(origin)) {
+    return true;
+  }
+
+  return isRegisteredInstituteOrigin(origin);
+};
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.has(origin)) {
-        return callback(null, true);
-      }
-
-      isRegisteredInstituteOrigin(origin)
+      isCorsOriginAllowed(origin)
         .then((allowed) => callback(null, allowed))
         .catch(() => callback(null, false));
     },
@@ -606,11 +655,10 @@ import { verifyReceipt } from "./controllers/receipt.controller.js";
 // Compatibility route for old QR codes
 app.get("/api/verify-receipt/:receiptNo", (req, res) => {
   const frontendUrl =
-    
-    "https://education-management-frontend.netlify.app/" ||
-    process.env.FRONTEND_URL
-    ||
-    process.env.CLIENT_URL;
+    process.env.FRONTEND_PUBLIC_URL ||
+    process.env.FRONTEND_URL ||
+    process.env.CLIENT_URL ||
+    "https://education-management-frontend.netlify.app";
 
   if (!frontendUrl) {
     return res.status(500).json({

@@ -61,34 +61,57 @@ let validateAndNormalizeMeetingUrl;
 let instA;
 let instB;
 
-const apiRequest = async (
+const apiRequest = (
   institute,
   route,
   { token, method = "GET", body, headers = {}, origin = true } = {}
-) => {
-  const requestHeaders = { ...headers };
-  if (origin) requestHeaders.origin = `http://${institute.domain}`;
-  if (token) requestHeaders.authorization = `Bearer ${token}`;
+) =>
+  new Promise((resolve, reject) => {
+    const requestHeaders = { ...headers };
+    if (origin && institute?.domain) {
+      requestHeaders.host = institute.domain;
+      requestHeaders.origin = `http://${institute.domain}`;
+    }
+    if (token) requestHeaders.authorization = `Bearer ${token}`;
 
-  let payload;
-  if (body !== undefined) {
-    requestHeaders["content-type"] = "application/json";
-    payload = JSON.stringify(body);
-  }
+    let payload;
+    if (body !== undefined) {
+      payload = JSON.stringify(body);
+      requestHeaders["content-type"] = "application/json";
+      requestHeaders["content-length"] = Buffer.byteLength(payload);
+    }
 
-  const response = await originalFetch(`${baseUrl}${route}`, {
-    method,
-    headers: requestHeaders,
-    body: payload,
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: server.address().port,
+        path: route,
+        method,
+        headers: requestHeaders,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          const contentType = res.headers["content-type"] || "";
+          let data = text;
+          if (contentType.includes("application/json")) {
+            try {
+              data = JSON.parse(text);
+            } catch {
+              data = text;
+            }
+          }
+          resolve({ status: res.statusCode, data });
+        });
+      }
+    );
+
+    req.on("error", reject);
+    if (payload !== undefined) req.write(payload);
+    req.end();
   });
-
-  const contentType = response.headers.get("content-type") || "";
-  const data = contentType.includes("application/json")
-    ? await response.json()
-    : await response.text();
-
-  return { status: response.status, data };
-};
 
 const login = async (institute, email, password, role) => {
   const res = await apiRequest(institute, "/api/auth/login", {
@@ -106,6 +129,8 @@ const createBundle = async (key) => {
     contactEmail: `manual-lc-${key}-${runId}@test.invalid`,
     databaseName: `manual-lc-db-${key}-${runId}`,
     domain: `manual-lc-${key}-${domainRunId}.test.invalid`,
+    domainVerificationStatus: "verified",
+    domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",
   });

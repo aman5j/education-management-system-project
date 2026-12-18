@@ -4,6 +4,11 @@ import Role from "../models/Role.js";
 import { getPlatformConnection } from "../config/platformDb.js";
 import getInstituteModel from "../models/Institute.js";
 import {
+  createInstituteContext,
+  resolveHostInstitute,
+} from "../middleware/resolveInstitute.middleware.js";
+import { getPlatformBaseDomain } from "../utils/instituteDomain.js";
+import {
   clearInstituteDomainCookie,
   setInstituteDomainCookie,
 } from "../utils/instituteDomainCookie.js";
@@ -164,6 +169,21 @@ export const login = async (req, res, next) => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
+    // If accessed via a dedicated institute subdomain, custom domain, or
+    // reserved platform host, resolve and enforce the host institute context
+    // before authenticating credentials.
+    const hostResolution = await resolveHostInstitute(req);
+
+    if (hostResolution.error) {
+      return res.status(hostResolution.error.status).json({
+        success: false,
+        code: hostResolution.error.code,
+        message: hostResolution.error.message,
+      });
+    }
+
+    const hostInstitute = hostResolution.institute;
+
     // User accounts live in one shared collection with a globally unique
     // normalized email index. The account's stored instituteId is the trusted
     // mapping; browser-supplied institute IDs and domains are ignored.
@@ -207,9 +227,23 @@ export const login = async (req, res, next) => {
       });
     }
 
-    const connection = getPlatformConnection();
-    const Institute = getInstituteModel(connection);
-    const institute = await Institute.findById(user.instituteId).lean();
+    // On dedicated institute subdomains or custom domains, reject accounts
+    // belonging to a different institute.
+    if (
+      hostInstitute &&
+      String(user.instituteId) !== String(hostInstitute._id)
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid email or password.",
+      });
+    }
+
+    const institute =
+      hostInstitute ||
+      (await getInstituteModel(getPlatformConnection())
+        .findById(user.instituteId)
+        .lean());
 
     if (!institute || String(user.instituteId) !== String(institute._id)) {
       return res.status(401).json({
@@ -218,15 +252,7 @@ export const login = async (req, res, next) => {
       });
     }
 
-    req.institute = {
-      _id: institute._id,
-      instituteId: institute._id,
-      name: institute.name,
-      slug: institute.slug,
-      domain: institute.domain || "",
-      status: institute.status,
-      provisioningStatus: institute.provisioningStatus,
-    };
+    req.institute = createInstituteContext(institute);
 
     if (user.role !== role) {
       return res.status(401).json({
@@ -632,11 +658,45 @@ export const changePassword = async (req, res, next) => {
   }
 };
 
+const getTrustedResetBaseUrl = (req) => {
+  const mode = req.instituteResolutionMode;
+  const scheme = process.env.NODE_ENV === "production" ? "https" : req.protocol || "http";
+
+  if (
+    mode === "custom_domain" &&
+    req.institute?.domain &&
+    req.institute?.domainVerificationStatus === "verified"
+  ) {
+    return `${scheme}://${req.institute.domain}`;
+  }
+
+  const baseDomain = getPlatformBaseDomain();
+  if (mode === "subdomain" && baseDomain && req.institute?.slug) {
+    return `${scheme}://${req.institute.slug}.${baseDomain}`;
+  }
+
+  const configured =
+    process.env.FRONTEND_PUBLIC_URL ||
+    process.env.FRONTEND_URL ||
+    (process.env.NODE_ENV !== "production" ? "http://localhost:5173" : "");
+
+  return String(configured || "").trim().replace(/\/+$/, "");
+};
+
 export const forgotPassword = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { email } = req.body;
 
-    if (!email) {
+    if (!instituteId) {
+      return res.status(401).json({
+        success: false,
+        code: "INSTITUTE_SESSION_REQUIRED",
+        message: "Institute context is required.",
+      });
+    }
+
+    if (!email || typeof email !== "string") {
       return res.status(400).json({
         success: false,
         message: "Email is required.",
@@ -647,6 +707,7 @@ export const forgotPassword = async (req, res, next) => {
 
     const user = await User.findOne({
       email: normalizedEmail,
+      instituteId,
     }).select("+passwordResetTokenHash +passwordResetExpires");
 
     const genericMessage =
@@ -675,8 +736,9 @@ export const forgotPassword = async (req, res, next) => {
 
     await user.save();
 
+    const resetBaseUrl = getTrustedResetBaseUrl(req);
     const resetUrl =
-      `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
+      `${resetBaseUrl}/reset-password?token=${resetToken}`;
 
     if (process.env.NODE_ENV !== "production") {
       console.log("\n======================================");
@@ -699,7 +761,16 @@ export const forgotPassword = async (req, res, next) => {
 
 export const resetPassword = async (req, res, next) => {
   try {
+    const instituteId = req.institute?.instituteId;
     const { token, newPassword } = req.body;
+
+    if (!instituteId) {
+      return res.status(401).json({
+        success: false,
+        code: "INSTITUTE_SESSION_REQUIRED",
+        message: "Institute context is required.",
+      });
+    }
 
     if (!token || !newPassword) {
       return res.status(400).json({
@@ -718,6 +789,7 @@ export const resetPassword = async (req, res, next) => {
     const tokenHash = hashToken(token);
 
     const user = await User.findOne({
+      instituteId,
       passwordResetTokenHash: tokenHash,
       passwordResetExpires: {
         $gt: new Date(),

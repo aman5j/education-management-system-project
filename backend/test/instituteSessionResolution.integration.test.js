@@ -32,20 +32,69 @@ const cookiePair = (setCookie, name) => {
   return cookie?.split(";")[0] || "";
 };
 
-const request = async (route, { method = "GET", body, cookie = "", token, origin = sharedOrigin, headers = {} } = {}) => {
-  const requestHeaders = { ...headers };
-  if (origin) requestHeaders.origin = origin;
-  if (cookie) requestHeaders.cookie = cookie;
-  if (token) requestHeaders.authorization = `Bearer ${token}`;
-  if (body !== undefined) requestHeaders["content-type"] = "application/json";
-  const response = await fetch(`${baseUrl}${route}`, {
-    method,
-    headers: requestHeaders,
-    body: body === undefined ? undefined : JSON.stringify(body),
+const request = (
+  route,
+  { method = "GET", body, cookie = "", token, origin = sharedOrigin, host, headers = {} } = {}
+) =>
+  new Promise((resolve, reject) => {
+    const requestHeaders = { ...headers };
+    if (host) requestHeaders.host = host;
+    if (origin) requestHeaders.origin = origin;
+    if (cookie) requestHeaders.cookie = cookie;
+    if (token) requestHeaders.authorization = `Bearer ${token}`;
+
+    let payload;
+    if (body !== undefined) {
+      payload = JSON.stringify(body);
+      requestHeaders["content-type"] = "application/json";
+      requestHeaders["content-length"] = Buffer.byteLength(payload);
+    }
+
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: server.address().port,
+        path: route,
+        method,
+        headers: requestHeaders,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          let data = text;
+          try {
+            data = JSON.parse(text);
+          } catch {
+            data = text;
+          }
+          const setCookies = Array.isArray(res.headers["set-cookie"])
+            ? res.headers["set-cookie"]
+            : res.headers["set-cookie"]
+              ? [res.headers["set-cookie"]]
+              : [];
+          resolve({
+            status: res.statusCode,
+            data,
+            response: {
+              headers: {
+                get: (name) => {
+                  const val = res.headers[String(name).toLowerCase()];
+                  return Array.isArray(val) ? val.join("; ") : val || null;
+                },
+                getSetCookie: () => setCookies,
+              },
+            },
+          });
+        });
+      }
+    );
+
+    req.on("error", reject);
+    if (payload !== undefined) req.write(payload);
+    req.end();
   });
-  const data = await response.json();
-  return { status: response.status, data, response };
-};
 
 const createInstitute = async (key) => {
   const institute = await Institute.create({
@@ -54,6 +103,8 @@ const createInstitute = async (key) => {
     contactEmail: `${key}-${runId}@test.invalid`,
     databaseName: `session-test-${key}-${runId}`,
     domain: `${key}-${domainRunId}.test.invalid`,
+    domainVerificationStatus: "verified",
+    domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",
   });
@@ -246,9 +297,9 @@ test("institute sessions resolve securely behind the shared Netlify host", { tim
     assert.equal(newUserLogin.data.data.user.instituteId, String(institutes.b.institute._id));
   });
 
-  await t.test("custom Origin remains supported and refresh ownership is enforced", async () => {
+  await t.test("custom Host remains supported and refresh ownership is enforced", async () => {
     const { institute, users } = institutes.a;
-    const login = await request("/api/auth/login", { method: "POST", origin: `https://${institute.domain}`, body: { email: users.admin.email, password: "SessionTestPassword!234", role: "admin" } });
+    const login = await request("/api/auth/login", { method: "POST", host: institute.domain, origin: `https://${institute.domain}`, body: { email: users.admin.email, password: "SessionTestPassword!234", role: "admin" } });
     assert.equal(login.status, 200);
     const setCookie = login.response.headers.getSetCookie?.() || login.response.headers.get("set-cookie") || "";
     const refresh = cookiePair(setCookie, "ems_refresh_token");
@@ -257,7 +308,7 @@ test("institute sessions resolve securely behind the shared Netlify host", { tim
     assert.equal(wrongRefresh.status, 401);
     assert.equal(wrongRefresh.data.code, "INSTITUTE_SESSION_MISMATCH");
     assert.ok(selector);
-    const protectedWrongTenant = await request("/api/auth/me", { origin: `https://${institutes.b.institute.domain}`, token: login.data.data.accessToken });
+    const protectedWrongTenant = await request("/api/auth/me", { host: institutes.b.institute.domain, origin: `https://${institutes.b.institute.domain}`, token: login.data.data.accessToken });
     assert.equal(protectedWrongTenant.status, 401);
     const expired = await request("/api/auth/refresh", { method: "POST", cookie: "ems_refresh_token=expired.invalid.token; ems_institute_domain=" + encodeURIComponent(institute.domain) });
     assert.equal(expired.status, 401);

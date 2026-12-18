@@ -52,35 +52,57 @@ let verifyReceipt;
 let a;
 let b;
 
-const request = async (
+const request = (
   institute,
   route,
   { token, method = "GET", body, origin = true } = {}
-) => {
-  const headers = {};
-  if (origin && institute?.domain) {
-    headers.origin = `http://${institute.domain}`;
-  }
-  if (token) headers.authorization = `Bearer ${token}`;
-  if (body !== undefined) headers["content-type"] = "application/json";
+) =>
+  new Promise((resolve, reject) => {
+    const headers = {};
+    if (origin && institute?.domain) {
+      headers.host = institute.domain;
+      headers.origin = `http://${institute.domain}`;
+    }
+    if (token) headers.authorization = `Bearer ${token}`;
 
-  const fetchOptions = {
-    method,
-    headers,
-  };
-  if (body !== undefined) {
-    fetchOptions.body = JSON.stringify(body);
-  }
+    let payload;
+    if (body !== undefined) {
+      payload = JSON.stringify(body);
+      headers["content-type"] = "application/json";
+      headers["content-length"] = Buffer.byteLength(payload);
+    }
 
-  const response = await fetch(`${baseUrl}${route}`, fetchOptions);
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: server.address().port,
+        path: route,
+        method,
+        headers,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          const contentType = res.headers["content-type"] || "";
+          let data = text;
+          if (contentType.includes("application/json")) {
+            try {
+              data = JSON.parse(text);
+            } catch {
+              data = text;
+            }
+          }
+          resolve({ status: res.statusCode, data });
+        });
+      }
+    );
 
-  const contentType = response.headers.get("content-type") || "";
-  const data = contentType.includes("application/json")
-    ? await response.json()
-    : await response.text();
-
-  return { status: response.status, data };
-};
+    req.on("error", reject);
+    if (payload !== undefined) req.write(payload);
+    req.end();
+  });
 
 const createTenantBundle = async (key) => {
   const institute = await Institute.create({
@@ -89,6 +111,8 @@ const createTenantBundle = async (key) => {
     contactEmail: `${key}-${runId}@test.invalid`,
     databaseName: `verify-test-${key}-${runId}`,
     domain: `${key}-${domainRunId}.test.invalid`,
+    domainVerificationStatus: "verified",
+    domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",
   });

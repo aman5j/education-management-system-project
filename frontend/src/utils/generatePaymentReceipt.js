@@ -219,6 +219,10 @@ const getReceiptVerificationBaseUrl = () => {
     return frontendUrl.trim().replace(/\/+$/, "");
   }
 
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return window.location.origin.replace(/\/+$/, "");
+  }
+
   return "https://education-management-frontend.netlify.app";
 };
 

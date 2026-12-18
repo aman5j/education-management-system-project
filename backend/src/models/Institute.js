@@ -1,6 +1,11 @@
 
 import mongoose from "mongoose";
 
+import {
+  isReservedSlug,
+  validateCustomDomainPolicy,
+} from "../utils/instituteDomain.js";
+
 const instituteSchema = new mongoose.Schema(
   {
     name: {
@@ -104,6 +109,17 @@ const instituteSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+
+    provisioningFailureSummary: {
+      type: String,
+      default: "",
+      maxlength: 1000,
+    },
+
+    provisioningLastCheckedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -126,12 +142,36 @@ instituteSchema.index(
   }
 );
 
-// Validate domain uniqueness before saving.
+// Validate reserved slugs before saving (only when created or slug changed,
+// preserving existing legacy records).
+instituteSchema.pre("validate", function () {
+  if (!this.isNew && !this.isModified("slug")) return;
+  if (!this.slug) return;
+
+  this.slug = String(this.slug).trim().toLowerCase();
+
+  if (isReservedSlug(this.slug)) {
+    this.invalidate(
+      "slug",
+      "This institute slug is reserved by the platform."
+    );
+  }
+});
+
+// Validate custom domain policy and domain uniqueness before saving.
 // The unique index also protects against concurrent duplicate writes.
 instituteSchema.pre("validate", async function () {
   if (!this.domain) return;
 
   this.domain = String(this.domain).trim().toLowerCase();
+
+  if (this.isNew || this.isModified("domain")) {
+    const policy = validateCustomDomainPolicy(this.domain);
+    if (!policy.valid) {
+      this.invalidate("domain", policy.message);
+      return;
+    }
+  }
 
   const duplicate = await this.constructor.findOne({
     domain: this.domain,
