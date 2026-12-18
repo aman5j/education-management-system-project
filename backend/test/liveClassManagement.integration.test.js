@@ -68,10 +68,26 @@ const request = async (
   if (origin) requestHeaders.origin = `http://${institute.domain}`;
   if (token) requestHeaders.authorization = `Bearer ${token}`;
 
+  let effectiveBody = body;
+  if (
+    method === "POST" &&
+    route === "/api/live-classes" &&
+    body &&
+    typeof body === "object" &&
+    !Object.prototype.hasOwnProperty.call(body, "meetingPlatform") &&
+    !Object.prototype.hasOwnProperty.call(body, "meetingUrl")
+  ) {
+    effectiveBody = {
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/mgm-test-001",
+      ...body,
+    };
+  }
+
   let payload;
-  if (body !== undefined) {
+  if (effectiveBody !== undefined) {
     requestHeaders["content-type"] = "application/json";
-    payload = JSON.stringify(body);
+    payload = JSON.stringify(effectiveBody);
   }
 
   const response = await fetch(`${baseUrl}${route}`, {
@@ -428,7 +444,9 @@ test("Admin CRUD, draft/schedule/reschedule/cancel, summary, filters, and pagina
   assert.equal(draftRes.status, 201);
   const draftClass = draftRes.data.data.liveClass;
   assert.equal(draftClass.status, "Draft");
-  assert.equal(draftClass.provider, "google_meet");
+  assert.equal(draftClass.meetingMode, "manual");
+  assert.equal(draftClass.meetingPlatform, "google_meet");
+  assert.equal(draftClass.provider, null);
   assert.equal(draftClass.providerRoomId, undefined);
 
   const storedDraft = await LiveClass.findById(draftClass.id).lean();
@@ -605,7 +623,8 @@ test("Staff permissions, faculty-self assignment restriction, and assigned-class
   });
   assert.equal(selfCreateRes.status, 201);
   const selfClass = selfCreateRes.data.data.liveClass;
-  assert.equal(selfClass.faculty.id, String(bundleA.staffSelfCreator._id));
+  assert.equal(selfClass.host.id, String(bundleA.staffSelfCreator._id));
+  assert.equal(selfClass.faculty, null);
 
   // Admin creates a class assigned to staffManager
   const managerClassRes = await request(bundleA.institute, "/api/live-classes", {
@@ -631,7 +650,7 @@ test("Staff permissions, faculty-self assignment restriction, and assigned-class
   assert.equal(scopedListRes.status, 200);
   assert.ok(
     scopedListRes.data.data.liveClasses.every(
-      (c) => c.faculty.id === String(bundleA.staffSelfCreator._id)
+      (c) => c.host?.id === String(bundleA.staffSelfCreator._id)
     )
   );
   assert.ok(

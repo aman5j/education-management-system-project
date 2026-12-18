@@ -11,6 +11,11 @@ export const getLiveClassSummary = () =>
     silent: true,
   });
 
+export const getLiveClassPlatformOptions = () =>
+  api.get("/live-classes/platform-options", {
+    silent: true,
+  });
+
 export const getLiveClassFacultyOptions = () =>
   api.get("/live-classes/faculty-options", {
     silent: true,

@@ -173,7 +173,6 @@ import EditExpense from "./pages/admin/expenses/EditExpense";
 
 
 import Profile from "./pages/admin/Profile";
-import SystemSettings from "./pages/admin/settings/SystemSettings";
 import RoleManagement from "./pages/admin/RoleManagement";
 import StaffManagement from "./pages/admin/StaffManagement";
 
@@ -531,6 +530,7 @@ const App = () => {
                 "live_classes.conduct",
                 "live_classes.join",
                 "live_classes.manage",
+                "live_classes.manage_own",
               ]}
             >
               <LiveClasses />
@@ -670,7 +670,6 @@ const App = () => {
 
         {/* Admin Profile */}
         <Route path="profile" element={<Profile />} />
-        <Route path="system-settings" element={<SystemSettings />} />
 
 
 
@@ -802,6 +801,7 @@ const App = () => {
                 "live_classes.conduct",
                 "live_classes.join",
                 "live_classes.manage",
+                "live_classes.manage_own",
               ]}
             >
               <StaffLiveClasses />

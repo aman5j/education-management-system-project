@@ -68,10 +68,26 @@ const request = async (
   if (origin) requestHeaders.origin = `http://${institute.domain}`;
   if (token) requestHeaders.authorization = `Bearer ${token}`;
 
+  let effectiveBody = body;
+  if (
+    method === "POST" &&
+    route === "/api/live-classes" &&
+    body &&
+    typeof body === "object" &&
+    !Object.prototype.hasOwnProperty.call(body, "meetingPlatform") &&
+    !Object.prototype.hasOwnProperty.call(body, "meetingUrl")
+  ) {
+    effectiveBody = {
+      meetingPlatform: "google_meet",
+      meetingUrl: "https://meet.google.com/stf-test-001",
+      ...body,
+    };
+  }
+
   let payload;
-  if (body !== undefined) {
+  if (effectiveBody !== undefined) {
     requestHeaders["content-type"] = "application/json";
-    payload = JSON.stringify(body);
+    payload = JSON.stringify(effectiveBody);
   }
 
   const response = await fetch(`${baseUrl}${route}`, {
@@ -408,27 +424,26 @@ test("academic-options works for Live Classes staff without courses.view/batches
 });
 
 test("Staff Portal authorization, own-class vs other-faculty scoping, manage permissions, and cross-institute isolation", async () => {
-  // Admin creates a class assigned to staffViewOnly and another assigned to staffManager
-  const classForViewStaffRes = await request(
-    bundleA.institute,
-    "/api/live-classes",
-    {
-      method: "POST",
-      token: bundleA.tokens.admin,
-      body: {
-        title: "Assigned to View Staff",
-        course_id: String(bundleA.course._id),
-        subject_id: String(bundleA.subject._id),
-        batch_id: String(bundleA.batch._id),
-        facultyId: String(bundleA.staffViewOnly._id),
-        scheduledStartAt: "2026-12-30T09:00:00.000Z",
-        scheduledEndAt: "2026-12-30T10:00:00.000Z",
-        status: "Scheduled",
-      },
-    }
-  );
-  assert.equal(classForViewStaffRes.status, 201);
-  const classForViewStaff = classForViewStaffRes.data.data.liveClass;
+  // Legacy Google Meet class assigned to staffViewOnly preserves legacy facultyId scoping
+  const classForViewStaffDoc = await LiveClass.create({
+    instituteId: bundleA.institute._id,
+    title: "Assigned to View Staff",
+    course_id: bundleA.course._id,
+    subject_id: bundleA.subject._id,
+    batch_id: bundleA.batch._id,
+    facultyId: bundleA.staffViewOnly._id,
+    scheduledStartAt: new Date("2026-12-30T09:00:00.000Z"),
+    scheduledEndAt: new Date("2026-12-30T10:00:00.000Z"),
+    status: "Scheduled",
+    provider: "google_meet",
+    googleMeet: {
+      spaceName: "spaces/staffPortalViewLegacy1",
+      meetingUri: "https://meet.google.com/stf-view-001",
+      provisioningStatus: "ready",
+    },
+    createdBy: bundleA.adminUser._id,
+  });
+  const classForViewStaff = { id: String(classForViewStaffDoc._id) };
 
   const classForManagerRes = await request(
     bundleA.institute,
@@ -514,7 +529,8 @@ test("Staff Portal authorization, own-class vs other-faculty scoping, manage per
   });
   assert.equal(selfDraftRes.status, 201);
   const selfDraft = selfDraftRes.data.data.liveClass;
-  assert.equal(selfDraft.faculty.id, String(bundleA.staffCreateSelf._id));
+  assert.equal(selfDraft.host.id, String(bundleA.staffCreateSelf._id));
+  assert.equal(selfDraft.faculty, null);
 
   // Staff without manage only sees their own classes and cannot read/update/cancel another faculty's class
   const viewStaffList = await request(bundleA.institute, "/api/live-classes", {

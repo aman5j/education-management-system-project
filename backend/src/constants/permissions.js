@@ -114,6 +114,7 @@ export const PERMISSIONS = Object.freeze({
   LIVE_CLASSES_VIEW: "live_classes.view",
   LIVE_CLASSES_CREATE: "live_classes.create",
   LIVE_CLASSES_MANAGE: "live_classes.manage",
+  LIVE_CLASSES_MANAGE_OWN: "live_classes.manage_own",
   LIVE_CLASSES_CONDUCT: "live_classes.conduct",
   LIVE_CLASSES_JOIN: "live_classes.join",
   LIVE_CLASSES_ATTENDANCE_VIEW: "live_classes.attendance.view",

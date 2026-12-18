@@ -1,7 +1,22 @@
 import crypto from "node:crypto";
 import mongoose from "mongoose";
 
+import {
+  LIVE_CLASS_MEETING_MODES,
+  LIVE_CLASS_MEETING_PLATFORM_LABELS,
+  LIVE_CLASS_MEETING_PLATFORM_OPTIONS,
+  LIVE_CLASS_MEETING_PLATFORMS,
+  validateManualMeetingInput,
+} from "../services/liveClass/meetingUrlValidator.js";
+
 const { Schema } = mongoose;
+
+export {
+  LIVE_CLASS_MEETING_MODES,
+  LIVE_CLASS_MEETING_PLATFORMS,
+  LIVE_CLASS_MEETING_PLATFORM_LABELS,
+  LIVE_CLASS_MEETING_PLATFORM_OPTIONS,
+};
 
 export const LIVE_CLASS_STATUSES = Object.freeze([
   "Draft",
@@ -240,11 +255,18 @@ const liveClassSchema = new Schema(
     },
 
     // Assigned faculty/staff (or admin) User conducting the class.
-    // Preserved as the primary conductor compatibility field.
+    // Preserved as the primary conductor compatibility field for legacy provider records;
+    // optional for manual meeting-link classes where createdBy is the authoritative host.
     facultyId: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "facultyId is required."],
+      required: [
+        function requireLegacyFacultyId() {
+          return this.meetingMode !== "manual";
+        },
+        "facultyId is required.",
+      ],
+      default: null,
       index: true,
     },
 
@@ -316,9 +338,45 @@ const liveClassSchema = new Schema(
         values: LIVE_CLASS_PROVIDERS,
         message: "Unsupported live class provider: {VALUE}.",
       },
-      default: "google_meet",
-      required: true,
+      default: function defaultLegacyProvider() {
+        return this.meetingMode === "manual" ? undefined : "google_meet";
+      },
+      required: [
+        function requireLegacyProvider() {
+          return this.meetingMode !== "manual";
+        },
+        "provider is required.",
+      ],
       immutable: true,
+    },
+
+    // Additive manual meeting-link fields; left undefined on historical provider records.
+    meetingMode: {
+      type: String,
+      enum: {
+        values: LIVE_CLASS_MEETING_MODES,
+        message: "Invalid live class meetingMode: {VALUE}.",
+      },
+      default: undefined,
+      immutable: true,
+      index: true,
+    },
+
+    meetingPlatform: {
+      type: String,
+      enum: {
+        values: LIVE_CLASS_MEETING_PLATFORMS,
+        message: "Unsupported meeting platform: {VALUE}.",
+      },
+      default: undefined,
+    },
+
+    meetingUrl: {
+      type: String,
+      trim: true,
+      default: undefined,
+      maxlength: [2048, "meetingUrl cannot exceed 2048 characters."],
+      select: false,
     },
 
     // Opaque, cryptographically random provider room identifier (used by Jitsi).
@@ -374,7 +432,34 @@ liveClassSchema.post("save", function updatePersistedStatus(doc) {
 });
 
 liveClassSchema.pre("validate", function validateScheduleAndLifecycle(next) {
-  if (this.provider === "jitsi") {
+  if (this.meetingMode === "manual") {
+    if (!LIVE_CLASS_MEETING_PLATFORMS.includes(this.meetingPlatform)) {
+      this.invalidate(
+        "meetingPlatform",
+        "meetingPlatform is required for manual live classes and must be google_meet, zoom, microsoft_teams, or other."
+      );
+    } else if (
+      this.isNew ||
+      this.isModified("meetingUrl") ||
+      this.isSelected("meetingUrl")
+    ) {
+      try {
+        const validated = validateManualMeetingInput({
+          meetingPlatform: this.meetingPlatform,
+          meetingUrl: this.meetingUrl,
+        });
+        this.meetingPlatform = validated.meetingPlatform;
+        this.meetingUrl = validated.meetingUrl;
+      } catch (error) {
+        const targetField =
+          error?.code === "MEETING_PLATFORM_REQUIRED" ||
+          error?.code === "INVALID_MEETING_PLATFORM"
+            ? "meetingPlatform"
+            : "meetingUrl";
+        this.invalidate(targetField, error.message);
+      }
+    }
+  } else if (this.provider === "jitsi") {
     if (this.isNew && !this.providerRoomId) {
       this.providerRoomId = generateDefaultProviderRoomId();
     }

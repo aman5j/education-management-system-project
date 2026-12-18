@@ -5,6 +5,7 @@ export const LIVE_CLASSES_ROUTE_PERMISSIONS = Object.freeze([
   "live_classes.conduct",
   "live_classes.join",
   "live_classes.manage",
+  "live_classes.manage_own",
 ]);
 
 export const getUserPermissions = (user) => {

@@ -7,6 +7,7 @@ import {
   getFacultyOptionsService,
   getLiveClassByIdService,
   getLiveClassSummaryService,
+  getPlatformOptionsService,
   getStudentLiveClassByIdService,
   getStudentLiveClassSummaryService,
   getStudentOptionsService,
@@ -71,6 +72,20 @@ export const getLiveClassFacultyOptions = async (req, res, next) => {
       instituteId,
       user: req.user,
     });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    return handleLiveClassError(res, error, next);
+  }
+};
+
+export const getLiveClassPlatformOptions = async (req, res, next) => {
+  try {
+    requireTrustedInstituteId(req);
+    const data = await getPlatformOptionsService();
 
     return res.status(200).json({
       success: true,
@@ -338,7 +353,9 @@ export const endLiveClass = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       message:
-        "Live class marked as completed in EMS. Note: ending the EMS session does not disconnect an ongoing Google Meet call.",
+        liveClass.meetingMode === "manual"
+          ? "Live class marked as completed in EMS. Note: ending the EMS session does not terminate the external meeting."
+          : "Live class marked as completed in EMS. Note: ending the EMS session does not disconnect an ongoing Google Meet call.",
       data: { liveClass },
     });
   } catch (error) {

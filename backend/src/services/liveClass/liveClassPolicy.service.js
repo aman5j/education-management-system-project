@@ -17,17 +17,29 @@ import StudentAdmission from "../../models/StudentAdmission.js";
 import Subject from "../../models/Subject.js";
 import User from "../../models/User.js";
 
-export class LiveClassPolicyError extends Error {
-  constructor(
-    message,
-    { statusCode = 400, code = "LIVE_CLASS_POLICY_ERROR" } = {}
-  ) {
-    super(message);
-    this.name = "LiveClassPolicyError";
-    this.statusCode = statusCode;
-    this.code = code;
-  }
-}
+import { LiveClassPolicyError } from "./liveClassErrors.js";
+import {
+  LIVE_CLASS_MEETING_MODES,
+  LIVE_CLASS_MEETING_PLATFORMS,
+  LIVE_CLASS_MEETING_PLATFORM_LABELS,
+  LIVE_CLASS_MEETING_PLATFORM_OPTIONS,
+  getMeetingPlatformLabel,
+  normalizeMeetingPlatform,
+  validateAndNormalizeMeetingUrl,
+  validateManualMeetingInput,
+} from "./meetingUrlValidator.js";
+
+export {
+  LiveClassPolicyError,
+  LIVE_CLASS_MEETING_MODES,
+  LIVE_CLASS_MEETING_PLATFORMS,
+  LIVE_CLASS_MEETING_PLATFORM_LABELS,
+  LIVE_CLASS_MEETING_PLATFORM_OPTIONS,
+  getMeetingPlatformLabel,
+  normalizeMeetingPlatform,
+  validateAndNormalizeMeetingUrl,
+  validateManualMeetingInput,
+};
 
 const isValidObjectId = (value) =>
   Boolean(value) && mongoose.isValidObjectId(String(value));
@@ -526,6 +538,7 @@ export const validateLiveClassReferences = async (
     facultyId = null,
     conductorIds = [],
     audience = undefined,
+    requireConductor = true,
   },
   models = {}
 ) => {
@@ -602,7 +615,7 @@ export const validateLiveClassReferences = async (
     )
   );
 
-  if (effectiveConductorIds.length === 0) {
+  if (requireConductor && effectiveConductorIds.length === 0) {
     throw new LiveClassPolicyError("A valid facultyId is required.", {
       statusCode: 400,
       code: "INVALID_FACULTY_ID",
@@ -1057,6 +1070,15 @@ export const validateLiveClassReferences = async (
   };
 };
 
+export const isManualLiveClass = (liveClass) =>
+  liveClass?.meetingMode === "manual";
+
+export const isUserManualHost = ({ user, liveClass }) => {
+  if (!user?._id || !liveClass) return false;
+  const creatorId = liveClass.createdBy?._id || liveClass.createdBy;
+  return Boolean(creatorId) && String(creatorId) === String(user._id);
+};
+
 export const isUserAssignedConductor = ({ user, liveClass }) => {
   if (!user?._id || !liveClass) return false;
   const userIdStr = String(user._id);
@@ -1074,6 +1096,11 @@ export const isUserAssignedConductor = ({ user, liveClass }) => {
 
   return false;
 };
+
+export const isUserLiveClassOwnerOrConductor = ({ user, liveClass }) =>
+  isManualLiveClass(liveClass)
+    ? isUserManualHost({ user, liveClass })
+    : isUserAssignedConductor({ user, liveClass });
 
 export const isUserInFacultyAudience = ({ user, liveClass }) => {
   if (!user?._id || !liveClass?.audience) return false;
@@ -1167,8 +1194,11 @@ export const canUserAccessLiveClass = ({
     return { allowed: true, scope: "institute" };
   }
 
-  if (isUserAssignedConductor({ user, liveClass })) {
-    return { allowed: true, scope: "assigned_faculty" };
+  if (isUserLiveClassOwnerOrConductor({ user, liveClass })) {
+    return {
+      allowed: true,
+      scope: isManualLiveClass(liveClass) ? "manual_host" : "assigned_faculty",
+    };
   }
 
   if (
@@ -1181,7 +1211,77 @@ export const canUserAccessLiveClass = ({
 
   return {
     allowed: false,
-    reason: "Staff members can only access live classes assigned to them.",
+    reason: isManualLiveClass(liveClass)
+      ? "Staff members can only access manual live classes they created."
+      : "Staff members can only access live classes assigned to them.",
+  };
+};
+
+export const canUserManageLiveClass = ({ user, liveClass }) => {
+  if (!user || !liveClass) {
+    return {
+      allowed: false,
+      reason: "User and live class context are required.",
+    };
+  }
+
+  if (String(user.instituteId) !== String(liveClass.instituteId)) {
+    return {
+      allowed: false,
+      reason: "Cross-institute access is forbidden.",
+    };
+  }
+
+  if (user.status && user.status !== "active") {
+    return {
+      allowed: false,
+      reason: "Your account is not active.",
+    };
+  }
+
+  if (user.role === "admin") {
+    return { allowed: true, scope: "institute" };
+  }
+
+  if (user.role !== "staff") {
+    return {
+      allowed: false,
+      reason: "Staff or admin role is required.",
+    };
+  }
+
+  const assignedRole = user.assignedRole;
+  if (
+    !assignedRole ||
+    assignedRole.isActive !== true ||
+    !Array.isArray(assignedRole.permissions)
+  ) {
+    return {
+      allowed: false,
+      reason: "Your assigned staff role is missing or inactive.",
+    };
+  }
+
+  if (hasPermission(assignedRole.permissions, PERMISSIONS.LIVE_CLASSES_MANAGE)) {
+    return { allowed: true, scope: "institute" };
+  }
+
+  if (
+    hasPermission(assignedRole.permissions, PERMISSIONS.LIVE_CLASSES_MANAGE_OWN)
+  ) {
+    if (isUserManualHost({ user, liveClass })) {
+      return { allowed: true, scope: "own_class" };
+    }
+
+    return {
+      allowed: false,
+      reason: "You can only manage live classes you created.",
+    };
+  }
+
+  return {
+    allowed: false,
+    reason: "Missing required Live Classes management permission.",
   };
 };
 
@@ -1246,9 +1346,14 @@ export const canUserJoinLiveClass = ({ user, liveClass }) => {
 
   if (
     hasPermission(assignedRole.permissions, PERMISSIONS.LIVE_CLASSES_CONDUCT) &&
-    isUserAssignedConductor({ user, liveClass })
+    isUserLiveClassOwnerOrConductor({ user, liveClass })
   ) {
-    return { allowed: true, scope: "assigned_faculty", joinRole: "faculty" };
+    const manual = isManualLiveClass(liveClass);
+    return {
+      allowed: true,
+      scope: manual ? "manual_host" : "assigned_faculty",
+      joinRole: manual ? "host" : "faculty",
+    };
   }
 
   if (hasPermission(assignedRole.permissions, PERMISSIONS.LIVE_CLASSES_JOIN)) {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Pagination from "../../../components/common/Pagination";
 
 import {
   FiPrinter,
@@ -863,6 +864,7 @@ const AttendanceReports = () => {
   const [report, setReport] = useState(INITIAL_REPORT);
 
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
 
   const [loading, setLoading] = useState(true);
   const [optionsLoading, setOptionsLoading] = useState(false);
@@ -942,7 +944,7 @@ const AttendanceReports = () => {
   // --------------------------------------------------
 
   const loadReport = useCallback(
-    async (currentFilters, currentPage = 1) => {
+    async (currentFilters, currentPage = 1, currentLimit = 10) => {
       setLoading(true);
       setError("");
 
@@ -950,7 +952,7 @@ const AttendanceReports = () => {
         const response = await getAttendanceReport({
           ...cleanFilters(currentFilters),
           page: currentPage,
-          limit: 10,
+          limit: currentLimit,
         });
 
         const data = getResponseData(response);
@@ -1018,8 +1020,8 @@ const AttendanceReports = () => {
   // --------------------------------------------------
 
   useEffect(() => {
-    loadReport(appliedFilters, page);
-  }, [loadReport, appliedFilters, page]);
+    loadReport(appliedFilters, page, limit);
+  }, [loadReport, appliedFilters, page, limit]);
 
   // --------------------------------------------------
   // Filter handlers
@@ -1075,7 +1077,7 @@ const AttendanceReports = () => {
     );
 
   const handleRefresh = () => {
-    loadReport(appliedFilters, page);
+    loadReport(appliedFilters, page, limit);
   };
 
   // --------------------------------------------------
@@ -1954,66 +1956,24 @@ const AttendanceReports = () => {
         )}
 
         {/* Pagination */}
+        {/* Common EMS Pagination */}
 
-        <div className="attendance-report-pagination">
-
-          <span>
-            Showing{" "}
-            {records.length
-              ? (pagination.page - 1) * pagination.limit + 1
-              : 0}
-            {"–"}
-            {(pagination.page - 1) * pagination.limit + records.length}
-            {" of "}
-            {pagination.total || 0}
-          </span>
-
-          <p>
-            {pagination.total || 0} matching records
-            {pagination.totalPages > 0
-              ? ` · Page ${pagination.page} of ${pagination.totalPages}`
-              : ""}
-          </p>
-
-          <div>
-            <button
-              type="button"
-              className="attendance-report-secondary-button"
-              disabled={
-                loading ||
-                exporting ||
-                (pagination.page || 1) <= 1
-              }
-              onClick={() =>
-                setPage((current) => Math.max(current - 1, 1))
-              }
-            >
-              Previous
-            </button>
-
-            <button
-              type="button"
-              className="attendance-report-secondary-button"
-              disabled={
-                loading ||
-                exporting ||
-                (pagination.page || 1) >=
-                  (pagination.totalPages || 1)
-              }
-              onClick={() =>
-                setPage((current) =>
-                  Math.min(
-                    current + 1,
-                    pagination.totalPages || 1
-                  )
-                )
-              }
-            >
-              Next
-            </button>
-          </div>
-
-        </div>
+        <Pagination
+          page={pagination.page || page}
+          totalPages={pagination.totalPages || 0}
+          total={pagination.total || 0}
+          itemCount={records.length}
+          itemLabel="records"
+          limit={limit}
+          loading={loading || exporting}
+          onPageChange={(nextPage) => {
+            setPage(nextPage);
+          }}
+          onLimitChange={(nextLimit) => {
+            setLimit(nextLimit);
+            setPage(1);
+          }}
+        />
 
       </section>
 
