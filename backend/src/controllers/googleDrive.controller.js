@@ -18,7 +18,6 @@ import {
   buildGoogleDriveAuthorizationUrl,
   exchangeGoogleDriveAuthorizationCode,
   getGoogleDriveAccountProfile,
-  getGoogleDriveOAuthConfig,
   revokeGoogleDriveToken,
 } from "../services/googleDrive/googleDriveOAuth.service.js";
 
