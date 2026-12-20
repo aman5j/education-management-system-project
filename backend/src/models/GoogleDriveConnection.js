@@ -7,7 +7,6 @@ const googleDriveConnectionSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       required: true,
       immutable: true,
-      index: true,
     },
 
     connectedAccountEmail: {

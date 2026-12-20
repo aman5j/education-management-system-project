@@ -8,6 +8,12 @@ import path from "path";
 import { fileURLToPath } from "url"; // Needed for ES modules path resolution
 import platformRoutes from "./routes/platform.routes.js";
 import { resolveInstitute } from "./middleware/resolveInstitute.middleware.js";
+
+import googleDriveRoutes from "./routes/googleDrive.routes.js";
+import {
+  handleGoogleDriveOAuthCallback,
+} from "./controllers/googleDrive.controller.js";
+
 import {
   getTrustedClientIp,
   isLegacySharedHostEnabled,
@@ -403,12 +409,27 @@ app.use(
   publicDocumentVerificationRoutes
 );
 
+
+
+// Google OAuth callback.
+// The callback uses one-time database state and does not depend on
+// the browser sending an EMS JWT or institute session cookie.
+app.get(
+  "/api/google-drive/oauth/callback",
+  handleGoogleDriveOAuthCallback
+);
+
+
 // --------------------------------------------------
 // GLOBAL INSTITUTE CONTEXT
 // Every institute API below receives trusted context.
 // Never apply this middleware to Platform routes.
 // --------------------------------------------------
 app.use(resolveInstitute);
+
+
+app.use("/api/google-drive", googleDriveRoutes);
+
 
 
 // --------------------------------------------------
