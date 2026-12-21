@@ -17,6 +17,7 @@ import {
   FiLayers,
   FiLink,
   FiMessageSquare,
+  FiPlayCircle,
   FiSearch,
   FiSettings,
   FiShield,
@@ -34,7 +35,11 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import instituteSettingsService from "../services/instituteSettingsService";
 import { getAssetUrl } from "../utils/assetUrl";
-import { canAccessPermissionSpec, getUserPermissions } from "../utils/permissions";
+import {
+  LECTURES_ROUTE_PERMISSIONS,
+  canAccessPermissionSpec,
+  getUserPermissions,
+} from "../utils/permissions";
 import "./Sidebar.css";
 
 const DEFAULT_INSTITUTE_LOGO = "/Default%20Institute%20logo.png";
@@ -95,6 +100,7 @@ const menuSections = [
     title: "Learning",
     items: [
       { label: "Live Classes", path: "/admin/live-classes", icon: FiVideo },
+      { label: "Lecture Library", path: "/admin/lectures", icon: FiPlayCircle },
       { label: "Notes", path: "/admin/notes", icon: FiBook },
       { label: "Assignments", path: "/admin/assignments", icon: FiEdit3 },
       {
@@ -229,6 +235,7 @@ const PATH_PERMISSION_MAP = {
   "/admin/staff": "users.view",
   "/admin/communication": "settings.manage",
   "/admin/notes": "notes.view",
+  "/admin/lectures": LECTURES_ROUTE_PERMISSIONS,
   "/admin/assignments": "assignments.view",
   "/admin/live-classes": [
     "live_classes.view",

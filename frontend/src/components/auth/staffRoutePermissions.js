@@ -1,4 +1,5 @@
 import {
+  LECTURES_ROUTE_PERMISSIONS,
   LIVE_CLASSES_ROUTE_PERMISSIONS,
   hasAnyPermission,
   hasPermission,
@@ -40,6 +41,13 @@ export const STAFF_ROUTE_PERMISSIONS = [
 
   [/^\/staff\/attendance\/?$/, "attendance.view"],
   [/^\/staff\/live-classes\/?$/, LIVE_CLASSES_ROUTE_PERMISSIONS],
+  [/^\/staff\/lectures\/?$/, LECTURES_ROUTE_PERMISSIONS],
+  [/^\/staff\/lectures\/add\/?$/, ["lectures.create", "lectures.manage"]],
+  [
+    /^\/staff\/lectures\/[^/]+\/edit\/?$/,
+    ["lectures.update", "lectures.manage", "lectures.manage_own"],
+  ],
+  [/^\/staff\/lectures\/[^/]+\/?$/, LECTURES_ROUTE_PERMISSIONS],
 
   [/^\/staff\/payments\/?$/, "payments.view"],
   [/^\/staff\/payments\/add\/?$/, "payments.manage"],

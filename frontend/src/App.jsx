@@ -193,6 +193,11 @@ import RoleRoute from "./components/auth/RoleRoute";
 import TenantHostGuard from "./components/routing/TenantHostGuard";
 import AdminLayout from "./layout/AdminLayout";
 import { ROLES } from "./constants/roles";
+import { LECTURES_ROUTE_PERMISSIONS } from "./utils/permissions";
+import Lectures from "./pages/admin/lectures/Lectures";
+import AddLecture from "./pages/admin/lectures/AddLecture";
+import EditLecture from "./pages/admin/lectures/EditLecture";
+import ViewLecture from "./pages/admin/lectures/ViewLecture";
 
 const Unauthorized = () => (
   <main
@@ -594,6 +599,51 @@ const App = () => {
           }
         />
 
+        {/* Lecture Library Routes */}
+        <Route
+          path="lectures"
+          element={
+            <PermissionRoute anyPermissions={LECTURES_ROUTE_PERMISSIONS}>
+              <Lectures />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
+          path="lectures/add"
+          element={
+            <PermissionRoute
+              anyPermissions={["lectures.create", "lectures.manage"]}
+            >
+              <AddLecture />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
+          path="lectures/:id/edit"
+          element={
+            <PermissionRoute
+              anyPermissions={[
+                "lectures.update",
+                "lectures.manage",
+                "lectures.manage_own",
+              ]}
+            >
+              <EditLecture />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
+          path="lectures/:id"
+          element={
+            <PermissionRoute anyPermissions={LECTURES_ROUTE_PERMISSIONS}>
+              <ViewLecture />
+            </PermissionRoute>
+          }
+        />
+
       {/* Assignment Routes */}
       <Route
         path="assignments"
@@ -871,6 +921,51 @@ const App = () => {
               ]}
             >
               <StaffLiveClasses />
+            </PermissionRoute>
+          }
+        />
+
+        {/* Lecture Library Routes (staff restricted by explicit permissions) */}
+        <Route
+          path="lectures"
+          element={
+            <PermissionRoute anyPermissions={LECTURES_ROUTE_PERMISSIONS}>
+              <Lectures />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
+          path="lectures/add"
+          element={
+            <PermissionRoute
+              anyPermissions={["lectures.create", "lectures.manage"]}
+            >
+              <AddLecture />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
+          path="lectures/:id/edit"
+          element={
+            <PermissionRoute
+              anyPermissions={[
+                "lectures.update",
+                "lectures.manage",
+                "lectures.manage_own",
+              ]}
+            >
+              <EditLecture />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
+          path="lectures/:id"
+          element={
+            <PermissionRoute anyPermissions={LECTURES_ROUTE_PERMISSIONS}>
+              <ViewLecture />
             </PermissionRoute>
           }
         />

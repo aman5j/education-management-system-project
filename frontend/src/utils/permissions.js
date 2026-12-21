@@ -8,6 +8,17 @@ export const LIVE_CLASSES_ROUTE_PERMISSIONS = Object.freeze([
   "live_classes.manage_own",
 ]);
 
+export const LECTURES_ROUTE_PERMISSIONS = Object.freeze([
+  "lectures.view",
+  "lectures.create",
+  "lectures.update",
+  "lectures.delete",
+  "lectures.publish",
+  "lectures.archive",
+  "lectures.manage",
+  "lectures.manage_own",
+]);
+
 export const getUserPermissions = (user) => {
   if (user?.role === "staff" && user?.assignedRole?.isActive === false) {
     return [];
