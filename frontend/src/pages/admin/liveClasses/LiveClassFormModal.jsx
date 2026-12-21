@@ -479,7 +479,7 @@ export default function LiveClassFormModal({
 
   return (
     <div
-      className="lc-backdrop"
+      className="lc-backdrop lc-form-modal-root"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !saving) {
           onClose();
