@@ -16,6 +16,7 @@ import {
   FiUser,
   FiTarget,
   FiAward,
+  FiPlayCircle,
   FiVideo,
 } from "react-icons/fi";
 
@@ -23,6 +24,7 @@ const navigation = [
   { label: "Dashboard", icon: FiGrid, path: "/student/dashboard" },
   { label: "My Courses", icon: FiBookOpen, path: "/student/courses" },
   { label: "Live Classes", icon: FiVideo, path: "/student/live-classes" },
+  { label: "Lecture Library", icon: FiPlayCircle, path: "/student/lectures" },
   {
     label: "My Notes",
     icon: FiFileText,

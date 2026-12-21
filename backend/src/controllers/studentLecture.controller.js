@@ -1,0 +1,235 @@
+import { Readable } from "node:stream";
+
+import {
+  createStudentPlaybackSession,
+  getStudentLectureById,
+  listStudentLectures,
+  openAuthorizedLectureStream,
+} from "../services/lecture/studentLecture.service.js";
+
+const sendError = (res, status, message, code) =>
+  res.status(status).json({
+    success: false,
+    message,
+    ...(code ? { code } : {}),
+  });
+
+const handleStudentLectureError = (error, res, next) => {
+  if (error?.name === "LectureError" || error?.name === "GoogleDriveError") {
+    if (error.statusCode === 416) {
+      if (error.totalSize !== null && error.totalSize !== undefined) {
+        res.set("Content-Range", `bytes */${error.totalSize}`);
+      }
+      return sendError(res, 416, error.message, error.code);
+    }
+
+    return sendError(
+      res,
+      error.statusCode || 400,
+      error.message,
+      error.code
+    );
+  }
+
+  return next(error);
+};
+
+const rejectClientTenantOverrides = (req, res) => {
+  if (
+    req.query?.instituteId !== undefined ||
+    req.query?.studentId !== undefined ||
+    req.body?.instituteId !== undefined ||
+    req.body?.studentId !== undefined
+  ) {
+    sendError(
+      res,
+      400,
+      "Client-supplied instituteId or studentId is not permitted.",
+      "STUDENT_LECTURE_OVERRIDE_NOT_ALLOWED"
+    );
+    return true;
+  }
+
+  return false;
+};
+
+// GET /api/student/lectures
+export const listStudentLecturesHandler = async (req, res, next) => {
+  try {
+    if (rejectClientTenantOverrides(req, res)) return undefined;
+
+    const instituteId = req.institute?.instituteId;
+    if (!instituteId || !req.user?._id) {
+      return sendError(
+        res,
+        400,
+        "A valid student institute session is required.",
+        "STUDENT_SESSION_REQUIRED"
+      );
+    }
+
+    const result = await listStudentLectures({
+      instituteId,
+      user: req.user,
+      query: req.query,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    return handleStudentLectureError(error, res, next);
+  }
+};
+
+// GET /api/student/lectures/:id
+export const getStudentLectureByIdHandler = async (req, res, next) => {
+  try {
+    if (rejectClientTenantOverrides(req, res)) return undefined;
+
+    const instituteId = req.institute?.instituteId;
+    if (!instituteId || !req.user?._id) {
+      return sendError(
+        res,
+        400,
+        "A valid student institute session is required.",
+        "STUDENT_SESSION_REQUIRED"
+      );
+    }
+
+    const lecture = await getStudentLectureById({
+      instituteId,
+      user: req.user,
+      lectureId: req.params?.id,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { lecture },
+    });
+  } catch (error) {
+    return handleStudentLectureError(error, res, next);
+  }
+};
+
+// POST /api/student/lectures/:id/playback-session
+export const createPlaybackSessionHandler = async (req, res, next) => {
+  try {
+    if (rejectClientTenantOverrides(req, res)) return undefined;
+
+    const instituteId = req.institute?.instituteId;
+    if (!instituteId || !req.user?._id) {
+      return sendError(
+        res,
+        400,
+        "A valid student institute session is required.",
+        "STUDENT_SESSION_REQUIRED"
+      );
+    }
+
+    const session = await createStudentPlaybackSession({
+      instituteId,
+      user: req.user,
+      lectureId: req.params?.id,
+    });
+
+    res.set("Cache-Control", "no-store");
+    res.set("Referrer-Policy", "no-referrer");
+
+    return res.status(200).json({
+      success: true,
+      data: session,
+    });
+  } catch (error) {
+    return handleStudentLectureError(error, res, next);
+  }
+};
+
+// GET / HEAD /api/student/lectures/:id/stream?ticket=...
+export const streamStudentLectureHandler = async (req, res, next) => {
+  const abortController = new AbortController();
+  let nodeStream = null;
+  let clientClosed = false;
+
+  const cleanup = () => {
+    if (res.writableEnded) {
+      return;
+    }
+
+    clientClosed = true;
+    abortController.abort();
+    if (nodeStream && !nodeStream.destroyed) {
+      nodeStream.destroy();
+    }
+  };
+
+  res.on("close", cleanup);
+
+  try {
+    const instituteId = req.institute?.instituteId;
+    if (!instituteId) {
+      return sendError(
+        res,
+        400,
+        "A valid institute context is required.",
+        "LECTURE_INSTITUTE_REQUIRED"
+      );
+    }
+
+    const isHead = req.method === "HEAD";
+    const result = await openAuthorizedLectureStream({
+      instituteId,
+      lectureId: req.params?.id,
+      ticket: req.query?.ticket,
+      rangeHeader: req.get?.("range") || "",
+      isHead,
+      signal: abortController.signal,
+    });
+
+    if (clientClosed) {
+      return undefined;
+    }
+
+    res.status(result.statusCode);
+    for (const [headerName, headerValue] of Object.entries(result.headers)) {
+      res.set(headerName, headerValue);
+    }
+
+    if (isHead || !result.upstreamBody) {
+      return res.end();
+    }
+
+    nodeStream =
+      typeof result.upstreamBody.getReader === "function"
+        ? Readable.fromWeb(result.upstreamBody)
+        : result.upstreamBody;
+
+    nodeStream.on("error", () => {
+      if (!res.headersSent) {
+        sendError(
+          res,
+          502,
+          "Stream error while reading video content.",
+          "PLAYBACK_STREAM_ERROR"
+        );
+      } else if (!res.destroyed) {
+        res.destroy();
+      }
+    });
+
+    nodeStream.pipe(res);
+    return undefined;
+  } catch (error) {
+    if (clientClosed || error?.code === "GOOGLE_DRIVE_STREAM_ABORTED") {
+      return undefined;
+    }
+
+    if (res.headersSent) {
+      if (!res.destroyed) res.destroy();
+      return undefined;
+    }
+
+    return handleStudentLectureError(error, res, next);
+  }
+};

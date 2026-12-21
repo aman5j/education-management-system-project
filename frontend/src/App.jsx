@@ -198,6 +198,8 @@ import Lectures from "./pages/admin/lectures/Lectures";
 import AddLecture from "./pages/admin/lectures/AddLecture";
 import EditLecture from "./pages/admin/lectures/EditLecture";
 import ViewLecture from "./pages/admin/lectures/ViewLecture";
+import StudentLectures from "./pages/student/StudentLectures";
+import StudentLecturePlayer from "./pages/student/StudentLecturePlayer";
 
 const Unauthorized = () => (
   <main
@@ -1136,6 +1138,8 @@ const App = () => {
 
         <Route path="courses" element={<StudentCourses />} />
         <Route path="live-classes" element={<StudentLiveClasses />} />
+        <Route path="lectures" element={<StudentLectures />} />
+        <Route path="lectures/:id" element={<StudentLecturePlayer />} />
         <Route
           path="courses/:admissionId"
           element={<StudentCourseDetails />}

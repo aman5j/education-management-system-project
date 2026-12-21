@@ -96,6 +96,7 @@ import notesRoutes from "./routes/notes.routes.js";
 import assignmentRoutes from "./routes/assignment.routes.js";
 import liveClassRoutes from "./routes/liveClass.routes.js";
 import lectureRoutes from "./routes/lecture.routes.js";
+import studentLectureRoutes from "./routes/studentLecture.routes.js";
 
 /* Website Editor routes */
 import websiteHeaderRoutes from "./routes/websiteHeader.routes.js";
@@ -374,7 +375,12 @@ app.use(
 app.use(cookieParser());
 
 if (process.env.NODE_ENV !== "test") {
-  app.use(morgan("dev"));
+  app.use(
+    morgan("dev", {
+      // Never log lecture playback stream URLs containing short-lived tickets.
+      skip: (req) => /^\/api\/student\/lectures\/[^/]+\/stream/.test(req.path || ""),
+    })
+  );
 }
 
 app.get("/api/health", (req, res) => {
@@ -689,6 +695,7 @@ app.use("/api/notes", notesRoutes);
 app.use("/api/assignments", assignmentRoutes);
 app.use("/api/live-classes", liveClassRoutes);
 app.use("/api/lectures", lectureRoutes);
+app.use("/api/student/lectures", studentLectureRoutes);
 
 
 

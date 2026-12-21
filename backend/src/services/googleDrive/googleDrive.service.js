@@ -508,3 +508,64 @@ export const copyDriveFile = async ({
 
   return data;
 };
+
+/**
+ * Opens a streaming media response from Google Drive v3 (?alt=media) without
+ * buffering the video body in memory or writing to disk.
+ * Forwards an optional HTTP Range header and honors caller abort signals.
+ */
+export const fetchDriveFileMediaStream = async ({
+  instituteId,
+  fileId,
+  rangeHeader = "",
+  accessToken = null,
+  tokenService = getGoogleDriveAccessToken,
+  signal = undefined,
+  fetchImpl = fetch,
+}) => {
+  const safeId = validateDriveId(fileId, "Drive file ID");
+  const token = await resolveAccessToken({
+    instituteId,
+    accessToken,
+    tokenService,
+  });
+
+  const headers = {
+    Authorization: `Bearer ${token}`,
+  };
+
+  if (typeof rangeHeader === "string" && rangeHeader.trim()) {
+    headers.Range = rangeHeader.trim();
+  }
+
+  const url = new URL(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(safeId)}`
+  );
+  url.searchParams.set("alt", "media");
+
+  let response;
+
+  try {
+    response = await fetchImpl(url.toString(), {
+      method: "GET",
+      headers,
+      signal,
+    });
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw createGoogleDriveError(
+        "GOOGLE_DRIVE_STREAM_ABORTED",
+        "Video stream was closed by the client.",
+        499
+      );
+    }
+
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_NETWORK_ERROR",
+      "Unable to reach Google Drive media stream.",
+      502
+    );
+  }
+
+  return response;
+};
