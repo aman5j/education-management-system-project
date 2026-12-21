@@ -8,6 +8,7 @@ import {
   FiUsers,
   FiX,
 } from "react-icons/fi";
+import "./LiveClassFormModal.css";
 
 import {
   getLiveClassFacultyAudienceOptions,

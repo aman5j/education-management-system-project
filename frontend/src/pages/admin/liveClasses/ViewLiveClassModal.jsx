@@ -8,6 +8,7 @@ import {
   formatScheduleDateTime,
   getStatusClassName,
 } from "./liveClassHelpers";
+import "./ViewLiveClassModal.css";
 
 export default function ViewLiveClassModal({ liveClass, onClose }) {
   if (!liveClass) return null;
@@ -22,7 +23,7 @@ export default function ViewLiveClassModal({ liveClass, onClose }) {
 
   return (
     <div
-      className="lc-backdrop"
+      className="lc-backdrop lc-view-modal-root"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

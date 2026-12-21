@@ -1,0 +1,180 @@
+
+/* =========================================
+   VIEW LIVE CLASS MODAL
+========================================= */
+
+.lc-view-modal-root {
+  z-index: 1200;
+  padding: 18px;
+}
+
+.lc-view-modal-root .lc-modal {
+  width: 100%;
+  max-width: 720px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+}
+
+.lc-view-modal-root .lc-modal-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px;
+  border-bottom: 1px solid #e4e7ec;
+}
+
+.lc-view-modal-root .lc-modal-head h2 {
+  margin: 0 0 4px;
+  color: #101828;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.lc-view-modal-root .lc-modal-head p {
+  margin: 0;
+  color: #667085;
+  font-size: 13px;
+}
+
+.lc-view-modal-root .lc-close {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: #f2f4f7;
+  color: #344054;
+  cursor: pointer;
+}
+
+.lc-view-modal-root .lc-close:hover {
+  background: #e4e7ec;
+}
+
+.lc-view-modal-root .lc-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 22px;
+  overscroll-behavior: contain;
+}
+
+.lc-view-modal-root .lc-modal-foot {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 22px;
+  border-top: 1px solid #e4e7ec;
+  background: #f9fafb;
+}
+
+.lc-view-modal-root .lc-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.lc-view-modal-root .lc-detail-item {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #e4e7ec;
+  border-radius: 10px;
+  background: #f9fafb;
+}
+
+.lc-view-modal-root .lc-detail-item.is-full {
+  grid-column: 1 / -1;
+}
+
+.lc-view-modal-root .lc-detail-item > span {
+  display: block;
+  margin-bottom: 4px;
+  color: #667085;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lc-view-modal-root .lc-detail-item strong,
+.lc-view-modal-root .lc-detail-item p {
+  margin: 0;
+  color: #101828;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.lc-view-modal-root .lc-phase-note {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid #c7d7fe;
+  border-radius: 10px;
+  background: #eef4ff;
+  color: #3538cd;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.lc-view-modal-root .lc-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lc-view-modal-root .lc-status.is-draft {
+  background: #f2f4f7;
+  color: #344054;
+}
+
+.lc-view-modal-root .lc-status.is-scheduled {
+  background: #eef4ff;
+  color: #3538cd;
+}
+
+.lc-view-modal-root .lc-status.is-live {
+  background: #ecfdf3;
+  color: #027a48;
+}
+
+.lc-view-modal-root .lc-status.is-completed {
+  background: #f0f9ff;
+  color: #026aa2;
+}
+
+.lc-view-modal-root .lc-status.is-cancelled {
+  background: #fef3f2;
+  color: #b42318;
+}
+
+@media (max-width: 720px) {
+  .lc-view-modal-root {
+    padding: 10px;
+  }
+
+  .lc-view-modal-root .lc-modal-head,
+  .lc-view-modal-root .lc-modal-body {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .lc-view-modal-root .lc-modal-foot {
+    padding: 12px 14px;
+  }
+
+  .lc-view-modal-root .lc-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
