@@ -84,6 +84,49 @@ const googleDriveConnectionSchema = new mongoose.Schema(
       default: "",
       maxlength: 500,
     },
+
+    driveRootFolderId: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 256,
+    },
+
+    lectureLibraryFolderId: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 256,
+    },
+
+    folderProvisioningStatus: {
+      type: String,
+      enum: ["not_started", "pending", "ready", "partial", "error"],
+      default: "not_started",
+      index: true,
+    },
+
+    foldersProvisionedAt: {
+      type: Date,
+      default: null,
+    },
+
+    lastFolderCheckAt: {
+      type: Date,
+      default: null,
+    },
+
+    folderLastErrorCode: {
+      type: String,
+      default: "",
+      maxlength: 100,
+    },
+
+    folderLastErrorMessage: {
+      type: String,
+      default: "",
+      maxlength: 500,
+    },
   },
   {
     timestamps: true,

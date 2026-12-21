@@ -10,6 +10,7 @@ import platformRoutes from "./routes/platform.routes.js";
 import { resolveInstitute } from "./middleware/resolveInstitute.middleware.js";
 
 import googleDriveRoutes from "./routes/googleDrive.routes.js";
+import googleDriveFilesRoutes from "./routes/googleDriveFiles.routes.js";
 import {
   handleGoogleDriveOAuthCallback,
 } from "./controllers/googleDrive.controller.js";
@@ -429,6 +430,7 @@ app.use(resolveInstitute);
 
 
 app.use("/api/google-drive", googleDriveRoutes);
+app.use("/api/google-drive", googleDriveFilesRoutes);
 
 
 
