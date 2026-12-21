@@ -180,6 +180,7 @@ import EditExpense from "./pages/admin/expenses/EditExpense";
 
 
 import Profile from "./pages/admin/Profile";
+import GoogleDriveIntegration from "./pages/admin/integrations/GoogleDriveIntegration";
 import RoleManagement from "./pages/admin/RoleManagement";
 import StaffManagement from "./pages/admin/StaffManagement";
 
@@ -244,7 +245,7 @@ const GoogleDriveUnauthenticatedRedirect = ({ callback }) => {
     <Navigate
       to="/login"
       replace
-      state={{ from: "/admin/profile" }}
+      state={{ from: "/admin/integrations/google-drive" }}
     />
   );
 };
@@ -275,7 +276,7 @@ const AppRedirect = () => {
       if (googleDriveCallback.hasCallback) {
         return (
           <Navigate
-            to={`/admin/profile${location.search}`}
+            to={`/admin/integrations/google-drive${location.search}`}
             replace
           />
         );
@@ -722,6 +723,16 @@ const App = () => {
         <Route path="expenses/add" element={<AddExpense />} />
         <Route path="expenses/:id/edit" element={<EditExpense />} />
 
+
+        {/* Integrations */}
+        <Route
+          path="integrations"
+          element={<Navigate to="/admin/integrations/google-drive" replace />}
+        />
+        <Route
+          path="integrations/google-drive"
+          element={<GoogleDriveIntegration />}
+        />
 
         {/* Admin Profile */}
         <Route path="profile" element={<Profile />} />

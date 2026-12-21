@@ -303,7 +303,7 @@ const GoogleDriveIntegrationSection = () => {
         )}
       </div>
 
-      <div className="admin-profile-section-body gdrive-body">
+      <div className="gdrive-body">
         {loading ? (
           <div className="gdrive-loading" role="status">
             <FiRefreshCw className="gdrive-spin" aria-hidden="true" />

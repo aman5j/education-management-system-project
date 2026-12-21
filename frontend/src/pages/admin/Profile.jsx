@@ -19,7 +19,6 @@ import notification, {
   getApiErrorMessage,
 } from "../../utils/notification";
 import { getAssetUrl } from "../../utils/assetUrl";
-import GoogleDriveIntegrationSection from "../../components/settings/GoogleDriveIntegrationSection";
 
 import "../../styles/AdminProfile.css";
 
@@ -895,7 +894,6 @@ const Profile = () => {
           )}
         </aside>
 
-        <div className="admin-profile-main">
         <form
           className="admin-profile-form"
           onSubmit={handleSave}
@@ -1220,9 +1218,6 @@ const Profile = () => {
             </button>
           </div>
         </form>
-
-        <GoogleDriveIntegrationSection />
-        </div>
       </div>
     </div>
   );

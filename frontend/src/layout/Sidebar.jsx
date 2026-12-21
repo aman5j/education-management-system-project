@@ -15,6 +15,7 @@ import {
   FiGrid,
   FiHelpCircle,
   FiLayers,
+  FiLink,
   FiMessageSquare,
   FiSearch,
   FiSettings,
@@ -185,6 +186,17 @@ const menuSections = [
         icon: FiClipboard,
       },
       { label: "Reports", path: "/admin/reports", icon: FiBarChart2 },
+      {
+        label: "Integrations",
+        icon: FiLink,
+        adminOnly: true,
+        children: [
+          {
+            label: "Google Drive Integration",
+            path: "/admin/integrations/google-drive",
+          },
+        ],
+      },
       { label: "Settings/Profile", path: "/admin/profile", icon: FiSettings },
     ],
   },
