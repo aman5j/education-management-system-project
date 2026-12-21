@@ -162,6 +162,12 @@
   border-radius: 5px;
 }
 
+.admin-profile-main {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+
 .admin-profile-form {
   display: grid;
   min-width: 0;

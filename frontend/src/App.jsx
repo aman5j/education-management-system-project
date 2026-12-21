@@ -3,9 +3,16 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
 } from "react-router-dom";
 
+import { useEffect, useRef } from "react";
 import { useAuth } from "./context/AuthContext";
+import {
+  extractGoogleDriveCallback,
+  getSafeGoogleDriveErrorMessage,
+} from "./utils/googleDriveOAuthCallback";
+import notification from "./utils/notification";
 
 import Login from "./pages/auth/Login";
 import ForgotPassword from "./pages/auth/ForgotPassword";
@@ -215,19 +222,65 @@ const Unauthorized = () => (
   </main>
 );
 
+const GoogleDriveUnauthenticatedRedirect = ({ callback }) => {
+  const notifiedRef = useRef(false);
+
+  useEffect(() => {
+    if (notifiedRef.current) return;
+    notifiedRef.current = true;
+
+    if (callback.status === "connected") {
+      notification.info(
+        "Google Drive authorization finished. Please sign in as an institute administrator to view the updated status."
+      );
+    } else {
+      notification.error(
+        getSafeGoogleDriveErrorMessage(callback.errorCode)
+      );
+    }
+  }, [callback]);
+
+  return (
+    <Navigate
+      to="/login"
+      replace
+      state={{ from: "/admin/profile" }}
+    />
+  );
+};
+
 const AppRedirect = () => {
   const { user, isAuthenticated, loading } = useAuth();
+  const location = useLocation();
+  const googleDriveCallback = extractGoogleDriveCallback(location.search);
 
   if (loading) {
     return null;
   }
 
   if (!isAuthenticated) {
+    if (googleDriveCallback.hasCallback) {
+      return (
+        <GoogleDriveUnauthenticatedRedirect
+          callback={googleDriveCallback}
+        />
+      );
+    }
+
     return <Navigate to="/login" replace />;
   }
 
     switch (user?.role) {
     case ROLES.ADMIN:
+      if (googleDriveCallback.hasCallback) {
+        return (
+          <Navigate
+            to={`/admin/profile${location.search}`}
+            replace
+          />
+        );
+      }
+
       return <Navigate to="/admin/dashboard" replace />;
 
     case ROLES.STAFF:
