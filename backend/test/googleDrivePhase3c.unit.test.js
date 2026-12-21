@@ -562,8 +562,10 @@ test("12. routes enforce authenticate, admin-only access, and /files/search befo
   assert.deepEqual(routePaths, [
     "POST /folders/ensure",
     "GET /folders/status",
+    "POST /picker/token",
     "GET /files",
     "GET /files/search",
+    "POST /files/import",
     "GET /files/:fileId",
   ]);
 

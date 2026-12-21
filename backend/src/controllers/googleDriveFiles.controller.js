@@ -5,7 +5,14 @@ import {
   listLectureLibraryFiles,
   searchLectureLibraryFiles,
 } from "../services/googleDrive/googleDriveFolder.service.js";
-import { assertNoClientFolderOverride } from "../services/googleDrive/googleDriveFileValidation.service.js";
+import {
+  getPickerSessionConfig,
+  importSelectedGoogleDriveVideo,
+} from "../services/googleDrive/googleDriveImport.service.js";
+import {
+  assertNoClientFolderOverride,
+  assertNoClientUploadOverrides,
+} from "../services/googleDrive/googleDriveFileValidation.service.js";
 
 const sendError = (res, status, message, code) =>
   res.status(status).json({
@@ -190,6 +197,81 @@ export const getGoogleDriveFileDetails = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       data: { file },
+    });
+  } catch (error) {
+    return handleGoogleDriveError(error, res, next);
+  }
+};
+
+// POST /api/google-drive/picker/token
+export const getGoogleDrivePickerToken = async (req, res, next) => {
+  try {
+    const instituteId = req.institute?.instituteId;
+
+    if (!instituteId) {
+      return sendError(
+        res,
+        400,
+        "A valid institute context is required.",
+        "GOOGLE_DRIVE_INSTITUTE_REQUIRED"
+      );
+    }
+
+    assertNoClientUploadOverrides(req.body, req.query);
+
+    const pickerSession = await getPickerSessionConfig({ instituteId });
+
+    res.set("Cache-Control", "no-store");
+
+    return res.status(200).json({
+      success: true,
+      data: pickerSession,
+    });
+  } catch (error) {
+    return handleGoogleDriveError(error, res, next);
+  }
+};
+
+// POST /api/google-drive/files/import
+export const importGoogleDriveFile = async (req, res, next) => {
+  try {
+    const instituteId = req.institute?.instituteId;
+    const userId = req.user?._id;
+
+    if (!instituteId || !userId) {
+      return sendError(
+        res,
+        400,
+        "A valid institute administrator session is required.",
+        "GOOGLE_DRIVE_SESSION_REQUIRED"
+      );
+    }
+
+    assertNoClientUploadOverrides(req.body, req.query);
+
+    if (
+      req.body?.mimeType !== undefined ||
+      req.body?.sizeBytes !== undefined ||
+      req.body?.size !== undefined ||
+      req.body?.fileName !== undefined
+    ) {
+      return sendError(
+        res,
+        400,
+        "Only fileId is accepted when importing a Google Drive video.",
+        "GOOGLE_DRIVE_OVERRIDE_NOT_ALLOWED"
+      );
+    }
+
+    const result = await importSelectedGoogleDriveVideo({
+      instituteId,
+      userId,
+      fileId: req.body?.fileId,
+    });
+
+    return res.status(result.importMode === "copied" ? 201 : 200).json({
+      success: true,
+      data: result,
     });
   } catch (error) {
     return handleGoogleDriveError(error, res, next);

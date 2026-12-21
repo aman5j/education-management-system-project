@@ -447,3 +447,64 @@ export const createResumableUploadSession = async ({
     uploadUrl: parsedLocation.toString(),
   };
 };
+
+/**
+ * Copies an authorized Drive file into a verified EMS-managed destination
+ * folder without moving, renaming, modifying, or deleting the source file.
+ */
+export const copyDriveFile = async ({
+  instituteId,
+  sourceFileId,
+  name,
+  parentId,
+  appProperties = {},
+  fields = DEFAULT_FILE_FIELDS,
+  accessToken = null,
+  tokenService = getGoogleDriveAccessToken,
+  fetchImpl = fetch,
+}) => {
+  const safeSourceId = validateDriveId(sourceFileId, "source Drive file ID");
+  const safeParentId = validateDriveId(parentId, "destination folder ID");
+  const trimmedName = typeof name === "string" ? name.trim() : "";
+
+  if (!trimmedName || trimmedName.length > 200) {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_INVALID_FILE_NAME",
+      "A valid copy file name is required.",
+      400
+    );
+  }
+
+  const token = await resolveAccessToken({
+    instituteId,
+    accessToken,
+    tokenService,
+  });
+
+  const url = new URL(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(safeSourceId)}/copy`
+  );
+  url.searchParams.set("fields", fields || DEFAULT_FILE_FIELDS);
+
+  const data = await executeDriveJsonRequest({
+    url: url.toString(),
+    method: "POST",
+    accessToken: token,
+    body: {
+      name: trimmedName,
+      parents: [safeParentId],
+      appProperties: sanitizeAppProperties(appProperties),
+    },
+    fetchImpl,
+  });
+
+  if (typeof data.id !== "string" || !data.id.trim()) {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_INVALID_RESPONSE",
+      "Google Drive did not return a valid copied file response.",
+      502
+    );
+  }
+
+  return data;
+};

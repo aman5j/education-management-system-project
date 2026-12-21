@@ -45,10 +45,90 @@ export const disconnectGoogleDrive = async () => {
   };
 };
 
+export const getGoogleDriveFolderStatus = async () => {
+  const response = await api.get("/google-drive/folders/status", {
+    silent: true,
+  });
+
+  return response?.data?.data || {
+    connected: false,
+    connectionStatus: "disconnected",
+    driveRootFolderId: "",
+    lectureLibraryFolderId: "",
+    folderProvisioningStatus: "not_started",
+  };
+};
+
+export const ensureGoogleDriveFolders = async () => {
+  const response = await api.post(
+    "/google-drive/folders/ensure",
+    {},
+    { silent: true }
+  );
+
+  return response?.data?.data || null;
+};
+
+export const listGoogleDriveFiles = async ({
+  pageSize = 25,
+  pageToken = "",
+} = {}) => {
+  const params = { pageSize };
+  if (pageToken) {
+    params.pageToken = pageToken;
+  }
+
+  const response = await api.get("/google-drive/files", {
+    params,
+    silent: true,
+  });
+
+  const data = response?.data?.data || {};
+
+  return {
+    folderId: data.folderId || "",
+    files: Array.isArray(data.files) ? data.files : [],
+    nextPageToken: data.nextPageToken || "",
+  };
+};
+
+export const getGoogleDrivePickerToken = async () => {
+  const response = await api.post(
+    "/google-drive/picker/token",
+    {},
+    { silent: true }
+  );
+
+  const data = response?.data?.data || {};
+
+  if (!data.accessToken || !data.apiKey || !data.appId) {
+    throw new Error(
+      "Google Picker configuration returned by the server is incomplete."
+    );
+  }
+
+  return data;
+};
+
+export const importGoogleDriveFile = async (fileId) => {
+  const response = await api.post(
+    "/google-drive/files/import",
+    { fileId },
+    { silent: true }
+  );
+
+  return response?.data?.data || null;
+};
+
 const googleDriveService = {
   getGoogleDriveStatus,
   connectGoogleDrive,
   disconnectGoogleDrive,
+  getGoogleDriveFolderStatus,
+  ensureGoogleDriveFolders,
+  listGoogleDriveFiles,
+  getGoogleDrivePickerToken,
+  importGoogleDriveFile,
   isValidGoogleAuthorizationUrl,
 };
 

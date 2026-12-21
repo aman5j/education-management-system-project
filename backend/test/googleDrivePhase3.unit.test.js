@@ -641,8 +641,10 @@ test("10. folder management routes enforce authenticate and admin-only authoriza
   assert.deepEqual(routes, [
     { path: "/folders/ensure", methods: ["post"] },
     { path: "/folders/status", methods: ["get"] },
+    { path: "/picker/token", methods: ["post"] },
     { path: "/files", methods: ["get"] },
     { path: "/files/search", methods: ["get"] },
+    { path: "/files/import", methods: ["post"] },
     { path: "/files/:fileId", methods: ["get"] },
   ]);
 

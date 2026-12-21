@@ -2,6 +2,7 @@ import { FiHardDrive, FiInfo } from "react-icons/fi";
 
 import Breadcrumb from "../../../common/Breadcrumb";
 import GoogleDriveIntegrationSection from "../../../components/settings/GoogleDriveIntegrationSection";
+import GoogleDriveLibrarySection from "../../../components/settings/GoogleDriveLibrarySection";
 
 import "./GoogleDriveIntegration.css";
 
@@ -28,6 +29,8 @@ const GoogleDriveIntegration = () => {
 
       <div className="gdrive-page-content">
         <GoogleDriveIntegrationSection />
+
+        <GoogleDriveLibrarySection />
 
         <aside
           className="common-card gdrive-info-card"

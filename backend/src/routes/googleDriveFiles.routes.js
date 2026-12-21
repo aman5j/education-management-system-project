@@ -4,6 +4,8 @@ import {
   ensureGoogleDriveFolders,
   getGoogleDriveFileDetails,
   getGoogleDriveFoldersStatus,
+  getGoogleDrivePickerToken,
+  importGoogleDriveFile,
   listGoogleDriveFiles,
   searchGoogleDriveFiles,
 } from "../controllers/googleDriveFiles.controller.js";
@@ -22,9 +24,13 @@ router.use(authorizeRoles("admin"));
 router.post("/folders/ensure", ensureGoogleDriveFolders);
 router.get("/folders/status", getGoogleDriveFoldersStatus);
 
-// Register /files/search before /files/:fileId so "search" is never treated as a fileId.
+router.post("/picker/token", getGoogleDrivePickerToken);
+
+// Register /files/search and /files/import before /files/:fileId so static
+// segments are never treated as a fileId.
 router.get("/files", listGoogleDriveFiles);
 router.get("/files/search", searchGoogleDriveFiles);
+router.post("/files/import", importGoogleDriveFile);
 router.get("/files/:fileId", getGoogleDriveFileDetails);
 
 export default router;
