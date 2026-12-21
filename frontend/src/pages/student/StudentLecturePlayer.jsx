@@ -10,6 +10,7 @@ import {
   FiRotateCcw,
 } from "react-icons/fi";
 
+import AdvancedVideoPlayer from "../../components/student/AdvancedVideoPlayer";
 import {
   createStudentPlaybackSession,
   flushStudentLectureProgressKeepalive,
@@ -68,6 +69,7 @@ export default function StudentLecturePlayer() {
   const [error, setError] = useState("");
   const [playbackError, setPlaybackError] = useState("");
   const [progressSaveError, setProgressSaveError] = useState("");
+  const [theatreMode, setTheatreMode] = useState(false);
 
   const stopHeartbeat = useCallback(() => {
     if (heartbeatTimerRef.current) {
@@ -412,6 +414,11 @@ export default function StudentLecturePlayer() {
     sendProgressUpdate("ended");
   };
 
+  const handleWaiting = () => {
+    // Do not accumulate watched time while buffering.
+    lastSampleTimeRef.current = null;
+  };
+
   const handleVideoError = () => {
     isPlayingRef.current = false;
     stopHeartbeat();
@@ -439,7 +446,7 @@ export default function StudentLecturePlayer() {
   const isCompleted = Boolean(progress?.isCompleted);
 
   return (
-    <div className="stu-lec-page">
+    <div className={`stu-lec-page${theatreMode ? " avp-page-theatre" : ""}`}>
       <header className="stu-lec-header">
         <div className="stu-lec-title-group">
           <span className="stu-lec-header-icon" aria-hidden="true">
@@ -519,55 +526,25 @@ export default function StudentLecturePlayer() {
           )}
 
           <section className="stu-lec-card">
-            <div className="stu-lec-player-shell">
-              {loadingStream ? (
-                <div className="stu-lec-player-overlay" role="status">
-                  <FiRefreshCw
-                    size={28}
-                    className="stu-lec-spin"
-                    aria-hidden="true"
-                  />
-                  <p>Starting secure playback session...</p>
-                </div>
-              ) : playbackError || !streamUrl ? (
-                <div className="stu-lec-player-overlay" role="alert">
-                  <FiAlertCircle size={30} aria-hidden="true" />
-                  <p>
-                    {playbackError ||
-                      "Video stream is currently unavailable. Please retry."}
-                  </p>
-                  <button
-                    type="button"
-                    className="stu-lec-btn stu-lec-btn-primary"
-                    onClick={() => requestPlaybackSession({ preserveTime: true })}
-                  >
-                    <FiRefreshCw aria-hidden="true" />
-                    Retry Playback
-                  </button>
-                </div>
-              ) : (
-                <video
-                  ref={videoRef}
-                  className="stu-lec-video"
-                  controls
-                  controlsList="nodownload"
-                  disablePictureInPicture
-                  preload="metadata"
-                  playsInline
-                  src={streamUrl}
-                  onLoadedMetadata={handleLoadedMetadata}
-                  onPlay={handlePlay}
-                  onPause={handlePause}
-                  onSeeking={handleSeeking}
-                  onSeeked={handleSeeked}
-                  onTimeUpdate={handleTimeUpdate}
-                  onEnded={handleEnded}
-                  onError={handleVideoError}
-                >
-                  Your browser does not support HTML5 video playback.
-                </video>
-              )}
-            </div>
+            <AdvancedVideoPlayer
+              videoRef={videoRef}
+              src={streamUrl}
+              title={lecture?.title || ""}
+              loading={loadingStream}
+              error={playbackError}
+              theatreMode={theatreMode}
+              onToggleTheatre={() => setTheatreMode((prev) => !prev)}
+              onRetry={() => requestPlaybackSession({ preserveTime: true })}
+              onLoadedMetadata={handleLoadedMetadata}
+              onPlay={handlePlay}
+              onPause={handlePause}
+              onSeeking={handleSeeking}
+              onSeeked={handleSeeked}
+              onTimeUpdate={handleTimeUpdate}
+              onWaiting={handleWaiting}
+              onEnded={handleEnded}
+              onError={handleVideoError}
+            />
 
             <div className="stu-lec-progress-panel">
               <div className="stu-lec-progress-top">
