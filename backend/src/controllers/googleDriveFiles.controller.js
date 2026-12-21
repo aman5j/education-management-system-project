@@ -1,7 +1,11 @@
 import {
   ensureInstituteLectureFolders,
   getInstituteFolderStatus,
+  getLectureLibraryFileDetails,
+  listLectureLibraryFiles,
+  searchLectureLibraryFiles,
 } from "../services/googleDrive/googleDriveFolder.service.js";
+import { assertNoClientFolderOverride } from "../services/googleDrive/googleDriveFileValidation.service.js";
 
 const sendError = (res, status, message, code) =>
   res.status(status).json({
@@ -9,6 +13,19 @@ const sendError = (res, status, message, code) =>
     message,
     ...(code ? { code } : {}),
   });
+
+const handleGoogleDriveError = (error, res, next) => {
+  if (error?.name === "GoogleDriveError") {
+    return sendError(
+      res,
+      error.statusCode || 500,
+      error.message,
+      error.code
+    );
+  }
+
+  return next(error);
+};
 
 // POST /api/google-drive/folders/ensure
 export const ensureGoogleDriveFolders = async (req, res, next) => {
@@ -39,16 +56,7 @@ export const ensureGoogleDriveFolders = async (req, res, next) => {
       },
     });
   } catch (error) {
-    if (error?.name === "GoogleDriveError") {
-      return sendError(
-        res,
-        error.statusCode || 500,
-        error.message,
-        error.code
-      );
-    }
-
-    return next(error);
+    return handleGoogleDriveError(error, res, next);
   }
 };
 
@@ -82,15 +90,108 @@ export const getGoogleDriveFoldersStatus = async (req, res, next) => {
       },
     });
   } catch (error) {
-    if (error?.name === "GoogleDriveError") {
+    return handleGoogleDriveError(error, res, next);
+  }
+};
+
+// GET /api/google-drive/files
+export const listGoogleDriveFiles = async (req, res, next) => {
+  try {
+    const instituteId = req.institute?.instituteId;
+
+    if (!instituteId) {
       return sendError(
         res,
-        error.statusCode || 500,
-        error.message,
-        error.code
+        400,
+        "A valid institute context is required.",
+        "GOOGLE_DRIVE_INSTITUTE_REQUIRED"
       );
     }
 
-    return next(error);
+    assertNoClientFolderOverride(req.query);
+
+    const result = await listLectureLibraryFiles({
+      instituteId,
+      pageSize: req.query?.pageSize,
+      pageToken: req.query?.pageToken,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        folderId: result.folderId,
+        files: result.files,
+        nextPageToken: result.nextPageToken,
+      },
+    });
+  } catch (error) {
+    return handleGoogleDriveError(error, res, next);
+  }
+};
+
+// GET /api/google-drive/files/search?q=...
+export const searchGoogleDriveFiles = async (req, res, next) => {
+  try {
+    const instituteId = req.institute?.instituteId;
+
+    if (!instituteId) {
+      return sendError(
+        res,
+        400,
+        "A valid institute context is required.",
+        "GOOGLE_DRIVE_INSTITUTE_REQUIRED"
+      );
+    }
+
+    assertNoClientFolderOverride(req.query);
+
+    const result = await searchLectureLibraryFiles({
+      instituteId,
+      query: req.query?.q,
+      pageSize: req.query?.pageSize,
+      pageToken: req.query?.pageToken,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        query: result.query,
+        folderId: result.folderId,
+        files: result.files,
+        nextPageToken: result.nextPageToken,
+      },
+    });
+  } catch (error) {
+    return handleGoogleDriveError(error, res, next);
+  }
+};
+
+// GET /api/google-drive/files/:fileId
+export const getGoogleDriveFileDetails = async (req, res, next) => {
+  try {
+    const instituteId = req.institute?.instituteId;
+
+    if (!instituteId) {
+      return sendError(
+        res,
+        400,
+        "A valid institute context is required.",
+        "GOOGLE_DRIVE_INSTITUTE_REQUIRED"
+      );
+    }
+
+    assertNoClientFolderOverride(req.query);
+
+    const file = await getLectureLibraryFileDetails({
+      instituteId,
+      fileId: req.params?.fileId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { file },
+    });
+  } catch (error) {
+    return handleGoogleDriveError(error, res, next);
   }
 };

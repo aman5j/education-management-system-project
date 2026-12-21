@@ -8,9 +8,18 @@ import {
 } from "./googleDriveToken.service.js";
 import {
   DRIVE_FOLDER_MIME_TYPE,
+  SAFE_LIBRARY_FILE_FIELDS,
   createDriveFolder,
   getDriveFileMetadata,
+  listFilesInFolder,
+  validateDriveId,
 } from "./googleDrive.service.js";
+import {
+  sanitizeDriveFileMetadata,
+  validatePageSize,
+  validatePageToken,
+  validateSearchQuery,
+} from "./googleDriveFileValidation.service.js";
 
 export const EMS_APP_IDENTIFIER = "education-management-system";
 export const EMS_ROOT_FOLDER_ROLE = "institute_root";
@@ -450,4 +459,269 @@ export const getInstituteFolderStatus = async ({
     lastFolderCheckAt: connection.lastFolderCheckAt || null,
     folderLastErrorCode: connection.folderLastErrorCode || "",
   };
+};
+
+/**
+ * Verifies the institute has an active Google Drive connection, provisioned
+ * folders, and valid EMS appProperties ownership markers on both root and
+ * Lecture Library folders before any file read/search operation runs.
+ */
+export const getAuthorizedLectureLibraryContext = async ({
+  instituteId,
+  connectionModel = GoogleDriveConnection,
+  tokenService = getGoogleDriveAccessToken,
+  getFileMetadata = getDriveFileMetadata,
+} = {}) => {
+  if (!instituteId) {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_INSTITUTE_REQUIRED",
+      "A valid institute context is required.",
+      400
+    );
+  }
+
+  const connection = await connectionModel
+    .findOne({ instituteId })
+    .select(
+      "connectionStatus driveRootFolderId lectureLibraryFolderId folderProvisioningStatus"
+    )
+    .lean();
+
+  if (!connection) {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_NOT_CONNECTED",
+      "No Google Drive account is connected for this institute.",
+      404
+    );
+  }
+
+  if (connection.connectionStatus === "reconnect_required") {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_RECONNECT_REQUIRED",
+      "Google Drive authorization has expired or been revoked. Please reconnect.",
+      409
+    );
+  }
+
+  if (connection.connectionStatus !== "connected") {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_NOT_CONNECTED",
+      "Google Drive is not currently connected for this institute.",
+      409
+    );
+  }
+
+  if (
+    connection.folderProvisioningStatus !== "ready" ||
+    !connection.driveRootFolderId ||
+    !connection.lectureLibraryFolderId
+  ) {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_FOLDERS_NOT_READY",
+      "Institute Lecture Library folders are not provisioned yet.",
+      409
+    );
+  }
+
+  const tokenResult = await tokenService({ instituteId });
+  const accessToken = tokenResult?.accessToken;
+
+  if (typeof accessToken !== "string" || !accessToken.trim()) {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_TOKEN_REFRESH_FAILED",
+      "Unable to obtain a valid Google Drive access token.",
+      502
+    );
+  }
+
+  const rootCheck = await verifyStoredFolder({
+    instituteId,
+    folderId: connection.driveRootFolderId,
+    role: EMS_ROOT_FOLDER_ROLE,
+    accessToken,
+    getFileMetadata,
+  });
+
+  if (!rootCheck.valid) {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_FOLDER_VERIFICATION_FAILED",
+      "The EMS root folder could not be verified for this institute.",
+      409
+    );
+  }
+
+  const libraryCheck = await verifyStoredFolder({
+    instituteId,
+    folderId: connection.lectureLibraryFolderId,
+    role: EMS_LECTURE_LIBRARY_ROLE,
+    expectedParentId: connection.driveRootFolderId,
+    accessToken,
+    getFileMetadata,
+  });
+
+  if (!libraryCheck.valid) {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_FOLDER_VERIFICATION_FAILED",
+      "The institute Lecture Library folder could not be verified.",
+      409
+    );
+  }
+
+  return {
+    accessToken,
+    driveRootFolderId: connection.driveRootFolderId,
+    lectureLibraryFolderId: connection.lectureLibraryFolderId,
+  };
+};
+
+const filterAndSanitizeLibraryFiles = (files, expectedFolderId) =>
+  (Array.isArray(files) ? files : [])
+    .filter(
+      (file) =>
+        file &&
+        file.trashed !== true &&
+        Array.isArray(file.parents) &&
+        file.parents.includes(expectedFolderId) &&
+        file.mimeType !== DRIVE_FOLDER_MIME_TYPE
+    )
+    .map((file) => sanitizeDriveFileMetadata(file, { includeLinks: true }))
+    .filter(Boolean);
+
+/**
+ * Lists non-trashed files strictly inside the institute's verified
+ * EMS-managed Lecture Library folder.
+ */
+export const listLectureLibraryFiles = async ({
+  instituteId,
+  pageSize,
+  pageToken,
+  connectionModel = GoogleDriveConnection,
+  tokenService = getGoogleDriveAccessToken,
+  getFileMetadata = getDriveFileMetadata,
+  listFiles = listFilesInFolder,
+} = {}) => {
+  const safePageSize = validatePageSize(pageSize);
+  const safePageToken = validatePageToken(pageToken);
+
+  const context = await getAuthorizedLectureLibraryContext({
+    instituteId,
+    connectionModel,
+    tokenService,
+    getFileMetadata,
+  });
+
+  const result = await listFiles({
+    instituteId,
+    folderId: context.lectureLibraryFolderId,
+    pageSize: safePageSize,
+    pageToken: safePageToken,
+    excludeFolders: true,
+    fields: `nextPageToken,files(${SAFE_LIBRARY_FILE_FIELDS})`,
+    accessToken: context.accessToken,
+  });
+
+  return {
+    folderId: context.lectureLibraryFolderId,
+    files: filterAndSanitizeLibraryFiles(
+      result?.files,
+      context.lectureLibraryFolderId
+    ),
+    nextPageToken:
+      typeof result?.nextPageToken === "string" ? result.nextPageToken : "",
+  };
+};
+
+/**
+ * Searches non-trashed files by name strictly inside the institute's
+ * verified EMS-managed Lecture Library folder.
+ */
+export const searchLectureLibraryFiles = async ({
+  instituteId,
+  query,
+  pageSize,
+  pageToken,
+  connectionModel = GoogleDriveConnection,
+  tokenService = getGoogleDriveAccessToken,
+  getFileMetadata = getDriveFileMetadata,
+  listFiles = listFilesInFolder,
+} = {}) => {
+  const safeQuery = validateSearchQuery(query);
+  const safePageSize = validatePageSize(pageSize);
+  const safePageToken = validatePageToken(pageToken);
+
+  const context = await getAuthorizedLectureLibraryContext({
+    instituteId,
+    connectionModel,
+    tokenService,
+    getFileMetadata,
+  });
+
+  const result = await listFiles({
+    instituteId,
+    folderId: context.lectureLibraryFolderId,
+    pageSize: safePageSize,
+    pageToken: safePageToken,
+    nameContains: safeQuery,
+    excludeFolders: true,
+    fields: `nextPageToken,files(${SAFE_LIBRARY_FILE_FIELDS})`,
+    accessToken: context.accessToken,
+  });
+
+  return {
+    query: safeQuery,
+    folderId: context.lectureLibraryFolderId,
+    files: filterAndSanitizeLibraryFiles(
+      result?.files,
+      context.lectureLibraryFolderId
+    ),
+    nextPageToken:
+      typeof result?.nextPageToken === "string" ? result.nextPageToken : "",
+  };
+};
+
+/**
+ * Retrieves safe metadata for a single non-trashed file confirmed to belong
+ * directly to the institute's verified EMS-managed Lecture Library folder.
+ */
+export const getLectureLibraryFileDetails = async ({
+  instituteId,
+  fileId,
+  connectionModel = GoogleDriveConnection,
+  tokenService = getGoogleDriveAccessToken,
+  getFileMetadata = getDriveFileMetadata,
+} = {}) => {
+  const safeFileId = validateDriveId(fileId, "Drive file ID");
+
+  const context = await getAuthorizedLectureLibraryContext({
+    instituteId,
+    connectionModel,
+    tokenService,
+    getFileMetadata,
+  });
+
+  const file = await getFileMetadata({
+    instituteId,
+    fileId: safeFileId,
+    fields: "id,name,mimeType,parents,trashed,size,createdTime,modifiedTime",
+    accessToken: context.accessToken,
+  });
+
+  if (!file || file.trashed === true) {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_FILE_NOT_FOUND",
+      "The requested file was not found in this institute's Lecture Library.",
+      404
+    );
+  }
+
+  const parents = Array.isArray(file.parents) ? file.parents : [];
+  if (!parents.includes(context.lectureLibraryFolderId)) {
+    throw createGoogleDriveError(
+      "GOOGLE_DRIVE_FILE_FORBIDDEN",
+      "This file does not belong to this institute's Lecture Library.",
+      403
+    );
+  }
+
+  return sanitizeDriveFileMetadata(file, { includeLinks: false });
 };

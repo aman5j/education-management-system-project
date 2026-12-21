@@ -629,7 +629,7 @@ test("10. folder management routes enforce authenticate and admin-only authoriza
     .map((layer) => layer.name);
 
   assert.equal(middlewareNames[0], "authenticate");
-  assert.equal(googleDriveFilesRoutes.stack.length, 4);
+  assert.equal(middlewareNames.length, 2);
 
   const routes = googleDriveFilesRoutes.stack
     .filter((layer) => layer.route)
@@ -641,6 +641,9 @@ test("10. folder management routes enforce authenticate and admin-only authoriza
   assert.deepEqual(routes, [
     { path: "/folders/ensure", methods: ["post"] },
     { path: "/folders/status", methods: ["get"] },
+    { path: "/files", methods: ["get"] },
+    { path: "/files/search", methods: ["get"] },
+    { path: "/files/:fileId", methods: ["get"] },
   ]);
 
   const makeRes = () => ({

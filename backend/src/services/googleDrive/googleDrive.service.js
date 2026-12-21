@@ -13,10 +13,12 @@ const DRIVE_ID_PATTERN = /^[A-Za-z0-9_-]{3,256}$/;
 
 const DEFAULT_FILE_FIELDS =
   "id,name,mimeType,parents,trashed,appProperties,size,createdTime,modifiedTime";
+export const SAFE_LIBRARY_FILE_FIELDS =
+  "id,name,mimeType,parents,trashed,size,createdTime,modifiedTime,webViewLink,thumbnailLink";
 const DEFAULT_FOLDER_FIELDS =
   "id,name,mimeType,parents,trashed,appProperties";
 
-const validateDriveId = (fileId, label = "Drive file ID") => {
+export const validateDriveId = (fileId, label = "Drive file ID") => {
   if (typeof fileId !== "string" || !DRIVE_ID_PATTERN.test(fileId.trim())) {
     throw createGoogleDriveError(
       "GOOGLE_DRIVE_INVALID_FILE_ID",
@@ -28,7 +30,7 @@ const validateDriveId = (fileId, label = "Drive file ID") => {
   return fileId.trim();
 };
 
-const escapeDriveQueryValue = (value) =>
+export const escapeDriveQueryValue = (value) =>
   String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
 const resolveAccessToken = async ({
@@ -282,6 +284,8 @@ export const listFilesInFolder = async ({
   folderId,
   pageSize = 50,
   pageToken = "",
+  nameContains = "",
+  excludeFolders = false,
   fields = `nextPageToken,files(${DEFAULT_FILE_FIELDS})`,
   accessToken = null,
   tokenService = getGoogleDriveAccessToken,
@@ -297,11 +301,22 @@ export const listFilesInFolder = async ({
   });
 
   const escapedFolderId = escapeDriveQueryValue(safeFolderId);
+  const queryParts = [
+    `'${escapedFolderId}' in parents`,
+    "trashed = false",
+  ];
+
+  if (excludeFolders) {
+    queryParts.push(`mimeType != '${DRIVE_FOLDER_MIME_TYPE}'`);
+  }
+
+  if (typeof nameContains === "string" && nameContains.trim()) {
+    const escapedName = escapeDriveQueryValue(nameContains.trim());
+    queryParts.push(`name contains '${escapedName}'`);
+  }
+
   const url = new URL(`${DRIVE_API_BASE}/files`);
-  url.searchParams.set(
-    "q",
-    `'${escapedFolderId}' in parents and trashed = false`
-  );
+  url.searchParams.set("q", queryParts.join(" and "));
   url.searchParams.set("pageSize", String(clampedPageSize));
   url.searchParams.set(
     "fields",
