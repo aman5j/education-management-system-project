@@ -3,8 +3,6 @@ import {
   getLectureVideoUploadStatus,
   initiateLectureVideoUpload,
 } from "../services/googleDrive/googleDriveUpload.service.js";
-import { assertNoClientUploadOverrides } from "../services/googleDrive/googleDriveFileValidation.service.js";
-
 import {
   assertNoClientUploadOverrides,
   getMaxUploadSizeBytes,
@@ -29,6 +27,37 @@ const handleGoogleDriveError = (error, res, next) => {
   }
 
   return next(error);
+};
+
+// GET /api/google-drive/uploads/config
+export const getUploadConfig = async (req, res, next) => {
+  try {
+    const instituteId = req.institute?.instituteId;
+    const userId = req.user?._id;
+
+    if (!instituteId || !userId) {
+      return sendError(
+        res,
+        400,
+        "A valid institute administrator session is required.",
+        "GOOGLE_DRIVE_SESSION_REQUIRED"
+      );
+    }
+
+    assertNoClientUploadOverrides(req.body, req.query);
+
+    const maxUploadSizeBytes = getMaxUploadSizeBytes();
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        maxUploadSizeBytes,
+        supportedMimeTypes: [...SUPPORTED_LECTURE_VIDEO_MIME_TYPES],
+      },
+    });
+  } catch (error) {
+    return handleGoogleDriveError(error, res, next);
+  }
 };
 
 // POST /api/google-drive/uploads/session

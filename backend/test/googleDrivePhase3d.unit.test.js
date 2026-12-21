@@ -12,6 +12,7 @@ import {
 } from "../src/services/googleDrive/googleDriveUpload.service.js";
 import {
   DEFAULT_MAX_UPLOAD_SIZE_BYTES,
+  SUPPORTED_LECTURE_VIDEO_MIME_TYPES,
   assertNoClientUploadOverrides,
   getMaxUploadSizeBytes,
   validateUploadFileName,
@@ -21,6 +22,7 @@ import {
 import {
   completeUpload,
   createUploadSession,
+  getUploadConfig,
   getUploadStatus,
 } from "../src/controllers/googleDriveUploads.controller.js";
 import googleDriveUploadsRoutes from "../src/routes/googleDriveUploads.routes.js";
@@ -622,6 +624,7 @@ test("16. upload routes enforce authenticate, admin-only access, and clean schem
     );
 
   assert.deepEqual(routeList, [
+    "GET /uploads/config",
     "POST /uploads/session",
     "POST /uploads/:uploadId/complete",
     "GET /uploads/:uploadId",
@@ -668,4 +671,82 @@ test("16. upload routes enforce authenticate, admin-only access, and clean schem
     () => {}
   );
   assert.equal(missingCompleteRes.statusCode, 400);
+});
+
+test("17. getUploadConfig returns configured limit and MIME types and enforces session context", async () => {
+  const prev = process.env.GOOGLE_DRIVE_MAX_UPLOAD_SIZE_BYTES;
+
+  try {
+    process.env.GOOGLE_DRIVE_MAX_UPLOAD_SIZE_BYTES = "524288000";
+
+    const okRes = makeRes();
+    await getUploadConfig(
+      {
+        institute: { instituteId: INSTITUTE_A },
+        user: { _id: ADMIN_A, role: "admin" },
+        query: {},
+      },
+      okRes,
+      (err) => {
+        throw err;
+      }
+    );
+
+    assert.equal(okRes.statusCode, 200);
+    assert.deepEqual(okRes.payload, {
+      success: true,
+      data: {
+        maxUploadSizeBytes: 524288000,
+        supportedMimeTypes: [...SUPPORTED_LECTURE_VIDEO_MIME_TYPES],
+      },
+    });
+
+    // Missing trusted institute context -> 400
+    const missingInstRes = makeRes();
+    await getUploadConfig(
+      {
+        institute: null,
+        user: { _id: ADMIN_A, role: "admin" },
+        query: {},
+      },
+      missingInstRes,
+      () => {}
+    );
+    assert.equal(missingInstRes.statusCode, 400);
+    assert.equal(missingInstRes.payload.code, "GOOGLE_DRIVE_SESSION_REQUIRED");
+
+    // Missing authenticated user -> 400
+    const missingUserRes = makeRes();
+    await getUploadConfig(
+      {
+        institute: { instituteId: INSTITUTE_A },
+        user: null,
+        query: {},
+      },
+      missingUserRes,
+      () => {}
+    );
+    assert.equal(missingUserRes.statusCode, 400);
+    assert.equal(missingUserRes.payload.code, "GOOGLE_DRIVE_SESSION_REQUIRED");
+
+    // Client-supplied override rejected -> 400
+    const overrideRes = makeRes();
+    await getUploadConfig(
+      {
+        institute: { instituteId: INSTITUTE_A },
+        user: { _id: ADMIN_A, role: "admin" },
+        query: { maxUploadSizeBytes: "9999999999" },
+      },
+      overrideRes,
+      () => {}
+    );
+    assert.equal(overrideRes.statusCode, 400);
+    assert.equal(overrideRes.payload.code, "GOOGLE_DRIVE_OVERRIDE_NOT_ALLOWED");
+  } finally {
+    if (prev === undefined) {
+      delete process.env.GOOGLE_DRIVE_MAX_UPLOAD_SIZE_BYTES;
+    } else {
+      process.env.GOOGLE_DRIVE_MAX_UPLOAD_SIZE_BYTES = prev;
+    }
+  }
 });
