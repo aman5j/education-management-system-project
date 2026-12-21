@@ -11,6 +11,7 @@ import { resolveInstitute } from "./middleware/resolveInstitute.middleware.js";
 
 import googleDriveRoutes from "./routes/googleDrive.routes.js";
 import googleDriveFilesRoutes from "./routes/googleDriveFiles.routes.js";
+import googleDriveUploadsRoutes from "./routes/googleDriveUploads.routes.js";
 import {
   handleGoogleDriveOAuthCallback,
 } from "./controllers/googleDrive.controller.js";
@@ -431,6 +432,7 @@ app.use(resolveInstitute);
 
 app.use("/api/google-drive", googleDriveRoutes);
 app.use("/api/google-drive", googleDriveFilesRoutes);
+app.use("/api/google-drive", googleDriveUploadsRoutes);
 
 
 
