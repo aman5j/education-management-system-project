@@ -9,11 +9,6 @@ import getInstituteModel from "../models/Institute.js";
 import { getPlatformConnection } from "../config/platformDb.js";
 
 import {
-  getMaxUploadSizeBytes,
-  SUPPORTED_LECTURE_VIDEO_MIME_TYPES,
-} from "../services/googleDrive/googleDriveFileValidation.service.js";
-
-import {
   encryptGoogleDriveSecret,
   decryptGoogleDriveSecret,
 } from "../services/googleDrive/googleDriveCrypto.service.js";
@@ -194,6 +189,9 @@ export const startGoogleDriveConnection = async (req, res, next) => {
       state,
       codeChallenge,
     });
+
+    res.set("Cache-Control", "no-store");
+    res.set("Referrer-Policy", "no-referrer");
 
     return res.status(200).json({
       success: true,
@@ -514,30 +512,5 @@ export const disconnectGoogleDrive = async (req, res, next) => {
     });
   } catch (error) {
     return next(error);
-  }
-};
-
-
-// GET /api/google-drive/uploads/config
-export const getUploadConfig = async (req, res, next) => {
-  try {
-    if (!req.institute?.instituteId || !req.user?._id) {
-      return sendError(
-        res,
-        400,
-        "A valid institute administrator session is required.",
-        "GOOGLE_DRIVE_SESSION_REQUIRED"
-      );
-    }
-
-    return res.status(200).json({
-      success: true,
-      data: {
-        maxUploadSizeBytes: getMaxUploadSizeBytes(),
-        supportedMimeTypes: [...SUPPORTED_LECTURE_VIDEO_MIME_TYPES],
-      },
-    });
-  } catch (error) {
-    return handleGoogleDriveError(error, res, next);
   }
 };

@@ -222,6 +222,7 @@ export const getGoogleDrivePickerToken = async (req, res, next) => {
     const pickerSession = await getPickerSessionConfig({ instituteId });
 
     res.set("Cache-Control", "no-store");
+    res.set("Referrer-Policy", "no-referrer");
 
     return res.status(200).json({
       success: true,

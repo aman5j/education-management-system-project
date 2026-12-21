@@ -86,6 +86,9 @@ export const createUploadSession = async (req, res, next) => {
       origin: req.get?.("origin") || "",
     });
 
+    res.set("Cache-Control", "no-store");
+    res.set("Referrer-Policy", "no-referrer");
+
     return res.status(201).json({
       success: true,
       data: session,
@@ -152,6 +155,8 @@ export const getUploadStatus = async (req, res, next) => {
       uploadId: req.params?.uploadId,
       isAdmin: req.user?.role === "admin",
     });
+
+    res.set("Cache-Control", "no-store");
 
     return res.status(200).json({
       success: true,
