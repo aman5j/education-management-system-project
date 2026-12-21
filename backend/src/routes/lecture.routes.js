@@ -18,6 +18,10 @@ import {
   unpublishLectureHandler,
   updateLectureHandler,
 } from "../controllers/lecture.controller.js";
+import {
+  getLectureWiseReportHandler,
+  getStudentWiseReportHandler,
+} from "../controllers/lectureReport.controller.js";
 
 const router = express.Router();
 
@@ -88,6 +92,29 @@ router.get(
     PERMISSIONS.LECTURES_MANAGE_OWN
   ),
   listLecturesHandler
+);
+
+// Reports must be declared before "/:id" so Express does not treat "reports" as an ID.
+router.get(
+  "/reports/lectures",
+  requireAnyLecturePermission(
+    PERMISSIONS.LECTURES_VIEW,
+    PERMISSIONS.LECTURES_MANAGE,
+    PERMISSIONS.LECTURES_MANAGE_OWN,
+    PERMISSIONS.REPORTS_VIEW
+  ),
+  getLectureWiseReportHandler
+);
+
+router.get(
+  "/reports/students",
+  requireAnyLecturePermission(
+    PERMISSIONS.LECTURES_VIEW,
+    PERMISSIONS.LECTURES_MANAGE,
+    PERMISSIONS.LECTURES_MANAGE_OWN,
+    PERMISSIONS.REPORTS_VIEW
+  ),
+  getStudentWiseReportHandler
 );
 
 router.get(

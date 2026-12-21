@@ -781,6 +781,8 @@ test("31-36. permission matrix enforces admin, staff manage_own, staff manage, a
   assert.deepEqual(registered, [
     "POST /",
     "GET /",
+    "GET /reports/lectures",
+    "GET /reports/students",
     "GET /:id",
     "PUT /:id",
     "PATCH /:id/publish",

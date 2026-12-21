@@ -7,8 +7,10 @@ import {
 import {
   createPlaybackSessionHandler,
   getStudentLectureByIdHandler,
+  getStudentLectureProgressHandler,
   listStudentLecturesHandler,
   streamStudentLectureHandler,
+  updateStudentLectureProgressHandler,
 } from "../controllers/studentLecture.controller.js";
 
 const router = express.Router();
@@ -19,11 +21,13 @@ const router = express.Router();
 router.get("/:id/stream", streamStudentLectureHandler);
 router.head("/:id/stream", streamStudentLectureHandler);
 
-// All metadata and playback-session issuance routes require an authenticated student.
+// All metadata, progress, and playback-session issuance routes require an authenticated student.
 router.use(authenticate);
 router.use(authorizeRoles("student"));
 
 router.get("/", listStudentLecturesHandler);
+router.get("/:id/progress", getStudentLectureProgressHandler);
+router.patch("/:id/progress", updateStudentLectureProgressHandler);
 router.get("/:id", getStudentLectureByIdHandler);
 router.post("/:id/playback-session", createPlaybackSessionHandler);
 

@@ -509,6 +509,7 @@ export const listStudentLectures = async ({
   studentModel = Student,
   admissionModel = StudentAdmission,
   lectureModel = Lecture,
+  progressModel = null,
 } = {}) => {
   if (!instituteId) {
     throw createLectureError(
@@ -518,7 +519,7 @@ export const listStudentLectures = async ({
     );
   }
 
-  const { admissions } = await resolveActiveStudentContext({
+  const { student, admissions } = await resolveActiveStudentContext({
     instituteId,
     user,
     studentModel,
@@ -634,8 +635,39 @@ export const listStudentLectures = async ({
     lectureModel.countDocuments(finalFilter),
   ]);
 
+  let progressByLecture = new Map();
+  if (progressModel && items?.length > 0) {
+    const progressDocs = await progressModel
+      .find({
+        instituteId,
+        studentId: student._id,
+        lectureId: { $in: items.map((item) => item._id) },
+      })
+      .select(
+        "lectureId lastPositionSeconds watchedSeconds completionPercent isCompleted completedAt lastWatchedAt"
+      )
+      .lean();
+
+    for (const doc of progressDocs || []) {
+      progressByLecture.set(String(doc.lectureId), {
+        lastPositionSeconds: Math.round(Number(doc.lastPositionSeconds || 0) * 100) / 100,
+        watchedSeconds: Math.round(Number(doc.watchedSeconds || 0) * 100) / 100,
+        completionPercent: Math.round(Number(doc.completionPercent || 0) * 100) / 100,
+        isCompleted: Boolean(doc.isCompleted),
+        completedAt: doc.completedAt || null,
+        lastWatchedAt: doc.lastWatchedAt || null,
+      });
+    }
+  }
+
   return {
-    lectures: (items || []).map(serializeStudentLecture),
+    lectures: (items || []).map((item) => {
+      const serialized = serializeStudentLecture(item);
+      if (progressModel) {
+        serialized.progress = progressByLecture.get(serialized.id) || null;
+      }
+      return serialized;
+    }),
     filters: {
       courses: [...courseMap.values()],
       subjects: [...subjectMap.values()],

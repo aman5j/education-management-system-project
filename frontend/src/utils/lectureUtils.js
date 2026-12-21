@@ -61,6 +61,19 @@ export const canCreateLecture = (user) => {
   );
 };
 
+export const canViewLectureReports = (user) => {
+  if (!user) return false;
+  if (user.role === "admin") return true;
+  if (user.role !== "staff") return false;
+
+  return [
+    LECTURE_PERMISSIONS.VIEW,
+    LECTURE_PERMISSIONS.MANAGE,
+    LECTURE_PERMISSIONS.MANAGE_OWN,
+    "reports.view",
+  ].some((permission) => hasPermission(user, permission));
+};
+
 export const canViewLecture = (lecture, user) =>
   canPerformLectureAction(lecture, user, LECTURE_PERMISSIONS.VIEW);
 

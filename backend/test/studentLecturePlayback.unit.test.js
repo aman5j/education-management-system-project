@@ -289,6 +289,8 @@ test("authentication: unauthenticated, admin, and staff cannot use student-only 
     "GET /:id/stream",
     "HEAD /:id/stream",
     "GET /",
+    "GET /:id/progress",
+    "PATCH /:id/progress",
     "GET /:id",
     "POST /:id/playback-session",
   ]);

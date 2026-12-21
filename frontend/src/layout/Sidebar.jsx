@@ -236,6 +236,12 @@ const PATH_PERMISSION_MAP = {
   "/admin/communication": "settings.manage",
   "/admin/notes": "notes.view",
   "/admin/lectures": LECTURES_ROUTE_PERMISSIONS,
+  "/admin/lectures/reports": [
+    "lectures.view",
+    "lectures.manage",
+    "lectures.manage_own",
+    "reports.view",
+  ],
   "/admin/assignments": "assignments.view",
   "/admin/live-classes": [
     "live_classes.view",

@@ -198,6 +198,7 @@ import Lectures from "./pages/admin/lectures/Lectures";
 import AddLecture from "./pages/admin/lectures/AddLecture";
 import EditLecture from "./pages/admin/lectures/EditLecture";
 import ViewLecture from "./pages/admin/lectures/ViewLecture";
+import LectureReports from "./pages/admin/lectures/LectureReports";
 import StudentLectures from "./pages/student/StudentLectures";
 import StudentLecturePlayer from "./pages/student/StudentLecturePlayer";
 
@@ -623,6 +624,22 @@ const App = () => {
         />
 
         <Route
+          path="lectures/reports"
+          element={
+            <PermissionRoute
+              anyPermissions={[
+                "lectures.view",
+                "lectures.manage",
+                "lectures.manage_own",
+                "reports.view",
+              ]}
+            >
+              <LectureReports />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
           path="lectures/:id/edit"
           element={
             <PermissionRoute
@@ -944,6 +961,22 @@ const App = () => {
               anyPermissions={["lectures.create", "lectures.manage"]}
             >
               <AddLecture />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
+          path="lectures/reports"
+          element={
+            <PermissionRoute
+              anyPermissions={[
+                "lectures.view",
+                "lectures.manage",
+                "lectures.manage_own",
+                "reports.view",
+              ]}
+            >
+              <LectureReports />
             </PermissionRoute>
           }
         />

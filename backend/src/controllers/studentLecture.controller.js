@@ -1,11 +1,17 @@
 import { Readable } from "node:stream";
 
+import StudentLectureProgress from "../models/StudentLectureProgress.js";
 import {
   createStudentPlaybackSession,
   getStudentLectureById,
   listStudentLectures,
   openAuthorizedLectureStream,
 } from "../services/lecture/studentLecture.service.js";
+import {
+  assertNoRestrictedProgressFields,
+  getStudentLectureProgress,
+  upsertStudentLectureProgress,
+} from "../services/lecture/lectureProgress.service.js";
 
 const sendError = (res, status, message, code) =>
   res.status(status).json({
@@ -72,6 +78,7 @@ export const listStudentLecturesHandler = async (req, res, next) => {
       instituteId,
       user: req.user,
       query: req.query,
+      progressModel: StudentLectureProgress,
     });
 
     return res.status(200).json({
@@ -107,6 +114,73 @@ export const getStudentLectureByIdHandler = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       data: { lecture },
+    });
+  } catch (error) {
+    return handleStudentLectureError(error, res, next);
+  }
+};
+
+// GET /api/student/lectures/:id/progress
+export const getStudentLectureProgressHandler = async (req, res, next) => {
+  try {
+    if (rejectClientTenantOverrides(req, res)) return undefined;
+    assertNoRestrictedProgressFields({}, req.query);
+
+    const instituteId = req.institute?.instituteId;
+    if (!instituteId || !req.user?._id) {
+      return sendError(
+        res,
+        400,
+        "A valid student institute session is required.",
+        "STUDENT_SESSION_REQUIRED"
+      );
+    }
+
+    const progress = await getStudentLectureProgress({
+      instituteId,
+      user: req.user,
+      lectureId: req.params?.id,
+    });
+
+    res.set("Cache-Control", "no-store");
+
+    return res.status(200).json({
+      success: true,
+      data: { progress },
+    });
+  } catch (error) {
+    return handleStudentLectureError(error, res, next);
+  }
+};
+
+// PATCH /api/student/lectures/:id/progress
+export const updateStudentLectureProgressHandler = async (req, res, next) => {
+  try {
+    if (rejectClientTenantOverrides(req, res)) return undefined;
+    assertNoRestrictedProgressFields(req.body, req.query);
+
+    const instituteId = req.institute?.instituteId;
+    if (!instituteId || !req.user?._id) {
+      return sendError(
+        res,
+        400,
+        "A valid student institute session is required.",
+        "STUDENT_SESSION_REQUIRED"
+      );
+    }
+
+    const progress = await upsertStudentLectureProgress({
+      instituteId,
+      user: req.user,
+      lectureId: req.params?.id,
+      payload: req.body,
+    });
+
+    res.set("Cache-Control", "no-store");
+
+    return res.status(200).json({
+      success: true,
+      data: { progress },
     });
   } catch (error) {
     return handleStudentLectureError(error, res, next);

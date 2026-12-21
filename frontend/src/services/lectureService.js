@@ -90,6 +90,48 @@ export const deleteLecture = async (id) => {
   };
 };
 
+export const getLectureWiseReport = async (params = {}) => {
+  const response = await api.get(`${LECTURES_API}/reports/lectures`, {
+    params,
+    silent: true,
+  });
+
+  const data = response?.data?.data || {};
+  return {
+    rows: Array.isArray(data.rows) ? data.rows : [],
+    summary: data.summary || {
+      totalLectures: 0,
+      totalStartedStudents: 0,
+      totalCompletedStudents: 0,
+      averageCompletionRate: 0,
+    },
+    pagination: data.pagination || {
+      page: 1,
+      limit: 20,
+      total: 0,
+      totalPages: 1,
+    },
+  };
+};
+
+export const getStudentWiseReport = async (params = {}) => {
+  const response = await api.get(`${LECTURES_API}/reports/students`, {
+    params,
+    silent: true,
+  });
+
+  const data = response?.data?.data || {};
+  return {
+    rows: Array.isArray(data.rows) ? data.rows : [],
+    pagination: data.pagination || {
+      page: 1,
+      limit: 20,
+      total: 0,
+      totalPages: 1,
+    },
+  };
+};
+
 const lectureService = {
   getLectures,
   getLectureById,
@@ -99,6 +141,8 @@ const lectureService = {
   unpublishLecture,
   archiveLecture,
   deleteLecture,
+  getLectureWiseReport,
+  getStudentWiseReport,
 };
 
 export default lectureService;

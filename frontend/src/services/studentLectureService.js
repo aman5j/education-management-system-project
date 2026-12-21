@@ -1,4 +1,4 @@
-import api from "./api";
+import api, { getAccessToken } from "./api";
 
 const STUDENT_LECTURES_API = "/student/lectures";
 
@@ -68,11 +68,62 @@ export const createStudentPlaybackSession = async (id) => {
   };
 };
 
+export const getStudentLectureProgress = async (id) => {
+  const response = await api.get(
+    `${STUDENT_LECTURES_API}/${encodeURIComponent(id)}/progress`,
+    { silent: true }
+  );
+
+  return response?.data?.data?.progress || null;
+};
+
+export const updateStudentLectureProgress = async (id, payload = {}) => {
+  const response = await api.patch(
+    `${STUDENT_LECTURES_API}/${encodeURIComponent(id)}/progress`,
+    payload,
+    { silent: true }
+  );
+
+  return response?.data?.data?.progress || null;
+};
+
+/**
+ * Best-effort keepalive PATCH when the student closes the tab or leaves the page.
+ * Uses only the existing in-memory JWT access token and credentials cookie.
+ */
+export const flushStudentLectureProgressKeepalive = (id, payload = {}) => {
+  if (!id || typeof fetch !== "function") return;
+
+  const apiBase = (api.defaults.baseURL || "/api").replace(/\/+$/, "");
+  const url = `${apiBase}${STUDENT_LECTURES_API}/${encodeURIComponent(id)}/progress`;
+  const token = getAccessToken();
+
+  try {
+    fetch(url, {
+      method: "PATCH",
+      keepalive: true,
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    }).catch(() => {
+      // Ignore keepalive unload failures so navigation is never disrupted.
+    });
+  } catch {
+    // Ignore synchronous fetch restrictions during unload.
+  }
+};
+
 const studentLectureService = {
   getStudentLectures,
   getStudentLectureById,
   createStudentPlaybackSession,
   buildPlaybackStreamUrl,
+  getStudentLectureProgress,
+  updateStudentLectureProgress,
+  flushStudentLectureProgressKeepalive,
 };
 
 export default studentLectureService;

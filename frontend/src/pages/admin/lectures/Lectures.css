@@ -734,3 +734,102 @@
     width: 100%;
   }
 }
+
+/* Lecture engagement reports */
+.lec-rep-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.lec-rep-tab {
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lec-rep-tab.active {
+  border-color: var(--primary-color, #2563eb);
+  background: var(--primary-light, #eff6ff);
+  color: var(--primary-color, #2563eb);
+}
+
+.lec-rep-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.lec-rep-filter-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.lec-rep-link {
+  color: var(--primary-color, #2563eb);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.lec-rep-link:hover {
+  text-decoration: underline;
+}
+
+.lec-rep-subtext {
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.lec-rep-rate-cell {
+  display: flex;
+  min-width: 110px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lec-rep-bar {
+  flex: 1;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+
+.lec-rep-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #2563eb;
+}
+
+.lec-rep-bar-fill.completed {
+  background: #16a34a;
+}
+
+.lec-rep-disclaimer {
+  margin: 12px 0 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .lec-rep-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .lec-rep-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

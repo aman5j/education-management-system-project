@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   FiArchive,
+  FiBarChart2,
   FiCheckCircle,
   FiEdit2,
   FiEye,
@@ -36,6 +37,7 @@ import {
   canPublishLecture,
   canUnpublishLecture,
   canViewLecture,
+  canViewLectureReports,
   extractApiArray,
   formatBatchAudience,
   formatLectureDate,
@@ -411,6 +413,16 @@ const Lectures = () => {
             />
             Refresh
           </button>
+
+          {canViewLectureReports(user) && (
+            <Link
+              to={`${basePath}/reports`}
+              className="lec-btn lec-btn-secondary"
+            >
+              <FiBarChart2 aria-hidden="true" />
+              Reports
+            </Link>
+          )}
 
           {canCreateLecture(user) && (
             <Link to={`${basePath}/add`} className="lec-btn lec-btn-primary">

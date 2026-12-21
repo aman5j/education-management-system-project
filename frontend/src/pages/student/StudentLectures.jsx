@@ -344,13 +344,45 @@ export default function StudentLectures() {
                     </span>
                   </div>
 
+                  {lecture.progress && (
+                    <div className="stu-lec-card-progress">
+                      <div className="stu-lec-card-progress-meta">
+                        <span>
+                          {lecture.progress.isCompleted
+                            ? "Completed"
+                            : "In Progress"}
+                        </span>
+                        <span>
+                          {Math.round(Number(lecture.progress.completionPercent || 0))}%
+                        </span>
+                      </div>
+                      <div className="stu-lec-progress-track">
+                        <div
+                          className={`stu-lec-progress-fill${
+                            lecture.progress.isCompleted ? " completed" : ""
+                          }`}
+                          style={{
+                            width: `${Math.min(
+                              Math.max(Number(lecture.progress.completionPercent || 0), 0),
+                              100
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <Link
                     to={`/student/lectures/${lecture.id}`}
                     className="stu-lec-btn stu-lec-btn-primary"
                     style={{ width: "100%" }}
                   >
                     <FiPlayCircle aria-hidden="true" />
-                    Watch Lecture
+                    {lecture.progress?.isCompleted
+                      ? "Rewatch Lecture"
+                      : lecture.progress?.lastPositionSeconds >= 5
+                        ? "Resume Lecture"
+                        : "Watch Lecture"}
                   </Link>
                 </div>
               </article>
