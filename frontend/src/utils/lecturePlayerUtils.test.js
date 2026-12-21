@@ -129,4 +129,18 @@ test("keyboard shortcuts map correctly and ignore editable elements and modifier
     resolveKeyboardAction({ key: "k", target: { tagName: "TEXTAREA" } }),
     null
   );
+
+  // Focused buttons and links keep native Space activation
+  assert.equal(
+    resolveKeyboardAction({ key: " ", target: { tagName: "BUTTON" } }),
+    null
+  );
+  assert.equal(
+    resolveKeyboardAction({ key: " ", target: { tagName: "A" } }),
+    null
+  );
+  assert.deepEqual(
+    resolveKeyboardAction({ key: "k", target: { tagName: "BUTTON" } }),
+    { type: "togglePlay" }
+  );
 });

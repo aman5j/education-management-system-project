@@ -196,6 +196,12 @@ export const resolveKeyboardAction = (event) => {
 
   const key = String(event.key || "");
   const lower = key.toLowerCase();
+  const tagName = String(event.target?.tagName || "").toUpperCase();
+
+  // Do not hijack Space when a button or link is focused so keyboard activation works.
+  if (key === " " && (tagName === "BUTTON" || tagName === "A")) {
+    return null;
+  }
 
   if (key === " " || lower === "k") return { type: "togglePlay" };
   if (key === "ArrowLeft") return { type: "seekRelative", delta: -SEEK_STEP_SECONDS };

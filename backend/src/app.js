@@ -378,7 +378,7 @@ if (process.env.NODE_ENV !== "test") {
   app.use(
     morgan("dev", {
       // Never log lecture playback stream URLs containing short-lived tickets.
-      skip: (req) => /^\/api\/student\/lectures\/[^/]+\/stream/.test(req.path || ""),
+      skip: (req) => /^\/api\/student\/lectures\/[^/]+\/stream(?:\/|$)/i.test(req.path || ""),
     })
   );
 }
