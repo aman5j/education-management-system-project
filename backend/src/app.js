@@ -95,6 +95,7 @@ import practiceRoutes from "./routes/practice.routes.js";
 import notesRoutes from "./routes/notes.routes.js";
 import assignmentRoutes from "./routes/assignment.routes.js";
 import liveClassRoutes from "./routes/liveClass.routes.js";
+import lectureRoutes from "./routes/lecture.routes.js";
 
 /* Website Editor routes */
 import websiteHeaderRoutes from "./routes/websiteHeader.routes.js";
@@ -687,6 +688,7 @@ app.use("/api/exam-access-requests", examAccessRoutes);
 app.use("/api/notes", notesRoutes);
 app.use("/api/assignments", assignmentRoutes);
 app.use("/api/live-classes", liveClassRoutes);
+app.use("/api/lectures", lectureRoutes);
 
 
 

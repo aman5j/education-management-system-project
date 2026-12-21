@@ -120,6 +120,16 @@ export const PERMISSIONS = Object.freeze({
   LIVE_CLASSES_ATTENDANCE_VIEW: "live_classes.attendance.view",
   LIVE_CLASSES_ATTENDANCE_MANAGE: "live_classes.attendance.manage",
 
+  // Lectures Management
+  LECTURES_VIEW: "lectures.view",
+  LECTURES_CREATE: "lectures.create",
+  LECTURES_UPDATE: "lectures.update",
+  LECTURES_DELETE: "lectures.delete",
+  LECTURES_PUBLISH: "lectures.publish",
+  LECTURES_ARCHIVE: "lectures.archive",
+  LECTURES_MANAGE: "lectures.manage",
+  LECTURES_MANAGE_OWN: "lectures.manage_own",
+
 });
 
 export const ALL_PERMISSION_KEYS = Object.freeze(
