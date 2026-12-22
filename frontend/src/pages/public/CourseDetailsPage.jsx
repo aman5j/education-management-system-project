@@ -102,46 +102,76 @@ export default function CourseDetailsPage() {
   });
 
   useEffect(() => {
-    let active = true;
+  let active = true;
 
-    const loadCourse = async () => {
-      try {
-        setLoading(true);
+  const loadCourse = async () => {
+    try {
+      setLoading(true);
+      setCourse(null);
 
-        const data =
-          await websiteEditorService.getPublicTrendingCourses();
+      const [courseResult, trendingResult] =
+        await Promise.allSettled([
+          websiteEditorService.getPublicCourseById(courseId),
+          websiteEditorService.getPublicTrendingCourses(),
+        ]);
 
-        if (!active) return;
+      if (!active) return;
 
-        const availableCourses = Array.isArray(data)
-          ? data
-          : [];
+      if (courseResult.status !== "fulfilled" || !courseResult.value) {
+        setCourse(null);
+        setCourses([]);
 
-        setCourses(availableCourses);
-
-        const selectedCourse = availableCourses.find(
-          (item) => String(item._id) === String(courseId)
+        notification.error(
+          courseResult.status === "rejected"
+            ? getApiErrorMessage(courseResult.reason) ||
+                "Unable to load course details."
+            : "Course not found or is no longer published."
         );
 
-        setCourse(selectedCourse || null);
-      } catch (error) {
-        if (active) {
-          notification.error(
-            getApiErrorMessage(error) ||
-              "Unable to load course details."
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
+        return;
       }
-    };
 
-    loadCourse();
+      const selectedCourse = courseResult.value;
 
-    return () => {
-      active = false;
-    };
-  }, [courseId]);
+      const trendingCourses =
+        trendingResult.status === "fulfilled" &&
+        Array.isArray(trendingResult.value)
+          ? trendingResult.value
+          : [];
+
+      // Keep existing related-course behaviour.
+      // Add the current course if it is not a Trending Course.
+      const availableCourses = trendingCourses.some(
+        (item) => String(item._id) === String(selectedCourse._id)
+      )
+        ? trendingCourses
+        : [...trendingCourses, selectedCourse];
+
+      setCourses(availableCourses);
+      setCourse(selectedCourse);
+    } catch (error) {
+      if (active) {
+        setCourse(null);
+        setCourses([]);
+
+        notification.error(
+          getApiErrorMessage(error) ||
+            "Unable to load course details."
+        );
+      }
+    } finally {
+      if (active) {
+        setLoading(false);
+      }
+    }
+  };
+
+  loadCourse();
+
+  return () => {
+    active = false;
+  };
+}, [courseId]);
 
 
   // Load the existing institute-specific public website footer.

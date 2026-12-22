@@ -212,6 +212,39 @@ const websiteEditorService = {
     return response.data?.data?.courses || [];
   },
 
+
+  // Public All Courses catalogue
+async getPublicCourses(params = {}) {
+  const response = await api.get(
+    "/website-editor/public/courses",
+    {
+      params,
+      silent: true,
+    }
+  );
+
+  return response.data?.data || {
+    courses: [],
+    pagination: {
+      page: 1,
+      limit: 9,
+      total: 0,
+      totalPages: 0,
+    },
+  };
+},
+
+// Public course details by ID.
+// Supports all Published courses, not only Trending Courses.
+async getPublicCourseById(courseId) {
+  const response = await api.get(
+    `/website-editor/public/courses/${courseId}`,
+    { silent: true }
+  );
+
+  return response.data?.data?.course || null;
+},
+
   // Phase 8: Study Resources
   async getStudyResourcesSettings() {
     const response = await api.get(
