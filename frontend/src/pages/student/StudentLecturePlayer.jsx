@@ -530,6 +530,7 @@ export default function StudentLecturePlayer() {
               videoRef={videoRef}
               src={streamUrl}
               title={lecture?.title || ""}
+              knownDurationSeconds={lecture?.durationSeconds || 0}
               loading={loadingStream}
               error={playbackError}
               theatreMode={theatreMode}

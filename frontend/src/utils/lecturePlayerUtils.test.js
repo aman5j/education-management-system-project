@@ -13,6 +13,7 @@ import {
   getBufferedPercent,
   isEditableElement,
   normalizeSubtitleTracks,
+  resolveEffectiveDuration,
   resolveKeyboardAction,
 } from "./lecturePlayerUtils.js";
 
@@ -90,6 +91,15 @@ test("normalizeSubtitleTracks filters out empty or invalid tracks", () => {
   ]);
   assert.equal(tracks.length, 1);
   assert.equal(tracks[0].label, "English");
+});
+
+test("resolveEffectiveDuration prefers live media duration and falls back honestly", () => {
+  assert.equal(resolveEffectiveDuration(145.5, 120), 145.5);
+  assert.equal(resolveEffectiveDuration(0, 120), 120);
+  assert.equal(resolveEffectiveDuration(NaN, 90), 90);
+  assert.equal(resolveEffectiveDuration(Infinity, 60), 60);
+  assert.equal(resolveEffectiveDuration(0, 0), 0);
+  assert.equal(resolveEffectiveDuration(NaN, null), 0);
 });
 
 test("keyboard shortcuts map correctly and ignore editable elements and modifiers", () => {

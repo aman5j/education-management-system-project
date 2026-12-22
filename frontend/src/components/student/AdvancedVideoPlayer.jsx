@@ -28,6 +28,7 @@ import {
   getBufferedPercent,
   loadSavedVolume,
   normalizeSubtitleTracks,
+  resolveEffectiveDuration,
   resolveKeyboardAction,
   saveVolumePreference,
 } from "../../utils/lecturePlayerUtils";
@@ -36,11 +37,13 @@ import "./AdvancedVideoPlayer.css";
 
 const CONTROLS_HIDE_DELAY_MS = 3000;
 const TOAST_DURATION_MS = 1100;
+const STALL_WARNING_DELAY_MS = 10000;
 
 export default function AdvancedVideoPlayer({
   videoRef,
   src,
   title = "",
+  knownDurationSeconds = 0,
   renditions = [],
   subtitleTracks = [],
   loading = false,
@@ -62,14 +65,16 @@ export default function AdvancedVideoPlayer({
   const timelineRef = useRef(null);
   const hideTimerRef = useRef(null);
   const toastTimerRef = useRef(null);
+  const stallTimerRef = useRef(null);
   const draggingRef = useRef(false);
   const lastNonZeroVolumeRef = useRef(loadSavedVolume() || 1);
   const pendingRenditionRestoreRef = useRef(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
+  const [isStalledLong, setIsStalledLong] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [mediaDuration, setMediaDuration] = useState(0);
   const [bufferedPercent, setBufferedPercent] = useState(0);
   const [volume, setVolume] = useState(() => loadSavedVolume());
   const [isMuted, setIsMuted] = useState(false);
@@ -84,6 +89,8 @@ export default function AdvancedVideoPlayer({
   const [hoverState, setHoverState] = useState({ visible: false, ratio: 0, time: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [toastText, setToastText] = useState("");
+
+  const duration = resolveEffectiveDuration(mediaDuration, knownDurationSeconds);
 
   const safeTracks = useMemo(
     () => normalizeSubtitleTracks(subtitleTracks),
@@ -162,12 +169,34 @@ export default function AdvancedVideoPlayer({
     return () => clearHideTimer();
   }, [isPlaying, menuView, isDragging, scheduleControlsHide, clearHideTimer]);
 
+  const clearStallTimer = useCallback(() => {
+    if (stallTimerRef.current) {
+      window.clearTimeout(stallTimerRef.current);
+      stallTimerRef.current = null;
+    }
+  }, []);
+
+  const beginBuffering = useCallback(() => {
+    setIsBuffering(true);
+    clearStallTimer();
+    stallTimerRef.current = window.setTimeout(() => {
+      setIsStalledLong(true);
+    }, STALL_WARNING_DELAY_MS);
+  }, [clearStallTimer]);
+
+  const endBuffering = useCallback(() => {
+    clearStallTimer();
+    setIsBuffering(false);
+    setIsStalledLong(false);
+  }, [clearStallTimer]);
+
   useEffect(() => {
     return () => {
       clearHideTimer();
+      clearStallTimer();
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
-  }, [clearHideTimer]);
+  }, [clearHideTimer, clearStallTimer]);
 
   // Apply saved volume & playbackRate cleanly when the video node mounts.
   useEffect(() => {
@@ -486,19 +515,24 @@ export default function AdvancedVideoPlayer({
     }
   };
 
+  const syncMediaMetrics = (el) => {
+    if (!el) return;
+    if (Number.isFinite(el.duration) && el.duration > 0) {
+      setMediaDuration(el.duration);
+    }
+    if (el.videoHeight > 0) {
+      setDetectedHeight(el.videoHeight);
+    }
+    setBufferedPercent(
+      getBufferedPercent(el.buffered, el.duration, el.currentTime)
+    );
+  };
+
   // Video element event handlers (relay cleanly to parent Phase 6/7 hooks).
   const handleLoadedMetadataEvent = (event) => {
     const el = videoRef.current;
     if (el) {
-      if (Number.isFinite(el.duration) && el.duration > 0) {
-        setDuration(el.duration);
-      }
-      if (el.videoHeight > 0) {
-        setDetectedHeight(el.videoHeight);
-      }
-      setBufferedPercent(
-        getBufferedPercent(el.buffered, el.duration, el.currentTime)
-      );
+      syncMediaMetrics(el);
 
       if (pendingRenditionRestoreRef.current) {
         const { time, rate, wasPlaying } = pendingRenditionRestoreRef.current;
@@ -517,14 +551,27 @@ export default function AdvancedVideoPlayer({
     onLoadedMetadata?.(event);
   };
 
+  const handleLoadedDataEvent = () => {
+    syncMediaMetrics(videoRef.current);
+    endBuffering();
+  };
+
+  const handleDurationChangeEvent = () => {
+    syncMediaMetrics(videoRef.current);
+  };
+
   const handlePlayEvent = (event) => {
     setIsPlaying(true);
-    setIsBuffering(false);
+    const el = videoRef.current;
+    if (el && el.readyState >= 3) {
+      endBuffering();
+    }
     onPlay?.(event);
   };
 
   const handlePauseEvent = (event) => {
     setIsPlaying(false);
+    endBuffering();
     setControlsVisible(true);
     onPause?.(event);
   };
@@ -536,6 +583,9 @@ export default function AdvancedVideoPlayer({
       setBufferedPercent(
         getBufferedPercent(el.buffered, el.duration, el.currentTime)
       );
+      if (isBuffering && el.readyState >= 3) {
+        endBuffering();
+      }
     }
     onTimeUpdate?.(event);
   };
@@ -550,34 +600,38 @@ export default function AdvancedVideoPlayer({
   };
 
   const handleWaitingEvent = (event) => {
-    setIsBuffering(true);
+    beginBuffering();
     onWaiting?.(event);
   };
 
   const handleCanPlayEvent = () => {
-    setIsBuffering(false);
+    endBuffering();
   };
 
   const handleSeekingEvent = (event) => {
-    setIsBuffering(true);
+    const el = videoRef.current;
+    // Only show buffering indicator when the target position is not already buffered.
+    if (!el || el.readyState < 3) {
+      beginBuffering();
+    }
     onSeeking?.(event);
   };
 
   const handleSeekedEvent = (event) => {
-    setIsBuffering(false);
+    endBuffering();
     onSeeked?.(event);
   };
 
   const handleEndedEvent = (event) => {
     setIsPlaying(false);
-    setIsBuffering(false);
+    endBuffering();
     setControlsVisible(true);
     onEnded?.(event);
   };
 
   const handleErrorEvent = (event) => {
     setIsPlaying(false);
-    setIsBuffering(false);
+    endBuffering();
     setControlsVisible(true);
     onError?.(event);
   };
@@ -653,6 +707,8 @@ export default function AdvancedVideoPlayer({
               playsInline
               src={activeSourceUrl}
               onLoadedMetadata={handleLoadedMetadataEvent}
+              onLoadedData={handleLoadedDataEvent}
+              onDurationChange={handleDurationChangeEvent}
               onPlay={handlePlayEvent}
               onPause={handlePauseEvent}
               onTimeUpdate={handleTimeUpdateEvent}
@@ -704,9 +760,23 @@ export default function AdvancedVideoPlayer({
             {/* Center play button or buffering indicator */}
             <div className="avp-center-overlay">
               {isBuffering ? (
-                <div className="avp-buffering-pill" role="status">
-                  <FiRefreshCw className="avp-spin" aria-hidden="true" />
-                  Buffering...
+                <div className="avp-buffering-stack" role="status">
+                  <div className="avp-buffering-pill">
+                    <FiRefreshCw className="avp-spin" aria-hidden="true" />
+                    {isStalledLong
+                      ? "Still loading — connection may be slow..."
+                      : "Buffering..."}
+                  </div>
+                  {isStalledLong && onRetry && (
+                    <button
+                      type="button"
+                      className="avp-stall-retry-btn"
+                      onClick={onRetry}
+                    >
+                      <FiRefreshCw aria-hidden="true" />
+                      Retry Stream
+                    </button>
+                  )}
                 </div>
               ) : !isPlaying ? (
                 <button

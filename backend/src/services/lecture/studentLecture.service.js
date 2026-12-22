@@ -15,6 +15,12 @@ import {
   EMS_APP_IDENTIFIER,
   getAuthorizedLectureLibraryContext,
 } from "../googleDrive/googleDriveFolder.service.js";
+import {
+  getCachedMediaMetadata,
+  invalidateGoogleDriveFileCache,
+  invalidateGoogleDriveInstituteCache,
+  setCachedMediaMetadata,
+} from "../googleDrive/googleDriveCache.service.js";
 import { validateUploadMimeType } from "../googleDrive/googleDriveFileValidation.service.js";
 import { createLectureError } from "./lecture.service.js";
 
@@ -430,20 +436,39 @@ const verifyDriveFileForStudentPlayback = async ({
   connectionModel = GoogleDriveConnection,
   getLibraryContext = getAuthorizedLectureLibraryContext,
   getFileMetadata = getDriveFileMetadata,
+  useCache = null,
 }) => {
+  const cachingEnabled =
+    useCache === true ||
+    (useCache === null &&
+      connectionModel === GoogleDriveConnection &&
+      getLibraryContext === getAuthorizedLectureLibraryContext &&
+      getFileMetadata === getDriveFileMetadata);
+
   const context = await getLibraryContext({
     instituteId,
     connectionModel,
   });
 
-  const file = await getFileMetadata({
-    instituteId,
-    fileId: lecture.driveFileId,
-    fields: DRIVE_STREAM_META_FIELDS,
-    accessToken: context.accessToken,
-  });
+  let file = cachingEnabled
+    ? getCachedMediaMetadata(
+        instituteId,
+        context.lectureLibraryFolderId,
+        lecture.driveFileId
+      )
+    : null;
 
   if (!file) {
+    file = await getFileMetadata({
+      instituteId,
+      fileId: lecture.driveFileId,
+      fields: DRIVE_STREAM_META_FIELDS,
+      accessToken: context.accessToken,
+    });
+  }
+
+  if (!file) {
+    invalidateGoogleDriveFileCache(instituteId, lecture.driveFileId);
     throw createLectureError(
       "LECTURE_VIDEO_UNAVAILABLE",
       "This lecture video is currently unavailable.",
@@ -452,6 +477,7 @@ const verifyDriveFileForStudentPlayback = async ({
   }
 
   if (file.trashed === true) {
+    invalidateGoogleDriveFileCache(instituteId, lecture.driveFileId);
     throw createLectureError(
       "LECTURE_VIDEO_UNAVAILABLE",
       "This lecture video is no longer available.",
@@ -461,6 +487,7 @@ const verifyDriveFileForStudentPlayback = async ({
 
   const parents = Array.isArray(file.parents) ? file.parents : [];
   if (!parents.includes(context.lectureLibraryFolderId)) {
+    invalidateGoogleDriveFileCache(instituteId, lecture.driveFileId);
     throw createLectureError(
       "LECTURE_VIDEO_FORBIDDEN",
       "This lecture video cannot be verified for this institute.",
@@ -475,10 +502,20 @@ const verifyDriveFileForStudentPlayback = async ({
     props.emsApp !== EMS_APP_IDENTIFIER ||
     String(props.emsInstituteId) !== String(instituteId)
   ) {
+    invalidateGoogleDriveFileCache(instituteId, lecture.driveFileId);
     throw createLectureError(
       "LECTURE_VIDEO_FORBIDDEN",
       "This lecture video does not belong to this institute.",
       403
+    );
+  }
+
+  if (cachingEnabled) {
+    setCachedMediaMetadata(
+      instituteId,
+      context.lectureLibraryFolderId,
+      lecture.driveFileId,
+      file
     );
   }
 
@@ -864,16 +901,19 @@ export const openAuthorizedLectureStream = async ({
     ...(nowSec !== undefined ? { nowSec } : {}),
   });
 
-  // Live MongoDB re-check of user, student record, lecture, and admission pair.
-  const user = await userModel
-    .findOne({
-      _id: ticketPayload.uid,
-      instituteId,
-      role: "student",
-      status: "active",
-    })
-    .select("_id role status studentRecord instituteId")
-    .lean();
+  // Live MongoDB re-check of user and lecture in parallel to reduce Range TTFB.
+  const [user, lecture] = await Promise.all([
+    userModel
+      .findOne({
+        _id: ticketPayload.uid,
+        instituteId,
+        role: "student",
+        status: "active",
+      })
+      .select("_id role status studentRecord instituteId")
+      .lean(),
+    lectureModel.findOne({ _id: lectureId, instituteId }).lean(),
+  ]);
 
   if (!user || String(user.studentRecord) !== String(ticketPayload.sid)) {
     throw createLectureError(
@@ -882,17 +922,6 @@ export const openAuthorizedLectureStream = async ({
       403
     );
   }
-
-  const { admissions } = await resolveActiveStudentContext({
-    instituteId,
-    user,
-    studentModel,
-    admissionModel,
-  });
-
-  const lecture = await lectureModel
-    .findOne({ _id: lectureId, instituteId })
-    .lean();
 
   if (
     !lecture ||
@@ -913,6 +942,13 @@ export const openAuthorizedLectureStream = async ({
       409
     );
   }
+
+  const { admissions } = await resolveActiveStudentContext({
+    instituteId,
+    user,
+    studentModel,
+    admissionModel,
+  });
 
   if (!isAdmissionListEligibleForLecture(admissions, lecture)) {
     throw createLectureError(
@@ -949,6 +985,7 @@ export const openAuthorizedLectureStream = async ({
     "X-Content-Type-Options": "nosniff",
     "Content-Disposition": "inline",
     "Cross-Origin-Resource-Policy": "cross-origin",
+    "X-Accel-Buffering": "no",
   };
 
   if (isHead) {
@@ -998,7 +1035,17 @@ export const openAuthorizedLectureStream = async ({
     throw err;
   }
 
+  if (upstreamResponse.status === 401 || upstreamResponse.status === 403) {
+    invalidateGoogleDriveInstituteCache(instituteId);
+    throw createLectureError(
+      "PLAYBACK_UPSTREAM_ERROR",
+      "Unable to stream the lecture video right now.",
+      502
+    );
+  }
+
   if (upstreamResponse.status === 404) {
+    invalidateGoogleDriveFileCache(instituteId, verifiedMedia.driveFileId);
     throw createLectureError(
       "LECTURE_VIDEO_UNAVAILABLE",
       "This lecture video could not be found.",
@@ -1016,8 +1063,11 @@ export const openAuthorizedLectureStream = async ({
 
   const headers = { ...baseHeaders };
   const upstreamContentType = upstreamResponse.headers?.get?.("content-type");
-  if (upstreamContentType && upstreamContentType.startsWith("video/")) {
-    headers["Content-Type"] = upstreamContentType;
+  if (upstreamContentType) {
+    const normalizedType = upstreamContentType.split(";")[0].trim().toLowerCase();
+    if (normalizedType.startsWith("video/")) {
+      headers["Content-Type"] = normalizedType;
+    }
   }
 
   const upstreamContentRange = upstreamResponse.headers?.get?.("content-range");

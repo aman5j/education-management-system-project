@@ -95,6 +95,33 @@
   backdrop-filter: blur(6px);
 }
 
+.avp-buffering-stack {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.avp-stall-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.9);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.avp-stall-retry-btn:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
 .avp-spin {
   animation: avp-rotate 0.9s linear infinite;
 }
