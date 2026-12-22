@@ -291,15 +291,15 @@ const visibleCourseCategories = Array.isArray(courseCategories)
 
             <div className="we-preview-course-categories-grid">
               {visibleCourseCategories.map((category) => (
-                // <a
-                //   href="/courses"
-                //   className="we-preview-course-category-card"
-                //   key={category._id}
-                // >
-                <div
-                    className="we-preview-course-category-card"
-                    key={category._id}
-                    >
+              publicSite ? (
+                <a
+                  href={`/website/courses?categoryId=${encodeURIComponent(
+                    category._id
+                  )}`}
+                  className="we-preview-course-category-card"
+                  key={category._id}
+                  aria-label={`Explore ${category.categoryName} courses`}
+                >
                   <div className="we-preview-course-category-icon">
                     {category.categoryIcon ? (
                       <img
@@ -312,9 +312,28 @@ const visibleCourseCategories = Array.isArray(courseCategories)
                   </div>
 
                   <strong>{category.categoryName}</strong>
-                {/* </a> */}
+                </a>
+              ) : (
+                <div
+                  className="we-preview-course-category-card"
+                  key={category._id}
+                >
+                  <div className="we-preview-course-category-icon">
+                    {category.categoryIcon ? (
+                      <img
+                        src={category.categoryIcon}
+                        alt={category.categoryName}
+                      />
+                    ) : (
+                      <FiImage />
+                    )}
+                  </div>
+
+                  <strong>{category.categoryName}</strong>
                 </div>
-              ))}
+              )
+            ))}
+
             </div>
           </div>
         </section>

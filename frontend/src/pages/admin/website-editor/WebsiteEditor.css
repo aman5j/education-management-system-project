@@ -3985,3 +3985,28 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+.we-preview-course-category-card {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.we-preview-course-category-card {
+  cursor: pointer;
+}
+
+a.we-preview-course-category-card:hover {
+  text-decoration: none;
+}

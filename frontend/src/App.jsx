@@ -90,6 +90,7 @@ import CertificateSectionPage from "./pages/public/CertificateSectionPage";
 import CourseEnquiries from "./pages/admin/enquiries/CourseEnquiries";
 import WebsitePage from "./pages/public/WebsitePage";
 import CourseDetailsPage from "./pages/public/CourseDetailsPage";
+import PublicCoursesPage from "./pages/public/PublicCoursesPage";
 
 
 
@@ -369,6 +370,12 @@ const App = () => {
       <Route
         path="/website"
         element={<WebsitePage />}
+      />
+
+      {/* Public All Courses */}
+      <Route
+        path="/website/courses"
+        element={<PublicCoursesPage />}
       />
 
       {/* Public Course Details */}
