@@ -1,0 +1,154 @@
+.lc-backdrop.lc-form-modal-root {
+  --ink: #18181b; --muted: #71717a; --line: #e4e4e7; --soft: #f4f4f5;
+  position: fixed; inset: 0; z-index: 1000; display: flex; justify-content: flex-end;
+  align-items: stretch; padding:0; box-sizing: border-box; overflow: hidden;
+  background: rgba(0,0,0,.55); animation: lcd-fade .25s ease both;
+}
+.lc-form-modal-root *, .lc-form-modal-root *::before { box-sizing: border-box; }
+.lc-form-modal-root .lc-modal.lc-modal-lg {
+  display: flex; flex-direction: column; overflow: hidden; margin: 0; padding: 0;
+  width: min(550px, 100%); max-width: 100%; height: 100%; max-height: none;
+  background: #fff; color: var(--ink); border: 0; border-radius: 0px;
+  animation: lcd-in .4s cubic-bezier(.22,1,.36,1) both;
+}
+.lc-backdrop.lc-form-modal-root.is-closing { animation: lcd-fade .26s reverse forwards; }
+.lc-form-modal-root.is-closing .lc-modal.lc-modal-lg { animation: lcd-in .26s ease-in reverse forwards; }
+
+/* Header */
+.lcd-head { --tone: #dc2f34; flex: none; }
+.lcd-head.is-mid { --tone: #d97706; }
+.lcd-head.is-ok { --tone: #15803d; }
+.lcd-topbar {
+  display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+  border-bottom: 1px solid var(--line); background: #fdfdfb; font-size: 14px; color: var(--muted);
+}
+.lcd-topbar b { color: var(--ink); font-weight: 500; }
+.lc-form-modal-root :is(.lcd-nav, .lcd-close) {
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); cursor: pointer;
+}
+.lc-form-modal-root .lcd-close { margin-left: auto; border: 0; font-size: 22px; }
+.lc-form-modal-root .lcd-nav:disabled { opacity: .35; cursor: default; }
+.lcd-cover {
+  position: relative; height: 116px; margin-bottom: 40px; transition: height .25s, margin .25s;
+  background:
+    linear-gradient(90deg, transparent 65%, color-mix(in srgb, var(--tone) 9%, #fff) 100%),
+    repeating-linear-gradient(0deg, transparent 0 25px, #efefea 25px 26px),
+    repeating-linear-gradient(90deg, #fdfdfb 0 25px, #efefea 25px 26px);
+}
+.lcd-avatar {
+  position: absolute; left: 32px; bottom: -34px; display: grid; place-items: center;
+  width: 84px; height: 84px; border-radius: 50%; border: 4px solid #fff;
+  background: #27272a; color: #fff; font-size: 30px;
+}
+.lcd-score {
+  position: absolute; right: 32px; top: 30px; display: grid; place-items: center;
+  width: 56px; height: 56px; border-radius: 12px; background: var(--tone);
+  color: #fff; font-size: 22px; font-weight: 700; transition: background .3s;
+}
+.lcd-head.is-compact .lcd-cover { height: 0; margin: 0; overflow: hidden; }
+.lcd-profile { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 32px 0; }
+.lcd-profile > div { min-width: 0; }
+.lcd-profile h2 { margin: 0; font-size: 19px; line-height: 1.4; overflow-wrap: anywhere; }
+.lcd-profile p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.lcd-profile em { font-style: normal; }
+.lcd-action {
+  flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px;
+  border: 1px solid var(--line); border-radius: 10px; color: var(--ink);
+  font-size: 14px; font-weight: 500; text-decoration: none; box-shadow: 0 1px 2px rgba(0,0,0,.06);
+}
+.lcd-tabs { display: flex; gap: 2px; overflow-x: auto; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+.lc-form-modal-root .lcd-tabs button {
+  border: 0; background: none; border-radius: 8px; padding: 8px 12px; white-space: nowrap;
+  font: inherit; font-size: 13.5px; font-weight: 500; color: var(--ink); cursor: pointer;
+}
+.lc-form-modal-root .lcd-tabs button.is-active { background: var(--soft); font-weight: 600; }
+
+/* Body */
+.lc-form-modal-root .lc-modal-body { flex: 1; min-height: 0; max-height: none; overflow-y: auto; padding: 0 32px 24px; }
+.lc-form-modal-root .lc-form-section { margin: 0; padding: 24px 0; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+.lc-form-modal-root .lc-section-head { display: block; margin-bottom: 16px; }
+.lc-form-modal-root .lc-section-title { margin: 0 0 4px; font-size: 16px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.lc-form-modal-root :is(.lc-section-hint, .lc-help-text) { display: block; font-size: 12.5px; color: var(--muted); }
+.lc-form-modal-root .lc-field { margin: 0 0 16px; }
+.lc-form-modal-root label { font-size: 13.5px; font-weight: 500; }
+.lc-form-modal-root .lc-field > label { display: block; margin-bottom: 6px; }
+.lc-form-modal-root .lc-label-row { display: flex; justify-content: space-between; margin-bottom: 8px; }
+.lc-form-modal-root :is(.lc-field > input, textarea, select) {
+  width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: #fff; font: inherit; font-size: 14px; color: var(--ink);
+}
+.lc-form-modal-root textarea { min-height: 84px; resize: vertical; }
+.lc-form-modal-root :is(.lc-field > input, textarea, select):focus { outline: 0; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(24,24,27,.08); }
+.lc-form-modal-root .lc-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* Multiselect */
+.lc-form-modal-root .lc-picker { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+.lc-form-modal-root .lc-picker:focus-within { border-color: #a1a1aa; }
+.lc-form-modal-root .lc-picker-search { display: flex; align-items: center; gap: 10px; margin: 0; padding: 0 14px; border: 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+.lc-form-modal-root .lc-picker-search input { flex: 1; min-width: 0; border: 0; outline: 0; box-shadow: none; background: none; padding: 11px 0; font: inherit; font-size: 14px; }
+.lc-form-modal-root .lc-picker-search svg { position: static; flex: none; }
+.lc-form-modal-root .lc-picker-list { max-height: 220px; overflow-y: auto; padding: 6px; }
+.lc-form-modal-root .lc-picker-item {
+  display: grid; grid-template-columns: 18px 1fr; column-gap: 12px; align-items: center;
+  margin: 0; padding: 9px 10px; border: 0; border-radius: 8px; cursor: pointer;
+}
+.lc-form-modal-root .lc-picker-item:hover { background: #fafafa; }
+.lc-form-modal-root .lc-picker-item.is-selected { background: var(--soft); }
+.lc-form-modal-root .lc-picker-item input {
+  appearance: none; grid-column: 1; grid-row: 1 / span 2; width: 18px; height: 18px; margin: 0;
+  border: 1.5px solid #d4d4d8; border-radius: 5px; background: #fff; cursor: pointer;
+}
+.lc-form-modal-root .lc-picker-item input:checked {
+  border-color: var(--ink);
+  background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E") center / 12px no-repeat;
+}
+.lc-form-modal-root .lc-picker-item span { grid-column: 2; font-size: 14px; font-weight: 500; }
+.lc-form-modal-root .lc-picker-item small { grid-column: 2; font-size: 12px; font-weight: 400; color: var(--muted); }
+.lc-form-modal-root .lc-picker-empty { padding: 22px; text-align: center; font-size: 13px; color: var(--muted); }
+.lc-form-modal-root .lc-chip-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.lc-form-modal-root .lc-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font-size: 13px; }
+.lc-form-modal-root .lc-chip button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: var(--soft); cursor: pointer; }
+.lc-form-modal-root .lc-chip button:hover { background: #fee2e2; color: #dc2626; }
+.lc-form-modal-root .lc-link-btn { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; color: #dc2f34; cursor: pointer; }
+
+/* Choice cards and notes */
+.lc-form-modal-root .lc-platform-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.lc-form-modal-root .lc-platform-option { padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 13.5px; cursor: pointer; }
+.lc-form-modal-root .lc-platform-option.is-selected { background: var(--ink); border-color: var(--ink); color: #fff; }
+.lc-form-modal-root .lc-mode-grid { display: grid; gap: 8px; margin-bottom: 12px; }
+.lc-form-modal-root .lc-mode-card {
+  position: relative; display: block; width: 100%; padding: 12px 14px 12px 44px; text-align: left;
+  border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font: inherit; cursor: pointer;
+}
+.lc-form-modal-root .lc-mode-card::before { content: ""; position: absolute; left: 14px; top: 14px; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #d4d4d8; }
+.lc-form-modal-root .lc-mode-card.is-active { border-color: var(--ink); background: #fafafa; }
+.lc-form-modal-root .lc-mode-card.is-active::before { border: 5px solid var(--ink); }
+.lc-form-modal-root .lc-mode-card strong { display: block; font-size: 14px; }
+.lc-form-modal-root .lc-mode-card span { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+.lc-form-modal-root .lc-host-card { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding: 2px 0 2px 14px; border: 0; border-left: 4px solid var(--line); border-radius: 0; background: none; }
+.lc-form-modal-root .lc-host-card__identity { display: grid; font-size: 13.5px; }
+.lc-form-modal-root :is(.lc-host-badge, .lc-count-pill) { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border-radius: 6px; background: #ede9fe; color: #5b21b6; font-size: 12px; font-weight: 600; }
+.lc-form-modal-root :is(.lc-info-box, .lc-warn-box, .lc-error-box) { margin: 12px 0; padding: 10px 14px; border: 0; border-radius: 10px; background: var(--soft); font-size: 13px; }
+.lc-form-modal-root .lc-warn-box { background: #fffbeb; color: #92400e; }
+.lc-form-modal-root .lc-error-box { background: #fef2f2; color: #b91c1c; }
+
+/* Footer */
+.lc-form-modal-root .lc-modal-foot { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 15px; border-top: 1px solid var(--line); background: #fdfdfb; }
+.lc-form-modal-root .lc-btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.lc-form-modal-root .lc-btn.lc-primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+.lc-form-modal-root .lc-btn.lc-success { background: #15803d; border-color: #15803d; color: #fff; }
+.lc-form-modal-root .lc-btn:disabled { opacity: .55; cursor: not-allowed; }
+.lc-form-modal-root :is(button, a, input[type="checkbox"]):focus-visible { outline: 2px solid #5b21b6; outline-offset: 2px; }
+
+@keyframes lcd-in { from { transform: translateX(105%); } to { transform: none; } }
+@keyframes lcd-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 600px) {
+  .lc-backdrop.lc-form-modal-root { padding: 0; }
+  .lc-form-modal-root .lc-modal.lc-modal-lg { border-radius: 0; }
+  .lc-form-modal-root .lc-modal-body, .lcd-profile { padding-left: 16px; padding-right: 16px; }
+  .lc-form-modal-root .lc-grid-2 { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lc-form-modal-root, .lc-form-modal-root * { animation-duration: .01ms !important; transition: none !important; }
+}

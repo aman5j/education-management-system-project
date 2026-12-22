@@ -1,180 +1,101 @@
+.lcv-backdrop {
+  --ink: #18181b; --muted: #71717a; --line: #e4e4e7; --soft: #f4f4f5;
+  position: fixed; inset: 0; z-index: 1200; display: flex; justify-content: flex-end;
+  padding: 12px; box-sizing: border-box; overflow: hidden;
+  background: rgba(0, 0, 0, 0.55); animation: lcv-fade 0.25s ease both;
+}
+.lcv-backdrop *, .lcv-backdrop *::before { box-sizing: border-box; }
+.lcv-drawer {
+  --tone: #52525b;
+  display: flex; flex-direction: column; width: min(640px, 100%); height: 100%;
+  overflow: hidden; border-radius: 12px; background: #fff; color: var(--ink);
+  animation: lcv-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.lcv-drawer.is-scheduled { --tone: #4f46e5; }
+.lcv-drawer.is-live { --tone: #15803d; }
+.lcv-drawer.is-completed { --tone: #0369a1; }
+.lcv-drawer.is-cancelled { --tone: #dc2f34; }
+.lcv-backdrop.is-closing { animation: lcv-fade 0.26s reverse forwards; }
+.is-closing .lcv-drawer { animation: lcv-in 0.26s ease-in reverse forwards; }
 
-/* =========================================
-   VIEW LIVE CLASS MODAL
-========================================= */
+.lcv-topbar {
+  flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+  border-bottom: 1px solid var(--line); background: #fdfdfb; font-size: 14px; color: var(--muted);
+}
+.lcv-nav, .lcv-close {
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); cursor: pointer;
+}
+.lcv-nav:disabled { opacity: 0.35; cursor: default; }
+.lcv-close { margin-left: auto; border: 0; font-size: 22px; }
 
-.lc-view-modal-root {
-  z-index: 1200;
-  padding: 18px;
+.lcv-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.lcv-cover {
+  position: relative; height: 130px; margin-bottom: 44px;
+  background:
+    linear-gradient(90deg, transparent 65%, color-mix(in srgb, var(--tone) 10%, #fff)),
+    repeating-linear-gradient(0deg, transparent 0 25px, #efefea 25px 26px),
+    repeating-linear-gradient(90deg, #fdfdfb 0 25px, #efefea 25px 26px);
+}
+.lcv-avatar {
+  position: absolute; left: 32px; bottom: -36px; display: grid; place-items: center;
+  width: 88px; height: 88px; border: 4px solid #fff; border-radius: 50%;
+  background: #27272a; color: #fff; font-size: 32px;
+}
+.lcv-status {
+  position: absolute; right: 32px; top: 36px; padding: 10px 18px; border-radius: 12px;
+  background: var(--tone); color: #fff; font-size: 15px; font-weight: 700;
+}
+.lcv-profile, .lcv-content { padding: 0 32px; }
+.lcv-profile h2 { margin: 0; font-size: 20px; line-height: 1.4; overflow-wrap: anywhere; }
+.lcv-profile p { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+.lcv-tabs {
+  position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; overflow-x: auto;
+  padding: 14px 24px; background: #fff; border-bottom: 1px solid var(--line);
+}
+.lcv-tabs button {
+  padding: 9px 14px; border: 0; border-radius: 8px; background: none; color: var(--ink);
+  font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.lcv-tabs button.is-active { background: var(--soft); font-weight: 600; }
+
+.lcv-content { padding-top: 4px; padding-bottom: 28px; animation: lcv-fade 0.25s ease; }
+.lcv-content h3 { margin: 22px 0 12px; font-size: 16px; font-weight: 600; }
+.lcv-text { margin: 0; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lcv-content dl { margin: 0; }
+.lcv-row {
+  display: grid; grid-template-columns: 110px 1fr; gap: 16px; padding: 11px 0;
+  border-bottom: 1px solid var(--line); font-size: 14px;
+}
+.lcv-row:last-child { border-bottom: 0; }
+.lcv-row dt { color: var(--muted); }
+.lcv-row dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.lcv-entry { margin-bottom: 20px; padding-left: 26px; border-left: 4px solid var(--line); }
+.lcv-entry h4 { margin: 0 0 4px; font-size: 14.5px; font-weight: 600; }
+.lcv-entry p { margin: 0; font-size: 14px; line-height: 1.6; color: #3f3f46; overflow-wrap: anywhere; }
+.lcv-note {
+  margin: 20px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--soft);
+  color: var(--muted); font-size: 12.5px; line-height: 1.6;
+}
+.lcv-alert {
+  display: grid; gap: 2px; margin-top: 18px; padding: 12px 14px; border-radius: 10px;
+  background: #fef2f2; color: #b91c1c; font-size: 13.5px;
 }
 
-.lc-view-modal-root .lc-modal {
-  width: 100%;
-  max-width: 720px;
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 16px;
-  background: #fff;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+.lcv-foot { flex: none; display: flex; justify-content: flex-end; padding: 14px 32px; border-top: 1px solid var(--line); background: #fdfdfb; }
+.lcv-foot button {
+  padding: 9px 18px; border: 1px solid var(--line); border-radius: 10px; background: #fff;
+  color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
 }
+.lcv-backdrop button:focus-visible { outline: 2px solid #5b21b6; outline-offset: 2px; }
 
-.lc-view-modal-root .lc-modal-head {
-  flex-shrink: 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px 22px;
-  border-bottom: 1px solid #e4e7ec;
+@keyframes lcv-in { from { transform: translateX(105%); } to { transform: none; } }
+@keyframes lcv-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 600px) {
+  .lcv-backdrop { padding: 0; }
+  .lcv-drawer { border-radius: 0; }
+  .lcv-profile, .lcv-content { padding-left: 16px; padding-right: 16px; }
 }
-
-.lc-view-modal-root .lc-modal-head h2 {
-  margin: 0 0 4px;
-  color: #101828;
-  font-size: 19px;
-  font-weight: 700;
-}
-
-.lc-view-modal-root .lc-modal-head p {
-  margin: 0;
-  color: #667085;
-  font-size: 13px;
-}
-
-.lc-view-modal-root .lc-close {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: 9px;
-  background: #f2f4f7;
-  color: #344054;
-  cursor: pointer;
-}
-
-.lc-view-modal-root .lc-close:hover {
-  background: #e4e7ec;
-}
-
-.lc-view-modal-root .lc-modal-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px 22px;
-  overscroll-behavior: contain;
-}
-
-.lc-view-modal-root .lc-modal-foot {
-  flex-shrink: 0;
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 14px 22px;
-  border-top: 1px solid #e4e7ec;
-  background: #f9fafb;
-}
-
-.lc-view-modal-root .lc-detail-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.lc-view-modal-root .lc-detail-item {
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid #e4e7ec;
-  border-radius: 10px;
-  background: #f9fafb;
-}
-
-.lc-view-modal-root .lc-detail-item.is-full {
-  grid-column: 1 / -1;
-}
-
-.lc-view-modal-root .lc-detail-item > span {
-  display: block;
-  margin-bottom: 4px;
-  color: #667085;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.lc-view-modal-root .lc-detail-item strong,
-.lc-view-modal-root .lc-detail-item p {
-  margin: 0;
-  color: #101828;
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.lc-view-modal-root .lc-phase-note {
-  margin-top: 14px;
-  padding: 10px 12px;
-  border: 1px solid #c7d7fe;
-  border-radius: 10px;
-  background: #eef4ff;
-  color: #3538cd;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.lc-view-modal-root .lc-status {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.lc-view-modal-root .lc-status.is-draft {
-  background: #f2f4f7;
-  color: #344054;
-}
-
-.lc-view-modal-root .lc-status.is-scheduled {
-  background: #eef4ff;
-  color: #3538cd;
-}
-
-.lc-view-modal-root .lc-status.is-live {
-  background: #ecfdf3;
-  color: #027a48;
-}
-
-.lc-view-modal-root .lc-status.is-completed {
-  background: #f0f9ff;
-  color: #026aa2;
-}
-
-.lc-view-modal-root .lc-status.is-cancelled {
-  background: #fef3f2;
-  color: #b42318;
-}
-
-@media (max-width: 720px) {
-  .lc-view-modal-root {
-    padding: 10px;
-  }
-
-  .lc-view-modal-root .lc-modal-head,
-  .lc-view-modal-root .lc-modal-body {
-    padding-left: 14px;
-    padding-right: 14px;
-  }
-
-  .lc-view-modal-root .lc-modal-foot {
-    padding: 12px 14px;
-  }
-
-  .lc-view-modal-root .lc-detail-grid {
-    grid-template-columns: 1fr;
-  }
+@media (prefers-reduced-motion: reduce) {
+  .lcv-backdrop, .lcv-backdrop * { animation-duration: 0.01ms !important; }
 }

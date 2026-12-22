@@ -223,8 +223,8 @@
 /* Grid / Row switch */
 .cg-heading-right { display: flex; align-items: center; gap: 14px; }
 .cg-view { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: #eceef5; }
-.cg-page .cg-view button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
-.cg-page .cg-view button.active { background: #fff; color: var(--brand); box-shadow: 0 2px 6px rgba(17,28,58,0.12); }
+.cg-view button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.cg-view button.active { background: #fff; color: #3b36c4 !important; box-shadow: 0 2px 6px rgba(17,28,58,0.12); }
 
 /* Equal height toolbar controls */
 .cg-page .cg-tabs, .cg-page .cg-search, .cg-page .cg-filters select { height: 48px; }

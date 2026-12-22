@@ -8,6 +8,9 @@ import {
   FiExternalLink,
   FiEye,
   FiFilter,
+  FiGrid,
+  FiLink,
+  FiList,
   FiLayers,
   FiPlay,
   FiPlus,
@@ -23,6 +26,8 @@ import {
   FiVideo,
   FiX,
   FiXCircle,
+  FiChevronLeft,
+  FiChevronRight,
 } from "react-icons/fi";
 
 import Pagination from "../../../components/common/Pagination";
@@ -180,6 +185,259 @@ function LiveClassThumbnail({ item, platformLabel }) {
 /* ------------------------------------------------------------------ */
 /*  Page                                                               */
 /* ------------------------------------------------------------------ */
+/*  Grid view                                                          */
+/* ------------------------------------------------------------------ */
+
+const fmtDate = (v) =>
+  v ? new Date(v).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "-";
+const fmtTime = (v) =>
+  v ? new Date(v).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "-";
+const getCourseName = (item) =>
+  item.course?.courseTitle || item.course?.title || item.course?.name || formatCourseSummary(item);
+
+const getTheme = (item) => {
+  const text = `${getCourseName(item)} ${item.title}`.toLowerCase();
+  if (/data struct|algorithm|dsa/.test(text))
+    return { key: "dsa", name: "DSA", lines: ["[ 3, 8, 15, 21 ]", "O(log n)"] };
+  if (/javascript|full stack/.test(text))
+    return { key: "js", name: "Full Stack", lines: ["{ }", "const full = stack;"] };
+  if (/react/.test(text))
+    return { key: "react", name: "React", lines: ["<Component />", "useState · useEffect"] };
+  return { key: "staff", name: "Staff Session", lines: [] };
+};
+
+function ThemeArt({ type }) {
+  if (type === "js") return <div className="lc-art lc-art-js">JS</div>;
+  if (type === "react")
+    return (
+      <svg className="lc-art" viewBox="-60 -60 120 120" fill="none" stroke="#67e8f9" strokeWidth="2.5">
+        {[0, 60, 120].map((r) => (
+          <ellipse key={r} rx="55" ry="21" transform={`rotate(${r})`} />
+        ))}
+        <circle r="8" fill="#67e8f9" />
+      </svg>
+    );
+  if (type === "dsa")
+    return (
+      <svg className="lc-art" viewBox="0 0 120 90" fill="#fff" stroke="#ffffff88">
+        <path fill="none" d="M60 10L30 40L12 70M30 40L48 70M60 10L90 40L78 70M90 40L108 70" />
+        {[[60, 10, 9], [30, 40, 8], [90, 40, 8], [12, 70, 7], [48, 70, 7], [78, 70, 7], [108, 70, 7]].map(
+          ([x, y, r]) => <circle key={`${x}-${y}`} cx={x} cy={y} r={r} stroke="none" />
+        )}
+      </svg>
+    );
+  return <FiUsers className="lc-art lc-art-staff" />;
+}
+
+function LiveClassGridCard({ item, user, actionId, on }) {
+  const [open, setOpen] = useState(false);
+  const theme = getTheme(item);
+  const perms = getClassRowPermissions(user, item);
+  const { status } = item;
+  const custom = item.thumbnail || item.thumbnailUrl;
+  const editable = ["Draft", "Scheduled"].includes(status);
+  const manageable =
+    (editable && (perms.canManageClass || perms.canStartClass)) ||
+    (status === "Live" && (perms.canJoinClass || perms.canEndClass));
+  const host = formatHostSummary(item) || "-";
+  const busy = Boolean(actionId);
+
+  const note = {
+    Scheduled: "Starts soon",
+    Completed: "Recording ready", // static
+    Cancelled: "Session cancelled",
+    Live: "Live now",
+    Draft: "Not scheduled yet",
+  }[status];
+
+  const btn = (label, Icon, fn, tone = "") => (
+    <button type="button" className={`tablebtn ${tone}`} disabled={busy} onClick={() => fn(item)}>
+      <Icon /> {label}
+    </button>
+  );
+
+  return (
+    <article className={`lc-card common-card is-${String(status).toLowerCase()}`}>
+      <div className={`lc-cover lc-cover-${theme.key}`}>
+        {custom ? (
+          <img src={custom} alt="" />
+        ) : (
+          <>
+            <div className="lc-cover-text">
+              {theme.lines.map((line) => <code key={line}>{line}</code>)}
+              <b>{theme.name}</b>
+            </div>
+            <ThemeArt type={theme.key} />
+          </>
+        )}
+        <span className="lc-cover-status">{status === "Scheduled" ? "Upcoming" : status}</span>
+        {status === "Completed" && <span className="lc-cover-play"><FiPlay /></span>}
+        <span className="lc-cover-time">
+          {getDurationLabel(item.scheduledStartAt, item.scheduledEndAt)}
+        </span>
+      </div>
+
+      <div className="lc-card-body">
+        <span className="lc-card-course">{getCourseName(item)}</span>
+        <h4>{item.title}</h4>
+        <div className="lc-chips">
+          <span><FiUsers /> {item.batch?.name || "Optional / All"}</span>
+          <span><FiLink /> {formatMeetingPlatformLabel(item)}</span>
+        </div>
+        <div className="lc-when">
+          <FiCalendar />
+          <div>
+            <strong>{fmtDate(item.scheduledStartAt)}</strong>
+            <small>{fmtTime(item.scheduledStartAt)} – {fmtTime(item.scheduledEndAt)}</small>
+          </div>
+        </div>
+        <div className="lc-host">
+          <i>{getInitials(host)}</i>
+          <div><small>Host &amp; faculty</small><strong>{host}</strong></div>
+        </div>
+        <div className="lc-card-foot">
+          <span>{note}</span>
+          <button
+            type="button"
+            className={manageable ? "is-primary" : ""}
+            disabled={busy}
+            onClick={() => (manageable ? setOpen(!open) : on.view(item))}
+          >
+            <FiEye /> {manageable ? "Manage" : "View"}
+          </button>
+        </div>
+
+        {manageable && open && (
+          <div className="lc-card-menu">
+            {btn("View", FiEye, on.view)}
+            {perms.canManageClass && editable && btn("Edit", FiEdit2, on.edit, "accept")}
+            {perms.canManageClass && status === "Draft" && btn("Schedule", FiSend, on.schedule)}
+            {perms.canManageClass && status === "Scheduled" && btn("Draft", FiRotateCcw, on.draft)}
+            {perms.canStartClass && status === "Scheduled" &&
+              getStartWindowState(item).canStart && btn("Start", FiPlay, on.start, "accept")}
+            {perms.canJoinClass && status === "Live" && btn("Join", FiExternalLink, on.join, "accept")}
+            {perms.canEndClass && status === "Live" && btn("End", FiSquare, on.end, "cancle")}
+            {perms.canManageClass && editable && btn("Cancel", FiSlash, on.cancel, "cancle")}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function LiveClassHero({ item, user, actionId, on }) {
+  const perms = getClassRowPermissions(user, item);
+  return (
+    <section className="lc-live-hero">
+      {/* static preview */}
+      <div className="lc-screen">
+        <span className="lc-screen-live">● LIVE</span>
+        <span className="lc-screen-watch"><FiEye /> 128 watching</span>
+        <pre>{`function search(arr, t) {
+  let lo = 0, hi = arr.length-1;
+  while (lo <= hi) {
+    const mid = (lo+hi) >> 1;
+    if (arr[mid]===t) return mid;
+    arr[mid]<t ? lo=mid+1 : hi=mid-1;
+  } return -1; }`}</pre>
+        <div className="lc-people">
+          <b><FiUser /></b><i>AK</i><i>RS</i><i>MP</i><i>+96</i>
+        </div>
+        <span className="lc-screen-time">● 00:44:18 elapsed</span>
+      </div>
+
+      <div className="lc-live-info">
+        <small>● Happening now · {getCourseName(item)}</small>
+        <h2>{item.title}</h2>
+        <p>
+          Hosted by {formatHostSummary(item)}
+          {!["", "—", "-"].includes(formatConductorSummary(item) || "") &&
+            ` with ${formatConductorSummary(item)}`}
+        </p>
+        <div className="lc-live-chips">
+          <span><FiUsers /> {item.batch?.name || "Optional / All"}</span>
+          <span>
+            <FiClock /> {fmtDate(item.scheduledStartAt)} · {fmtTime(item.scheduledStartAt)} – {fmtTime(item.scheduledEndAt)}
+          </span>
+          <span><FiLink /> {formatMeetingPlatformLabel(item)}</span>
+        </div>
+        <div className="lc-live-btns">
+          {perms.canJoinClass && (
+            <button type="button" className="is-solid" disabled={Boolean(actionId)} onClick={() => on.join(item)}>
+              <FiVideo /> {perms.canEndClass ? "Join as host" : "Join class"}
+            </button>
+          )}
+          <button type="button" onClick={() => on.view(item)}><FiEye /> View details</button>
+          {/* static avatars + waveform */}
+          <div className="lc-stack">
+            {["AK", "RS", "MP", "VT", "+124"].map((name) => <i key={name}>{name}</i>)}
+          </div>
+          <div className="lc-wave" aria-hidden="true">
+            {[14, 24, 18, 34, 22, 30, 12, 26, 36, 20, 28, 16, 32, 22].map((h, i) => (
+              <i key={i} style={{ height: h }} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+function LiveClassSlider({ items, user, actionId, on }) {
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const total = items.length;
+  const current = total ? index % total : 0;
+
+  // har 6 second mein agli class; mouse upar ho to ruk jata hai
+  useEffect(() => {
+    if (total < 2 || paused) return undefined;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const timer = setTimeout(() => setIndex(current + 1), 6000);
+    return () => clearTimeout(timer);
+  }, [current, total, paused]);
+
+  if (!total) return null;
+
+  return (
+    <div
+      className="lc-slider"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+    >
+      <div className="lc-slides">
+        {items.map((item, i) => (
+          <div key={item.id} className={`lc-slide ${i === current ? "active" : ""}`}>
+            <LiveClassHero item={item} user={user} actionId={actionId} on={on} />
+          </div>
+        ))}
+      </div>
+
+      {total > 1 && (
+        <div className="lc-slider-nav">
+          <button type="button" className="lc-arrow" aria-label="Previous live class"
+            onClick={() => setIndex((current - 1 + total) % total)}>
+            <FiChevronLeft />
+          </button>
+          {items.map((item, i) => (
+            <button type="button" key={item.id}
+              className={`lc-dot ${i === current ? "active" : ""}`}
+              aria-label={`Show ${item.title}`}
+              onClick={() => setIndex(i)} />
+          ))}
+          <button type="button" className="lc-arrow" aria-label="Next live class"
+            onClick={() => setIndex((current + 1) % total)}>
+            <FiChevronRight />
+          </button>
+          <span>{current + 1} / {total} live</span>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function LiveClasses() {
   const { user } = useAuth();
@@ -217,6 +475,9 @@ export default function LiveClasses() {
   const [batchFilter, setBatchFilter] = useState("");
   const [facultyFilter, setFacultyFilter] = useState("");
   const [dateFilter, setDateFilter] = useState("");
+
+  const [view, setView] = useState("grid");
+  const [liveItems, setLiveItems] = useState([]);
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
@@ -324,6 +585,23 @@ export default function LiveClasses() {
     loadLiveClasses();
   }, [loadLiveClasses]);
 
+   // Banner ke liye saari Live classes alag se laate hain
+  useEffect(() => {
+    if (!canViewList) return undefined;
+    let ignore = false;
+    getLiveClasses({ status: "Live", page: 1, limit: 10 })
+      .then((response) => {
+        if (!ignore) {
+          setLiveItems(getResponseData(response)?.liveClasses || []);
+        }
+      })
+      .catch(() => {
+        if (!ignore) setLiveItems([]);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [canViewList, liveClasses]);
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(search);
@@ -622,8 +900,19 @@ export default function LiveClasses() {
 
 
 
+  const on = {
+    view: handleViewClass,
+    edit: handleOpenEdit,
+    schedule: handleScheduleDraft,
+    draft: handleMoveToDraft,
+    start: handleStartClass,
+    join: handleJoinClass,
+    end: handleEndClass,
+    cancel: setCancellingClass,
+  };
+
   return (
-    <div className="lc-page">
+    <div className={`lc-page ${view === "grid" ? "is-grid" : ""}`}>
       {/* ---------- Page header ---------- */}
       <div className="page-header">
           <div>
@@ -636,6 +925,8 @@ export default function LiveClasses() {
           </div>
 
         <div className="admission-report-actions">
+          
+
           <button
             type="button"
             className="themebtn themebtnline"
@@ -657,20 +948,22 @@ export default function LiveClasses() {
         </div>
       </div>
 
+      {/* ---------- Live class banner (grid + list) ---------- */}
+        <LiveClassSlider items={liveItems} user={user} actionId={actionId} on={on} />
+
       {/* ---------- KPI cards ---------- */}
-    {/* ---------- KPI cards ---------- */}
 <div className="lc-kpis">
   {/* Total */}
  
-  <article class="dashboard-stat-card card-warning">
-    <div class="stat-card-top">
-      <div class="stat-icon stat-icon-warning">
+  <article className="dashboard-stat-card card-warning">
+    <div className="stat-card-top">
+      <div className="stat-icon stat-icon-warning">
           <FiLayers />
       </div>
       </div>
-      <div class="stat-card-body">
-        <span class="stat-card-title">{isStaffScopedView ? "Assigned Classes" : "Total Classes"}</span>
-        <strong class="stat-card-value">{summary.total || 0}</strong>
+      <div className="stat-card-body">
+        <span className="stat-card-title">{isStaffScopedView ? "Assigned Classes" : "Total Classes"}</span>
+        <strong className="stat-card-value">{summary.total || 0}</strong>
     </div>
   </article>
 
@@ -680,29 +973,29 @@ export default function LiveClasses() {
 
   {/* Live */}
 
-   <article class="dashboard-stat-card card-success">
-    <div class="stat-card-top">
-      <div class="stat-icon stat-icon-success">
+   <article className="dashboard-stat-card card-success">
+    <div className="stat-card-top">
+      <div className="stat-icon stat-icon-success">
         <FiRadio />
       </div>
       </div>
-      <div class="stat-card-body">
-        <span class="stat-card-title">Live</span>
-        <strong class="stat-card-value">{summary.live || 0}</strong>
+      <div className="stat-card-body">
+        <span className="stat-card-title">Live</span>
+        <strong className="stat-card-value">{summary.live || 0}</strong>
     </div>
   </article>
 
     {/* Upcoming */}
 
-    <article class="dashboard-stat-card card-purple">
-    <div class="stat-card-top">
-      <div class="stat-icon stat-icon-purple">
+    <article className="dashboard-stat-card card-purple">
+    <div className="stat-card-top">
+      <div className="stat-icon stat-icon-purple">
          <FiClock />
       </div>
       </div>
-      <div class="stat-card-body">
-        <span class="stat-card-title">Upcoming</span>
-        <strong class="stat-card-value">{summary.upcoming || 0}</strong>
+      <div className="stat-card-body">
+        <span className="stat-card-title">Upcoming</span>
+        <strong className="stat-card-value">{summary.upcoming || 0}</strong>
     </div>
   </article>
 
@@ -710,27 +1003,27 @@ export default function LiveClasses() {
 
   {/* Completed */}
 
-   <article class="dashboard-stat-card card-success">
-    <div class="stat-card-top">
-      <div class="stat-icon stat-icon-success">
+   <article className="dashboard-stat-card card-success">
+    <div className="stat-card-top">
+      <div className="stat-icon stat-icon-success">
         <FiCheckCircle />
       </div>
       </div>
-      <div class="stat-card-body">
-        <span class="stat-card-title">Completed</span>
-        <strong class="stat-card-value">{summary.completed || 0}</strong>
+      <div className="stat-card-body">
+        <span className="stat-card-title">Completed</span>
+        <strong className="stat-card-value">{summary.completed || 0}</strong>
     </div>
   </article>
 
-   <article class="dashboard-stat-card card-danger">
-    <div class="stat-card-top">
-      <div class="stat-icon stat-icon-danger">
+   <article className="dashboard-stat-card card-danger">
+    <div className="stat-card-top">
+      <div className="stat-icon stat-icon-danger">
          <FiXCircle />
       </div>
       </div>
-      <div class="stat-card-body">
-        <span class="stat-card-title">Cancelled</span>
-        <strong class="stat-card-value">{summary.cancelled || 0}</strong>
+      <div className="stat-card-body">
+        <span className="stat-card-title">Cancelled</span>
+        <strong className="stat-card-value">{summary.cancelled || 0}</strong>
     </div>
   </article>
 
@@ -867,9 +1160,25 @@ export default function LiveClasses() {
               </p>
             )}
           </div>
-          <span className="lc-view-tag">
-            <FiLayers /> List View
-          </span>
+          <div className="cg-view" role="group" aria-label="Change view">
+            <button
+              type="button"
+              className={view === "list" ? "active" : ""}
+              aria-pressed={view === "list"}
+              onClick={() => setView("list")}
+            >
+              <FiList /> Row
+            </button>
+            <button
+              type="button"
+              className={view === "grid" ? "active" : ""}
+              aria-pressed={view === "grid"}
+              onClick={() => setView("grid")}
+            >
+              <FiGrid /> Grid
+            </button>
+          </div>
+          
         </div>
 
        
@@ -890,7 +1199,7 @@ export default function LiveClasses() {
             ))}
           </div>
         ) : liveClasses.length === 0 ? (
-          <div className="lc-empty">
+          <div className="lc-empty common-card">
             <FiVideo />
             <strong>
               {isStaffScopedView && !isFiltered
@@ -906,6 +1215,12 @@ export default function LiveClasses() {
                     : "You do not have any live classes assigned to your account yet."
                   : "Click Create Live Class to schedule your first session."}
             </span>
+          </div>
+        ) : view === "grid" ? (
+          <div className="lc-grid">
+            {liveClasses.map((item) => (
+              <LiveClassGridCard key={item.id} item={item} user={user} actionId={actionId} on={on} />
+            ))}
           </div>
         ) : (
           <div className="lc-list">
@@ -1148,7 +1463,7 @@ export default function LiveClasses() {
       />
 
       <CancelLiveClassModal
-        liveClass={cancellingClass}
+       liveClass={cancellingClass}
         saving={saving}
         onClose={() => {
           if (!saving) setCancellingClass(null);
