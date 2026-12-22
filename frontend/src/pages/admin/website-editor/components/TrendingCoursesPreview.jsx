@@ -1,4 +1,6 @@
 
+import { Link } from "react-router-dom";
+
 import {
   FiBookOpen,
   FiClock,
@@ -10,6 +12,7 @@ const formatPrice = (value) =>
 
 export default function TrendingCoursesPreview({
   courses = [],
+  publicSite = false,
 }) {
   if (!Array.isArray(courses) || courses.length === 0) {
     return null;
@@ -104,9 +107,18 @@ export default function TrendingCoursesPreview({
                     )}
                 </div>
 
-                <span className="we-preview-trending-button">
-                  View Details
-                </span>
+                {publicSite && course._id ? (
+                  <Link
+                    to={`/website/course/${course._id}`}
+                    className="we-preview-trending-button"
+                  >
+                    View Details
+                  </Link>
+                ) : (
+                  <span className="we-preview-trending-button">
+                    View Details
+                  </span>
+                )}
               </div>
             </article>
           ))}

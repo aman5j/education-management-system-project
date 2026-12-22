@@ -322,7 +322,10 @@ const visibleCourseCategories = Array.isArray(courseCategories)
       {/* !!!!! INSERTION END: PHASE 6 POPULAR COURSE CATEGORIES !!!!! */}
 
         {/* Phase 7: Trending Courses */}
-        <TrendingCoursesPreview courses={trendingCourses} />
+        <TrendingCoursesPreview
+          courses={trendingCourses}
+          publicSite={publicSite}
+        />
 
         {/* Phase 8: Study Resources */}
         <StudyResourcesSection items={studyResources} />
