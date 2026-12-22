@@ -26,6 +26,9 @@ import websiteEditorService from "../../services/websiteEditorService";
 import contactUsService from "../../services/contactUsService";
 import { getAssetUrl } from "../../utils/assetUrl";
 
+import instituteSettingsService from "../../services/instituteSettingsService";
+import WebsiteFooterSection from "../admin/website-editor/components/WebsiteFooterSection";
+
 import notification, {
   getApiErrorMessage,
 } from "../../utils/notification";
@@ -91,6 +94,13 @@ export default function CourseDetailsPage() {
   const [enquirySubmitted, setEnquirySubmitted] = useState(false);
   const [enquiryError, setEnquiryError] = useState("");
 
+  const [publicFooterData, setPublicFooterData] = useState({
+    settings: {},
+    institute: {},
+    logoUrl: "",
+    socialLinks: [],
+  });
+
   useEffect(() => {
     let active = true;
 
@@ -132,6 +142,59 @@ export default function CourseDetailsPage() {
       active = false;
     };
   }, [courseId]);
+
+
+  // Load the existing institute-specific public website footer.
+useEffect(() => {
+  let active = true;
+
+  const loadPublicFooter = async () => {
+    const [footerResult, headerResult, brandingResult] =
+      await Promise.allSettled([
+        websiteEditorService.getPublicFooterSettings(),
+        websiteEditorService.getPublicHeaderSettings(),
+        instituteSettingsService.getPublicBranding(),
+      ]);
+
+    if (!active) return;
+
+    const footerData =
+      footerResult.status === "fulfilled"
+        ? footerResult.value || {}
+        : {};
+
+    const headerData =
+      headerResult.status === "fulfilled"
+        ? headerResult.value || {}
+        : {};
+
+    const brandingData =
+      brandingResult.status === "fulfilled"
+        ? brandingResult.value || {}
+        : {};
+
+    const instituteData = footerData.institute || {};
+
+    setPublicFooterData({
+      settings: footerData.settings || {},
+      institute: instituteData,
+      logoUrl: getAssetUrl(
+        brandingData.logoUrl || instituteData.logoUrl || ""
+      ),
+      socialLinks: Array.isArray(headerData.socialLinks)
+        ? headerData.socialLinks
+        : [],
+    });
+  };
+
+  loadPublicFooter();
+
+  return () => {
+    active = false;
+  };
+}, []);
+
+
 
 
   useEffect(() => {
@@ -576,6 +639,15 @@ const handleEnquirySubmit = async (event) => {
           </div>
         </section>
       )}
+
+
+      {/* Existing Institute Website Footer */}
+    <WebsiteFooterSection
+    settings={publicFooterData.settings}
+    institute={publicFooterData.institute}
+    logoUrl={publicFooterData.logoUrl}
+    socialLinks={publicFooterData.socialLinks}
+    />
 
 
 
