@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  FiBookOpen,
   FiCalendar,
   FiCheckCircle,
   FiClock,
   FiEdit2,
   FiExternalLink,
   FiEye,
+  FiFilter,
   FiLayers,
   FiPlay,
   FiPlus,
@@ -16,7 +18,10 @@ import {
   FiSend,
   FiSlash,
   FiSquare,
+  FiUser,
+  FiUsers,
   FiVideo,
+  FiX,
   FiXCircle,
 } from "react-icons/fi";
 
@@ -63,6 +68,118 @@ import {
   openMeetingUrlSafe,
 } from "./liveClassHelpers";
 import "../../../styles/LiveClasses.css";
+
+/* ------------------------------------------------------------------ */
+/*  Thumbnail helpers (static placeholder, no image file required)     */
+/* ------------------------------------------------------------------ */
+
+const THUMB_GRADIENTS = [
+  ["#4f46e5", "#7c3aed"],
+  ["#0ea5e9", "#2563eb"],
+  ["#10b981", "#0d9488"],
+  ["#f59e0b", "#ef4444"],
+  ["#ec4899", "#8b5cf6"],
+  ["#06b6d4", "#4f46e5"],
+];
+
+const hashString = (value = "") => {
+  let hash = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    hash = (hash * 31 + value.charCodeAt(i)) >>> 0;
+  }
+  return hash;
+};
+
+const getInitials = (title = "") => {
+  const words = String(title)
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return "LC";
+  return words
+    .slice(0, 2)
+    .map((word) => word[0].toUpperCase())
+    .join("");
+};
+
+const buildPlaceholderThumbnail = (item) => {
+  const seed = `${item?.title || ""}${item?.id || ""}`;
+  const [from, to] = THUMB_GRADIENTS[hashString(seed) % THUMB_GRADIENTS.length];
+  const initials = getInitials(item?.title);
+
+  const svg = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="${from}"/>
+      <stop offset="1" stop-color="${to}"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#g)"/>
+  <circle cx="540" cy="60" r="150" fill="#ffffff" fill-opacity="0.08"/>
+  <circle cx="90" cy="320" r="130" fill="#ffffff" fill-opacity="0.08"/>
+  <rect x="48" y="46" width="132" height="14" rx="7" fill="#ffffff" fill-opacity="0.35"/>
+  <rect x="48" y="72" width="84" height="10" rx="5" fill="#ffffff" fill-opacity="0.22"/>
+  <text x="48" y="318" font-family="Arial, Helvetica, sans-serif" font-size="64" font-weight="700" fill="#ffffff" fill-opacity="0.9">${initials}</text>
+  <circle cx="320" cy="180" r="48" fill="#ffffff" fill-opacity="0.95"/>
+  <path d="M306 156 L346 180 L306 204 Z" fill="${from}"/>
+</svg>`;
+
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg.trim())}`;
+};
+
+const getDurationLabel = (start, end) => {
+  if (!start || !end) return "";
+  const diff = Math.round((new Date(end) - new Date(start)) / 60000);
+  if (!Number.isFinite(diff) || diff <= 0) return "";
+  const hours = Math.floor(diff / 60);
+  const mins = diff % 60;
+  if (hours && mins) return `${hours}h ${mins}m`;
+  if (hours) return `${hours}h`;
+  return `${mins}m`;
+};
+
+function LiveClassThumbnail({ item, platformLabel }) {
+  const [failed, setFailed] = useState(false);
+
+  const customSrc = item.thumbnail || item.thumbnailUrl || "";
+  const placeholder = useMemo(() => buildPlaceholderThumbnail(item), [item]);
+  const src = customSrc && !failed ? customSrc : placeholder;
+  const duration = getDurationLabel(item.scheduledStartAt, item.scheduledEndAt);
+  const isLive = item.status === "Live";
+
+  return (
+    <div className="lc-thumb">
+      <img
+        src={src}
+        alt={`${item.title} thumbnail`}
+        loading="lazy"
+        onError={() => setFailed(true)}
+      />
+      <div className="lc-thumb-shade" />
+
+      {isLive ? (
+        <span className="lc-thumb-badge lc-thumb-live">
+          <i className="lc-live-dot" /> LIVE
+        </span>
+      ) : (
+        <span className="lc-thumb-badge">{item.status}</span>
+      )}
+
+      {duration && (
+        <span className="lc-thumb-duration">
+          <FiClock /> {duration}
+        </span>
+      )}
+
+      <span className="lc-thumb-platform">{platformLabel}</span>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Page                                                               */
+/* ------------------------------------------------------------------ */
 
 export default function LiveClasses() {
   const { user } = useAuth();
@@ -139,7 +256,10 @@ export default function LiveClasses() {
       setCanAssignOthers(Boolean(facultyRoot?.canAssignOthers));
 
       const platformRoot = getResponseData(platformRes);
-      if (Array.isArray(platformRoot?.platforms) && platformRoot.platforms.length > 0) {
+      if (
+        Array.isArray(platformRoot?.platforms) &&
+        platformRoot.platforms.length > 0
+      ) {
         setPlatformOptions(platformRoot.platforms);
       }
     } catch (error) {
@@ -156,21 +276,11 @@ export default function LiveClasses() {
     try {
       const params = { page, limit };
 
-      if (debouncedSearch.trim()) {
-        params.search = debouncedSearch.trim();
-      }
-      if (statusFilter) {
-        params.status = statusFilter;
-      }
-      if (courseFilter) {
-        params.course_id = courseFilter;
-      }
-      if (batchFilter) {
-        params.batch_id = batchFilter;
-      }
-      if (canManage && facultyFilter) {
-        params.facultyId = facultyFilter;
-      }
+      if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+      if (statusFilter) params.status = statusFilter;
+      if (courseFilter) params.course_id = courseFilter;
+      if (batchFilter) params.batch_id = batchFilter;
+      if (canManage && facultyFilter) params.facultyId = facultyFilter;
       if (dateFilter) {
         const bounds = buildLocalDateBoundsUtc(dateFilter);
         if (bounds) {
@@ -321,6 +431,30 @@ export default function LiveClasses() {
     }
   };
 
+  const launchMeetingSession = (item, session) => {
+    const platformLabel = formatMeetingPlatformLabel(session || item);
+    const result = openMeetingUrlSafe(session);
+    if (!result.valid) {
+      notification.error(
+        `The server returned an invalid ${platformLabel} URL. Please refresh and try again.`
+      );
+      return;
+    }
+    if (!result.opened) {
+      setBlockedSession({
+        classId: item.id,
+        title: item.title,
+        platformLabel,
+        url: result.url,
+      });
+      notification.warning(
+        `Popup blocked by your browser. Use the 'Open ${platformLabel}' link in the banner below.`
+      );
+      return;
+    }
+    setBlockedSession(null);
+  };
+
   const handleStartNow = async (payload) => {
     if (saving) return;
     setSaving(true);
@@ -413,30 +547,6 @@ export default function LiveClasses() {
     }
   };
 
-  const launchMeetingSession = (item, session) => {
-    const platformLabel = formatMeetingPlatformLabel(session || item);
-    const result = openMeetingUrlSafe(session);
-    if (!result.valid) {
-      notification.error(
-        `The server returned an invalid ${platformLabel} URL. Please refresh and try again.`
-      );
-      return;
-    }
-    if (!result.opened) {
-      setBlockedSession({
-        classId: item.id,
-        title: item.title,
-        platformLabel,
-        url: result.url,
-      });
-      notification.warning(
-        `Popup blocked by your browser. Use the 'Open ${platformLabel}' link in the banner below.`
-      );
-      return;
-    }
-    setBlockedSession(null);
-  };
-
   const handleStartClass = async (item) => {
     if (actionId) return;
     setActionId(item.id);
@@ -510,60 +620,25 @@ export default function LiveClasses() {
     }
   };
 
-  const summaryCards = [
-    {
-      label: isStaffScopedView ? "Assigned Classes" : "Total Classes",
-      value: summary.total,
-      filterValue: "",
-      tone: "blue",
-      Icon: FiLayers,
-    },
-    {
-      label: "Upcoming",
-      value: summary.upcoming,
-      filterValue: "Scheduled",
-      tone: "indigo",
-      Icon: FiClock,
-    },
-    {
-      label: "Live",
-      value: summary.live,
-      filterValue: "Live",
-      tone: "green",
-      Icon: FiRadio,
-    },
-    {
-      label: "Completed",
-      value: summary.completed,
-      filterValue: "Completed",
-      tone: "teal",
-      Icon: FiCheckCircle,
-    },
-    {
-      label: "Cancelled",
-      value: summary.cancelled,
-      filterValue: "Cancelled",
-      tone: "red",
-      Icon: FiXCircle,
-    },
-  ];
+
 
   return (
     <div className="lc-page">
+      {/* ---------- Page header ---------- */}
       <div className="page-header">
-        <div>
-          <h1>{isStaffScopedView ? "My Live Classes" : "Live Classes"}</h1>
-          <p className="page-subtitle">
-            {isStaffScopedView
-              ? "View upcoming, live, completed, and cancelled live classes assigned to you."
-              : "Create, schedule, reschedule, and manage live class sessions by course, batch, and faculty."}
-          </p>
-        </div>
+          <div>
+            <h1>{isStaffScopedView ? "My Live Classes" : "Live Classes"}</h1>
+            <p>
+              {isStaffScopedView
+                ? "View upcoming, live, completed, and cancelled live classes assigned to you."
+                : "Create, schedule, reschedule, and manage live class sessions by course, batch, and faculty."}
+            </p>
+          </div>
 
-        <div className="lc-header-actions">
+        <div className="admission-report-actions">
           <button
             type="button"
-            className="lc-btn"
+            className="themebtn themebtnline"
             onClick={loadLiveClasses}
             disabled={loading}
           >
@@ -573,7 +648,7 @@ export default function LiveClasses() {
           {canCreate && (
             <button
               type="button"
-              className="lc-btn lc-primary"
+              className="themebtn"
               onClick={handleOpenCreate}
             >
               <FiPlus /> Create Live Class
@@ -582,45 +657,182 @@ export default function LiveClasses() {
         </div>
       </div>
 
-      <div className="lc-stats">
-        {summaryCards.map(({ label, value, filterValue, tone, Icon }) => {
-          const active = statusFilter === filterValue;
-          return (
-            <article
-              key={label}
-              className={`dashboard-stat-card ${active ? "is-active" : ""}`}
-              role="button"
-              tabIndex={0}
-              aria-pressed={active}
-              onClick={() => setStatusFilter(filterValue)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  setStatusFilter(filterValue);
-                }
-              }}
-            >
-              <div className="stat-card-top">
-                <div className={`stat-icon stat-icon-${tone}`}>
-                  <Icon />
-                </div>
-              </div>
-              <div className="stat-card-body">
-                <span className="stat-card-title">{label}</span>
-                <strong className="stat-card-value">{value ?? 0}</strong>
-              </div>
-            </article>
-          );
-        })}
+      {/* ---------- KPI cards ---------- */}
+    {/* ---------- KPI cards ---------- */}
+<div className="lc-kpis">
+  {/* Total */}
+ 
+  <article class="dashboard-stat-card card-warning">
+    <div class="stat-card-top">
+      <div class="stat-icon stat-icon-warning">
+          <FiLayers />
       </div>
+      </div>
+      <div class="stat-card-body">
+        <span class="stat-card-title">{isStaffScopedView ? "Assigned Classes" : "Total Classes"}</span>
+        <strong class="stat-card-value">{summary.total || 0}</strong>
+    </div>
+  </article>
 
-      <div className="common-card">
+
+
+
+
+  {/* Live */}
+
+   <article class="dashboard-stat-card card-success">
+    <div class="stat-card-top">
+      <div class="stat-icon stat-icon-success">
+        <FiRadio />
+      </div>
+      </div>
+      <div class="stat-card-body">
+        <span class="stat-card-title">Live</span>
+        <strong class="stat-card-value">{summary.live || 0}</strong>
+    </div>
+  </article>
+
+    {/* Upcoming */}
+
+    <article class="dashboard-stat-card card-purple">
+    <div class="stat-card-top">
+      <div class="stat-icon stat-icon-purple">
+         <FiClock />
+      </div>
+      </div>
+      <div class="stat-card-body">
+        <span class="stat-card-title">Upcoming</span>
+        <strong class="stat-card-value">{summary.upcoming || 0}</strong>
+    </div>
+  </article>
+
+ 
+
+  {/* Completed */}
+
+   <article class="dashboard-stat-card card-success">
+    <div class="stat-card-top">
+      <div class="stat-icon stat-icon-success">
+        <FiCheckCircle />
+      </div>
+      </div>
+      <div class="stat-card-body">
+        <span class="stat-card-title">Completed</span>
+        <strong class="stat-card-value">{summary.completed || 0}</strong>
+    </div>
+  </article>
+
+   <article class="dashboard-stat-card card-danger">
+    <div class="stat-card-top">
+      <div class="stat-icon stat-icon-danger">
+         <FiXCircle />
+      </div>
+      </div>
+      <div class="stat-card-body">
+        <span class="stat-card-title">Cancelled</span>
+        <strong class="stat-card-value">{summary.cancelled || 0}</strong>
+    </div>
+  </article>
+
+
+</div>
+
+  <div className="common-card-filters">
+             <div className="input-search">
+              {/* <label>Search</label> */}
+             
+                <FiSearch />
+                <input
+                  type="search"
+                  placeholder="Search by class title"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  aria-label="Search live classes"
+                />
+             
+            </div>
+
+            <div className="input-search">
+              {/* <label>Status</label> */}
+             
+                <select
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value)}
+                  aria-label="Filter by status"
+                >
+                  <option value="">All statuses</option>
+                  <option value="Draft">Draft</option>
+                  <option value="Scheduled">Scheduled (Upcoming)</option>
+                  <option value="Live">Live</option>
+                  <option value="Completed">Completed</option>
+                  <option value="Cancelled">Cancelled</option>
+                </select>
+            
+            </div>
+
+            <div className="input-search ">
+              {/* <label>Course</label> */}
+             
+                <select
+                  value={courseFilter}
+                  onChange={(event) => {
+                    setCourseFilter(event.target.value);
+                    setBatchFilter("");
+                  }}
+                  aria-label="Filter by course"
+                >
+                  <option value="">All courses</option>
+                  {courses.map((course) => (
+                    <option key={getId(course)} value={getId(course)}>
+                      {course.courseTitle}
+                    </option>
+                  ))}
+                </select>
+             
+            </div>
+
+            <div className="input-search">
+              {/* <label >Batch</label> */}
+            
+                <select
+                  value={batchFilter}
+                  onChange={(event) => setBatchFilter(event.target.value)}
+                  aria-label="Filter by batch"
+                >
+                  <option value="">All batches</option>
+                  {filteredBatchOptions.map((batch) => (
+                    <option key={getId(batch)} value={getId(batch)}>
+                      {batch.batch_name}
+                    </option>
+                  ))}
+                </select>
+            
+            </div>
+
+           
+
+            <div className="input-search noicon">
+              {/* <label >Date</label> */}
+             
+                {/* <FiCalendar /> */}
+                <input
+                  type="date"
+                  value={dateFilter}
+                  onChange={(event) => setDateFilter(event.target.value)}
+                  aria-label="Filter by date"
+                />
+             
+            </div>
+          </div>
+
+      {/* ---------- List card ---------- */}
+      <div className="common-card lc-list-card">
         {blockedSession && (
-          <div className="lc-error-box" style={{ background: "#fffaeb", borderColor: "#fedf89", color: "#93370d", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+          <div className="lc-blocked-banner">
             <span>
               Popup blocked for <strong>{blockedSession.title}</strong>.
             </span>
-            <div style={{ display: "flex", gap: 8 }}>
+            <div className="lc-blocked-actions">
               <a
                 href={blockedSession.url}
                 target="_blank"
@@ -628,7 +840,8 @@ export default function LiveClasses() {
                 className="lc-btn lc-primary"
                 onClick={() => setBlockedSession(null)}
               >
-                <FiExternalLink /> Open {blockedSession.platformLabel || "Meeting"}
+                <FiExternalLink /> Open{" "}
+                {blockedSession.platformLabel || "Meeting"}
               </a>
               <button
                 type="button"
@@ -641,125 +854,41 @@ export default function LiveClasses() {
           </div>
         )}
 
-        <div className="panel-header" style={{ display: "block" }}>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: 10,
-            }}
-          >
+        <div className="panel-header">
+          <div>
             <h3>
-              {isStaffScopedView ? "Assigned Live Classes" : "Live Classes"} (
-              {pagination.total || 0})
-              {summary.draft > 0 ? ` • ${summary.draft} Drafts` : ""}
+              {isStaffScopedView ? "Assigned Live Classes" : "All Live Classes"}
+              <span className="lc-count-pill">{pagination.total || 0}</span>
             </h3>
-          </div>
-
-          <div className="lc-filters">
-            <div className="lc-filter-control lc-filter-search">
-              <FiSearch />
-              <input
-                type="search"
-                placeholder="Search by class title"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                aria-label="Search live classes"
-              />
-            </div>
-
-            <div className="lc-filter-control">
-              <select
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
-                aria-label="Filter by status"
-              >
-                <option value="">All statuses</option>
-                <option value="Draft">Draft</option>
-                <option value="Scheduled">Scheduled (Upcoming)</option>
-                <option value="Live">Live</option>
-                <option value="Completed">Completed</option>
-                <option value="Cancelled">Cancelled</option>
-              </select>
-            </div>
-
-            <div className="lc-filter-control">
-              <select
-                value={courseFilter}
-                onChange={(event) => {
-                  const nextCourse = event.target.value;
-                  setCourseFilter(nextCourse);
-                  setBatchFilter("");
-                }}
-                aria-label="Filter by course"
-              >
-                <option value="">All courses</option>
-                {courses.map((course) => (
-                  <option key={getId(course)} value={getId(course)}>
-                    {course.courseTitle}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="lc-filter-control">
-              <select
-                value={batchFilter}
-                onChange={(event) => setBatchFilter(event.target.value)}
-                aria-label="Filter by batch"
-              >
-                <option value="">All batches</option>
-                {filteredBatchOptions.map((batch) => (
-                  <option key={getId(batch)} value={getId(batch)}>
-                    {batch.batch_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {canManage && (
-              <div className="lc-filter-control">
-                <select
-                  value={facultyFilter}
-                  onChange={(event) => setFacultyFilter(event.target.value)}
-                  aria-label="Filter by faculty"
-                >
-                  <option value="">All faculty</option>
-                  {facultyOptions.map((faculty) => (
-                    <option key={faculty.id} value={faculty.id}>
-                      {faculty.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="lc-filter-control">
-              <FiCalendar />
-              <input
-                type="date"
-                value={dateFilter}
-                onChange={(event) => setDateFilter(event.target.value)}
-                aria-label="Filter by date"
-              />
-            </div>
-
-            {isFiltered && (
-              <button
-                type="button"
-                className="lc-btn"
-                onClick={clearFilters}
-              >
-                Clear
-              </button>
+            {summary.draft > 0 && (
+              <p >
+                {summary.draft} draft{summary.draft > 1 ? "s" : ""} not yet
+                scheduled
+              </p>
             )}
           </div>
+          <span className="lc-view-tag">
+            <FiLayers /> List View
+          </span>
         </div>
 
-        {loading ? (
-          <div className="lc-empty">Loading live classes...</div>
+       
+
+        {/* ---------- List ---------- */}
+        
+             {loading ? (
+          <div className="lc-list">
+            {[1, 2, 3].map((n) => (
+              <div className="lc-item lc-skeleton" key={n}>
+                <div className="lc-thumb lc-skel-block" />
+                <div className="lc-item-body">
+                  <div className="lc-skel-line" style={{ width: "55%" }} />
+                  <div className="lc-skel-line" style={{ width: "80%" }} />
+                  <div className="lc-skel-line" style={{ width: "40%" }} />
+                </div>
+              </div>
+            ))}
+          </div>
         ) : liveClasses.length === 0 ? (
           <div className="lc-empty">
             <FiVideo />
@@ -779,135 +908,136 @@ export default function LiveClasses() {
             </span>
           </div>
         ) : (
-          <div className="common-table-wrapper">
-            <table className="common-table">
-              <thead>
-                <tr>
-                  <th>Class</th>
-                  <th>Course &amp; Subject</th>
-                  <th>Batch</th>
-                  <th>Host &amp; Faculty</th>
-                  <th>Scheduled Time</th>
-                  <th>Status</th>
-                  <th>Platform</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {liveClasses.map((item) => {
-                  const busy = actionId === item.id;
-                  const editable = ["Draft", "Scheduled"].includes(item.status);
-                  const platformLabel = formatMeetingPlatformLabel(item);
-                  const startWindow = getStartWindowState(item);
-                  const rowPerms = getClassRowPermissions(user, item);
-                  const canStartMeet =
-                    rowPerms.canStartClass &&
-                    item.status === "Scheduled" &&
-                    startWindow.canStart;
-                  const canJoinMeet =
-                    rowPerms.canJoinClass && item.status === "Live";
-                  const canEndMeet =
-                    rowPerms.canEndClass && item.status === "Live";
+          <div className="lc-list">
+            {liveClasses.map((item) => {
+              const busy = actionId === item.id;
+              const editable = ["Draft", "Scheduled"].includes(item.status);
+              const platformLabel = formatMeetingPlatformLabel(item);
+              const startWindow = getStartWindowState(item);
+              const rowPerms = getClassRowPermissions(user, item);
+              const canStartMeet =
+                rowPerms.canStartClass &&
+                item.status === "Scheduled" &&
+                startWindow.canStart;
+              const canJoinMeet =
+                rowPerms.canJoinClass && item.status === "Live";
+              const canEndMeet =
+                rowPerms.canEndClass && item.status === "Live";
 
-                  return (
-                    <tr key={item.id}>
-                      <td>
-                        <strong className="tabletitle">{item.title}</strong>
-                        {item.description && (
-                          <p className="lc-desc">{item.description}</p>
-                        )}
+              return (
+                <article
+                  key={item.id}
+                  className={`lc-item  ${
+                    item.status === "Live" ? "is-live" : ""
+                  }`}
+                >
+                  <LiveClassThumbnail
+                    item={item}
+                    platformLabel={platformLabel}
+                  />
+
+                  <div className="lc-item-body">
+                    <div className="lc-item-top">
+                      <div className="lc-item-heading">
+                        <h4 className="lc-item-title">{item.title}</h4>
                         <small className="lc-sub">
                           {formatAudienceSummary(item)}
                         </small>
-                      </td>
+                      </div>
+                      <span
+                        className={`lc-status status ${getStatusClassName(
+                          item.status
+                        )}`}
+                      >
+                        {item.status}
+                      </span>
+                    </div>
 
-                      <td>
-                        <strong className="tabletitle">
-                          {formatCourseSummary(item)}
-                        </strong>
-                        <small className="lc-sub">
-                          {item.subject?.name || "Subject optional"}
-                        </small>
-                      </td>
+                    {item.description && (
+                      <p className="lc-item-desc">{item.description}</p>
+                    )}
 
-                      <td>
-                        <strong className="tabletitle">
-                          {item.batch?.name || "Optional / All"}
-                        </strong>
-                        {item.batch?.status && (
-                          <small className="lc-sub">{item.batch.status}</small>
-                        )}
-                      </td>
-
-                      <td>
-                        <strong className="tabletitle">
-                          Host: {formatHostSummary(item)}
-                        </strong>
-                        <small className="lc-sub">
-                          Faculty: {formatConductorSummary(item)}
-                        </small>
-                      </td>
-
-                      <td>
-                        <div>{formatScheduleDateTime(item.scheduledStartAt)}</div>
-                        <small className="lc-sub">
-                          to {formatScheduleDateTime(item.scheduledEndAt)}
-                        </small>
-                      </td>
-
-                      <td>
-                        <span
-                          className={`lc-status ${getStatusClassName(
-                            item.status
-                          )}`}
-                        >
-                          {item.status}
-                        </span>
-                      </td>
-
-                      <td>
+                   
+                      {/* <div className="lc-meta">
+                        <FiBookOpen />
                         <div>
-                          <span className="lc-platform-pill">
-                            {platformLabel}
-                          </span>
+                          <span>Course &amp; Subject</span>
+                          <strong>{formatCourseSummary(item)}</strong>
+                          <small>
+                            {item.subject?.name || "Subject optional"}
+                          </small>
                         </div>
-                        <small className="lc-sub">Manual Link</small>
-                      </td>
+                      </div> */}
 
-                      <td>
-                        <div className="lc-actions">
+                      {/* <div className="lc-meta">
+                        <FiUsers />
+                        <div>
+                          <span>Batch</span>
+                          <strong>{item.batch?.name || "Optional / All"}</strong>
+                          {item.batch?.status && (
+                            <small>{item.batch.status}</small>
+                          )}
+                        </div>
+                      </div> */}
+
+                      {/* <div className="lc-meta">
+                        <FiUser />
+                        <div>
+                          <span>Host &amp; Faculty</span>
+                          <strong>Host: {formatHostSummary(item)}</strong>
+                          <small>Faculty: {formatConductorSummary(item)}</small>
+                        </div>
+                      </div> */}
+
+                      <div className="lc-meta">
+                        <FiCalendar />
+                        <div>
+                          {/* <span>Scheduled Time</span> */}
+                          <strong>
+                            {formatScheduleDateTime(item.scheduledStartAt)}  to {formatScheduleDateTime(item.scheduledEndAt)}
+                          </strong>
+                         
+                           
+                          
+                        </div>
+                      </div>
+                   
+
+                    <div className="lc-item-footer">
+                      <div className="lc-actions">
+                        <button
+                          type="button"
+                          className="tablebtn pending"
+                          onClick={() => handleViewClass(item)}
+                          disabled={busy}
+                        >
+                          <FiEye /> View
+                        </button>
+
+                        {rowPerms.canManageClass && editable && (
                           <button
                             type="button"
-                            className="tablebtn"
-                            onClick={() => handleViewClass(item)}
+                            className="tablebtn accept"
+                            onClick={() => handleOpenEdit(item)}
                             disabled={busy}
                           >
-                            <FiEye /> View
+                            <FiEdit2 /> Edit
                           </button>
+                        )}
 
-                          {rowPerms.canManageClass && editable && (
-                            <button
-                              type="button"
-                              className="tablebtn accept"
-                              onClick={() => handleOpenEdit(item)}
-                              disabled={busy}
-                            >
-                              <FiEdit2 /> Edit
-                            </button>
-                          )}
+                        {rowPerms.canManageClass && item.status === "Draft" && (
+                          <button
+                            type="button"
+                            className="tablebtn pending"
+                            onClick={() => handleScheduleDraft(item)}
+                            disabled={busy}
+                          >
+                            <FiSend /> Schedule
+                          </button>
+                        )}
 
-                          {rowPerms.canManageClass && item.status === "Draft" && (
-                            <button
-                              type="button"
-                              className="tablebtn pending"
-                              onClick={() => handleScheduleDraft(item)}
-                              disabled={busy}
-                            >
-                              <FiSend /> Schedule
-                            </button>
-                          )}
-
-                          {rowPerms.canManageClass && item.status === "Scheduled" && (
+                        {rowPerms.canManageClass &&
+                          item.status === "Scheduled" && (
                             <button
                               type="button"
                               className="tablebtn"
@@ -918,58 +1048,58 @@ export default function LiveClasses() {
                             </button>
                           )}
 
-                          {canStartMeet && (
-                            <button
-                              type="button"
-                              className="tablebtn accept"
-                              onClick={() => handleStartClass(item)}
-                              disabled={busy || Boolean(actionId)}
-                            >
-                              <FiPlay /> Start
-                            </button>
-                          )}
+                        {canStartMeet && (
+                          <button
+                            type="button"
+                            className="tablebtn accept"
+                            onClick={() => handleStartClass(item)}
+                            disabled={busy || Boolean(actionId)}
+                          >
+                            <FiPlay /> Start
+                          </button>
+                        )}
 
-                          {canJoinMeet && (
-                            <button
-                              type="button"
-                              className="tablebtn accept"
-                              onClick={() => handleJoinClass(item)}
-                              disabled={busy || Boolean(actionId)}
-                            >
-                              <FiExternalLink /> Join
-                            </button>
-                          )}
+                        {canJoinMeet && (
+                          <button
+                            type="button"
+                            className="tablebtn accept"
+                            onClick={() => handleJoinClass(item)}
+                            disabled={busy || Boolean(actionId)}
+                          >
+                            <FiExternalLink /> Join
+                          </button>
+                        )}
 
-                          {canEndMeet && (
-                            <button
-                              type="button"
-                              className="tablebtn cancle"
-                              onClick={() => handleEndClass(item)}
-                              disabled={busy || Boolean(actionId)}
-                            >
-                              <FiSquare /> End
-                            </button>
-                          )}
+                        {canEndMeet && (
+                          <button
+                            type="button"
+                            className="tablebtn cancle"
+                            onClick={() => handleEndClass(item)}
+                            disabled={busy || Boolean(actionId)}
+                          >
+                            <FiSquare /> End
+                          </button>
+                        )}
 
-                          {rowPerms.canManageClass && editable && (
-                            <button
-                              type="button"
-                              className="tablebtn cancle"
-                              onClick={() => setCancellingClass(item)}
-                              disabled={busy}
-                            >
-                              <FiSlash /> Cancel
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        {rowPerms.canManageClass && editable && (
+                          <button
+                            type="button"
+                            className="tablebtn cancle"
+                            onClick={() => setCancellingClass(item)}
+                            disabled={busy}
+                          >
+                            <FiSlash /> Cancel
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
+       
 
         <Pagination
           page={page}

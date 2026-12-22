@@ -1045,21 +1045,34 @@ color: #172b4d !important;
   height: 14px;
 }
 
-.status.pending {
+.status.pending, .status.is-draft {
   color: #9A6700;
   background: #FFF5DF;
   border: 1px solid #F5DFB2;
 }
+.status.is-completed {
+  color: #0d9488;
+  background: #0d948917;
+  border: 1px solid #0d948949;
+}
+.status.is-scheduled {
+ color: #4f46e5;
+    background: #eef2ff;
+    border: 1px solid #e0e7ff;
+}
+
+
 
 .status.approved, 
 .status.active,
+.status.is-live,
 .status.accepted {
   color: #16834A;
   background: #E8F7EE;
   border: 1px solid #C5EBD3;
 }
 
-.status.rejected, .status.cancel {
+.status.rejected, .status.cancel, .is-cancelled {
   color: #C53030;
   background: #FDECEC;
   border: 1px solid #F5CACA;
