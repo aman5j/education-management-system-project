@@ -4,15 +4,14 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import {
   FiBookOpen,
-  FiChevronDown,
   FiChevronLeft,
   FiChevronRight,
   FiGrid,
   FiList,
-  FiMenu,
   FiSearch,
-  FiX,
 } from "react-icons/fi";
+
+import WebsiteHeaderSection from "../admin/website-editor/components/WebsiteHeaderSection";
 
 import websiteEditorService from "../../services/websiteEditorService";
 import instituteSettingsService from "../../services/instituteSettingsService";
@@ -92,7 +91,6 @@ export default function PublicCoursesPage() {
 
   const [loading, setLoading] = useState(true);
   const [siteLoading, setSiteLoading] = useState(true);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Load institute-specific public header, menu, branding and footer.
   useEffect(() => {
@@ -348,151 +346,14 @@ export default function PublicCoursesPage() {
   return (
     <main className="public-courses-page">
       {/* Public institute header */}
-      {headerSettings.topbarEnabled && (
-        <div className="public-courses-topbar">
-          <div className="public-courses-header-inner">
-            <div className="public-courses-topbar-contact">
-              {headerSettings.showTopbarEmail && institute.email && (
-                <span>{institute.email}</span>
-              )}
-
-              {headerSettings.showTopbarPhone && institute.phone && (
-                <span>{institute.phone}</span>
-              )}
-
-              {headerSettings.announcementText && (
-                <span>{headerSettings.announcementText}</span>
-              )}
-            </div>
-
-            <div className="public-courses-topbar-links">
-              {(headerSettings.quickLinks || []).map((item, index) => (
-                <a
-                  key={`${item.label}-${index}`}
-                  href={getMenuLink(item.url)}
-                  target={item.openInNewTab ? "_blank" : undefined}
-                  rel={
-                    item.openInNewTab
-                      ? "noopener noreferrer"
-                      : undefined
-                  }
-                >
-                  {item.label}
-                </a>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <header className="public-courses-header">
-        <div className="public-courses-header-inner">
-          <Link
-            to="/website"
-            className="public-courses-brand"
-            aria-label="Institute home"
-          >
-            {headerSettings.showInstituteLogo && logoUrl ? (
-              <img src={logoUrl} alt="Institute logo" />
-            ) : headerSettings.showInstituteName ? (
-              <strong>{institute.name || "Institute"}</strong>
-            ) : null}
-          </Link>
-
-          <nav
-            className={`public-courses-navigation ${
-              mobileMenuOpen ? "is-open" : ""
-            }`}
-            aria-label="Main navigation"
-          >
-            <Link to="/website" onClick={() => setMobileMenuOpen(false)}>
-              Home
-            </Link>
-
-            {menuItems.map((item) => {
-              const children = Array.isArray(item.children)
-                ? item.children.filter(
-                    (child) => child.isVisible !== false
-                  )
-                : [];
-
-              return (
-                <div
-                  className="public-courses-nav-item"
-                  key={item.key || item.label}
-                >
-                  <a
-                    href={getMenuLink(item.url)}
-                    target={item.openInNewTab ? "_blank" : undefined}
-                    rel={
-                      item.openInNewTab
-                        ? "noopener noreferrer"
-                        : undefined
-                    }
-                    onClick={() => setMobileMenuOpen(false)}
-                  >
-                    {item.label}
-                    {children.length > 0 && <FiChevronDown />}
-                  </a>
-
-                  {children.length > 0 && (
-                    <div className="public-courses-dropdown">
-                      {children.map((child) => (
-                        <a
-                          key={child.key || child.label}
-                          href={getMenuLink(child.url)}
-                          target={
-                            child.openInNewTab ? "_blank" : undefined
-                          }
-                          rel={
-                            child.openInNewTab
-                              ? "noopener noreferrer"
-                              : undefined
-                          }
-                          onClick={() => setMobileMenuOpen(false)}
-                        >
-                          {child.label}
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </nav>
-
-          <div className="public-courses-header-actions">
-            {headerSettings.showLoginButton && (
-              <a
-                className="public-courses-login"
-                href={headerSettings.loginButtonUrl || "/login"}
-              >
-                {headerSettings.loginButtonLabel || "Login"}
-              </a>
-            )}
-
-            {headerSettings.showEnquiryButton && (
-              <a
-                className="public-courses-enroll"
-                href={getMenuLink(
-                  headerSettings.enquiryButtonUrl || "/contact"
-                )}
-              >
-                {headerSettings.enquiryButtonLabel || "Enroll Now"}
-              </a>
-            )}
-          </div>
-
-          <button
-            type="button"
-            className="public-courses-mobile-toggle"
-            onClick={() => setMobileMenuOpen((current) => !current)}
-            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-          >
-            {mobileMenuOpen ? <FiX /> : <FiMenu />}
-          </button>
-        </div>
-      </header>
+      
+      <WebsiteHeaderSection
+        header={headerSettings}
+        institute={institute}
+        logoUrl={logoUrl}
+        menu={{ items: menuItems }}
+        publicSite
+      />
 
       {/* Catalogue hero and filters */}
       <section className="public-courses-hero">
