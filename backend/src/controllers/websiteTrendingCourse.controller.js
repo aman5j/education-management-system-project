@@ -3,7 +3,10 @@ import mongoose from "mongoose";
 
 import Course from "../models/Course.js";
 import Batch from "../models/Batch.js";
+import Category from "../models/Category.js";
+
 import WebsiteTrendingCourseSettings from "../models/WebsiteTrendingCourseSettings.js";
+import WebsiteCourseCategorySettings from "../models/WebsiteCourseCategorySettings.js";
 
 const getOrCreateSettings = async (instituteId) => {
   let settings = await WebsiteTrendingCourseSettings.findOne({ key: "default", instituteId });
@@ -288,6 +291,252 @@ export const getPublicTrendingCourses = async (
     return res.status(200).json({
       success: true,
       data: { courses: orderedCourses },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+
+
+
+// =====================================================
+// PUBLIC COURSE CATALOGUE
+// GET /api/website-editor/public/courses
+//
+// Returns all Published courses belonging to the
+// trusted institute, not only Trending Courses.
+// =====================================================
+
+export const getPublicCourses = async (req, res, next) => {
+  try {
+    const instituteId = req.institute?.instituteId;
+
+    if (!instituteId) {
+      return sendError(
+        res,
+        400,
+        "Institute context is required."
+      );
+    }
+
+    const {
+      search = "",
+      categoryId = "",
+      page = "1",
+      limit = "9",
+    } = req.query;
+
+    const currentPage = Math.max(
+      Number.parseInt(page, 10) || 1,
+      1
+    );
+
+    const perPage = Math.min(
+      Math.max(Number.parseInt(limit, 10) || 9, 1),
+      30
+    );
+
+    const filter = {
+      instituteId,
+      status: "Published",
+    };
+
+    // Search published courses by title, type or category.
+    const safeSearch = String(search)
+      .trim()
+      .slice(0, 100)
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    if (safeSearch) {
+      filter.$or = [
+        {
+          courseTitle: {
+            $regex: safeSearch,
+            $options: "i",
+          },
+        },
+        {
+          courseType: {
+            $regex: safeSearch,
+            $options: "i",
+          },
+        },
+        {
+          courseCategory: {
+            $regex: safeSearch,
+            $options: "i",
+          },
+        },
+      ];
+    }
+
+    // Only categories selected in Website Editor and
+    // currently Active can be used for public filtering.
+    if (String(categoryId).trim()) {
+      const normalizedCategoryId = String(categoryId).trim();
+
+      if (!mongoose.isValidObjectId(normalizedCategoryId)) {
+        return sendError(
+          res,
+          400,
+          "Invalid course category."
+        );
+      }
+
+      const categorySettings =
+        await WebsiteCourseCategorySettings.findOne({
+          instituteId,
+          key: "default",
+        }).lean();
+
+      const selectedCategoryIds = (
+        categorySettings?.selectedCategoryIds || []
+      ).map((id) => String(id));
+
+      if (!selectedCategoryIds.includes(normalizedCategoryId)) {
+        return sendError(
+          res,
+          404,
+          "Course category not found."
+        );
+      }
+
+      const category = await Category.findOne({
+        _id: normalizedCategoryId,
+        instituteId,
+        status: "Active",
+      })
+        .select("categoryName")
+        .lean();
+
+      if (!category) {
+        return sendError(
+          res,
+          404,
+          "Course category not found."
+        );
+      }
+
+      const escapedCategoryName = category.categoryName.replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&"
+      );
+
+      filter.courseCategory = {
+        $regex: `^${escapedCategoryName}$`,
+        $options: "i",
+      };
+    }
+
+    const skip = (currentPage - 1) * perPage;
+
+    const [courses, total] = await Promise.all([
+      Course.find(filter)
+        .select(getCourseFields())
+        .sort({
+          displayOrder: 1,
+          courseTitle: 1,
+          _id: 1,
+        })
+        .skip(skip)
+        .limit(perPage)
+        .lean(),
+
+      Course.countDocuments(filter),
+    ]);
+
+    const batchStatusMap = await getBatchStatusMap(
+      courses.map((course) => course._id),
+      instituteId
+    );
+
+    const coursesWithBatchStatus = courses.map((course) => ({
+      ...course,
+      batchStatus:
+        batchStatusMap.get(String(course._id)) ||
+        "Not Available",
+    }));
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        courses: coursesWithBatchStatus,
+        pagination: {
+          page: currentPage,
+          limit: perPage,
+          total,
+          totalPages: Math.ceil(total / perPage),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+
+// =====================================================
+// PUBLIC COURSE DETAILS BY ID
+// GET /api/website-editor/public/courses/:id
+//
+// Allows details pages to load any Published course,
+// including courses not selected as Trending Courses.
+// =====================================================
+
+export const getPublicCourseById = async (req, res, next) => {
+  try {
+    const instituteId = req.institute?.instituteId;
+
+    if (!instituteId) {
+      return sendError(
+        res,
+        400,
+        "Institute context is required."
+      );
+    }
+
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return sendError(
+        res,
+        400,
+        "Invalid course ID."
+      );
+    }
+
+    const course = await Course.findOne({
+      _id: id,
+      instituteId,
+      status: "Published",
+    })
+      .select(getCourseFields())
+      .lean();
+
+    if (!course) {
+      return sendError(
+        res,
+        404,
+        "Course not found or is no longer published."
+      );
+    }
+
+    const batchStatusMap = await getBatchStatusMap(
+      [course._id],
+      instituteId
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        course: {
+          ...course,
+          batchStatus:
+            batchStatusMap.get(String(course._id)) ||
+            "Not Available",
+        },
+      },
     });
   } catch (error) {
     next(error);

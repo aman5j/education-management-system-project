@@ -5,6 +5,8 @@ import {
   getTrendingCourseSettings,
   updateTrendingCourseSettings,
   getPublicTrendingCourses,
+  getPublicCourses,
+  getPublicCourseById,
 } from "../controllers/websiteTrendingCourse.controller.js";
 
 import {
@@ -14,10 +16,25 @@ import {
 
 const router = express.Router();
 
-// Public website endpoint.
+// =====================================================
+// PUBLIC WEBSITE ENDPOINTS
+// These routes do not require admin authentication.
+// Institute context is resolved by global middleware.
+// =====================================================
+
 router.get(
   "/public/trending-courses",
   getPublicTrendingCourses
+);
+
+router.get(
+  "/public/courses",
+  getPublicCourses
+);
+
+router.get(
+  "/public/courses/:id",
+  getPublicCourseById
 );
 
 // Admin Website Editor endpoints.
