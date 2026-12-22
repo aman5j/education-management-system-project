@@ -472,3 +472,186 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+
+
+
+/* ==========================================
+   PUBLIC COURSE DETAILS - RICH TEXT CONTENT
+========================================== */
+
+.public-course-richtext {
+  width: 100%;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.public-course-richtext > :first-child {
+  margin-top: 0;
+}
+
+.public-course-richtext > :last-child {
+  margin-bottom: 0;
+}
+
+.public-course-richtext p {
+  margin: 0 0 13px;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.public-course-richtext h1,
+.public-course-richtext h2,
+.public-course-richtext h3 {
+  margin: 18px 0 10px;
+  color: #172b45;
+  font-weight: 750;
+  line-height: 1.4;
+}
+
+.public-course-richtext h1 {
+  font-size: 23px;
+}
+
+.public-course-richtext h2 {
+  font-size: 19px;
+}
+
+.public-course-richtext h3 {
+  font-size: 16px;
+}
+
+.public-course-richtext strong,
+.public-course-richtext b {
+  color: #263b55;
+  font-weight: 750;
+}
+
+.public-course-richtext em,
+.public-course-richtext i {
+  font-style: italic;
+}
+
+.public-course-richtext u {
+  text-decoration: underline;
+}
+
+.public-course-richtext ul,
+.public-course-richtext ol {
+  margin: 12px 0 16px;
+  padding-left: 26px;
+  color: #475569;
+}
+
+.public-course-richtext ul {
+  list-style-type: disc;
+}
+
+.public-course-richtext ol {
+  list-style-type: decimal;
+}
+
+.public-course-richtext li {
+  padding-left: 4px;
+  margin-bottom: 7px;
+  line-height: 1.8;
+}
+
+.public-course-richtext a {
+  color: #174b88;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.public-course-richtext blockquote {
+  margin: 15px 0;
+  padding: 12px 18px;
+  border-left: 4px solid #e96a45;
+  background: #fff7f3;
+  color: #475569;
+}
+
+.public-course-richtext pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 14px;
+  border-radius: 7px;
+  background: #f1f5f9;
+  color: #263b55;
+  white-space: pre-wrap;
+}
+
+.public-course-richtext code {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  font-family: Consolas, monospace;
+}
+
+.public-course-richtext img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 12px 0;
+  border-radius: 7px;
+}
+
+.public-course-richtext table {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 15px 0;
+}
+
+.public-course-richtext th,
+.public-course-richtext td {
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.public-course-richtext th {
+  background: #f8fafc;
+  color: #263b55;
+  font-weight: 700;
+}
+
+/* Description collapsed state */
+.public-course-richtext-short {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+/* Better spacing for rich-text eligibility */
+.public-course-eligibility .public-course-richtext {
+  margin-top: 8px;
+}
+
+/* Mobile rich-text layout */
+@media (max-width: 600px) {
+  .public-course-richtext {
+    font-size: 13px;
+    line-height: 1.8;
+  }
+
+  .public-course-richtext h1 {
+    font-size: 20px;
+  }
+
+  .public-course-richtext h2 {
+    font-size: 17px;
+  }
+
+  .public-course-richtext h3 {
+    font-size: 15px;
+  }
+}

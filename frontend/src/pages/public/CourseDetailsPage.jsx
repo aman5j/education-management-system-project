@@ -15,6 +15,7 @@ import {
   FiUsers,
 } from "react-icons/fi";
 
+import DOMPurify from "dompurify";
 import websiteEditorService from "../../services/websiteEditorService";
 import { getAssetUrl } from "../../utils/assetUrl";
 
@@ -27,13 +28,37 @@ import "./CourseDetailsPage.css";
 const formatPrice = (value) =>
   `₹${Number(value || 0).toLocaleString("en-IN")}`;
 
-const getSyllabusItems = (syllabus) => {
-  if (!syllabus) return [];
+// Decode HTML entities saved by rich-text content.
+const decodeCourseRichText = (value) => {
+  if (typeof value !== "string" || !value) {
+    return "";
+  }
 
-  return String(syllabus)
-    .split(/\r?\n/)
-    .map((item) => item.replace(/^[\s•\-*]+/, "").trim())
-    .filter(Boolean);
+const textarea = document.createElement("textarea");
+  textarea.innerHTML = value;
+
+  return textarea.value;
+};
+
+// Sanitize rich-text HTML before rendering it.
+const sanitizeCourseRichText = (value) => {
+  const decodedHtml = decodeCourseRichText(value);
+
+  return DOMPurify.sanitize(decodedHtml, {
+    USE_PROFILES: {
+      html: true,
+    },
+  });
+};
+
+// Get text length for the Description Show More button.
+const getCourseRichTextLength = (value) => {
+  return decodeCourseRichText(value)
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .length;
 };
 
 export default function CourseDetailsPage() {
@@ -88,10 +113,6 @@ export default function CourseDetailsPage() {
     };
   }, [courseId]);
 
-  const syllabusItems = useMemo(
-    () => getSyllabusItems(course?.syllabus),
-    [course?.syllabus]
-  );
 
   const relatedCourses = useMemo(
     () =>
@@ -282,67 +303,75 @@ export default function CourseDetailsPage() {
             ))}
           </nav>
 
-          {/* Description */}
-          {activeTab === "description" && (
-            <section className="public-course-panel">
-              <h2>What you'll learn</h2>
+        
+        {/* Description */}
+        {activeTab === "description" && (
+        <section className="public-course-panel">
+            <h2>What you'll learn</h2>
 
-              <h3>{course.courseTitle}</h3>
+            <h3>{course.courseTitle}</h3>
 
-              <p className={
+            {getCourseRichTextLength(course.description) > 0 ? (
+            <div
+                className={`public-course-richtext ${
                 showFullDescription
-                  ? ""
-                  : "public-course-description-short"
-              }>
-                {course.description ||
-                  "Course description will be available soon."}
-              </p>
+                    ? ""
+                    : "public-course-richtext-short"
+                }`}
+                dangerouslySetInnerHTML={{
+                __html: sanitizeCourseRichText(course.description),
+                }}
+            />
+            ) : (
+            <p>Course description will be available soon.</p>
+            )}
 
-              {String(course.description || "").length > 250 && (
-                <button
-                  type="button"
-                  className="public-course-show-more"
-                  onClick={() =>
-                    setShowFullDescription((value) => !value)
-                  }
-                >
-                  {showFullDescription
-                    ? "Show Less"
-                    : "Show More"}
-                  <FiChevronDown />
-                </button>
-              )}
+            {getCourseRichTextLength(course.description) > 250 && (
+            <button
+                type="button"
+                className="public-course-show-more"
+                onClick={() =>
+                setShowFullDescription((value) => !value)
+                }
+            >
+                {showFullDescription ? "Show Less" : "Show More"}
+                <FiChevronDown />
+            </button>
+            )}
 
-              {course.eligibility && (
-                <div className="public-course-eligibility">
-                  <h3>Eligibility</h3>
-                  <p>{course.eligibility}</p>
-                </div>
-              )}
-            </section>
-          )}
+            {getCourseRichTextLength(course.eligibility) > 0 && (
+            <div className="public-course-eligibility">
+                <h3>Eligibility</h3>
 
-          {/* Syllabus */}
-          {activeTab === "syllabus" && (
-            <section className="public-course-panel">
-              <h2>Course Syllabus</h2>
+                <div
+                className="public-course-richtext"
+                dangerouslySetInnerHTML={{
+                    __html: sanitizeCourseRichText(course.eligibility),
+                }}
+                />
+            </div>
+            )}
+        </section>
+        )}
 
-              {syllabusItems.length > 0 ? (
-                <ul className="public-course-syllabus">
-                  {syllabusItems.map((item, index) => (
-                    <li key={`${index}-${item}`}>
-                      <FiCheckCircle />
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p>
-                  Course syllabus will be available soon.
-                </p>
-              )}
-            </section>
-          )}
+
+        {/* Syllabus */}
+        {activeTab === "syllabus" && (
+        <section className="public-course-panel">
+            <h2>Course Syllabus</h2>
+
+            {getCourseRichTextLength(course.syllabus) > 0 ? (
+            <div
+                className="public-course-richtext"
+                dangerouslySetInnerHTML={{
+                __html: sanitizeCourseRichText(course.syllabus),
+                }}
+            />
+            ) : (
+            <p>Course syllabus will be available soon.</p>
+            )}
+        </section>
+        )}
 
           {/* Fees */}
           {activeTab === "fees" && (
