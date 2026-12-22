@@ -655,3 +655,336 @@
     font-size: 15px;
   }
 }
+
+
+
+
+
+
+/* ==========================================
+   PUBLIC COURSE ENQUIRY MODAL
+========================================== */
+
+.public-course-enquiry-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.68);
+  backdrop-filter: blur(5px);
+  overflow-y: auto;
+}
+
+.public-course-enquiry-modal {
+  width: 100%;
+  max-width: 540px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: 18px;
+  box-shadow: 0 25px 70px rgba(0, 0, 0, 0.22);
+  animation: public-course-enquiry-appear 0.22s ease;
+}
+
+@keyframes public-course-enquiry-appear {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.public-course-enquiry-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 25px 26px 20px;
+  border-bottom: 1px solid #e9edf3;
+}
+
+.public-course-enquiry-eyebrow {
+  display: inline-block;
+  margin-bottom: 8px;
+  color: #e96a45;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+.public-course-enquiry-header h2 {
+  margin: 0;
+  color: #172b45;
+  font-size: 22px;
+  font-weight: 750;
+}
+
+.public-course-enquiry-header p {
+  margin: 8px 0 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.public-course-enquiry-close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #e2e8f0;
+  border-radius: 50%;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 18px;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.public-course-enquiry-close:hover:not(:disabled) {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.public-course-enquiry-close:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.public-course-enquiry-form {
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+  padding: 24px 26px 26px;
+}
+
+.public-course-enquiry-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.public-course-enquiry-field label {
+  color: #263b55;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.public-course-enquiry-field label span {
+  color: #dc2626;
+}
+
+.public-course-enquiry-input {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 46px;
+  padding: 0 13px;
+  border: 1px solid #dce3ec;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #8492a6;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.public-course-enquiry-input:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.09);
+}
+
+.public-course-enquiry-input > svg {
+  flex-shrink: 0;
+  font-size: 16px;
+}
+
+.public-course-enquiry-input input,
+.public-course-enquiry-input textarea {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #263b55;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.public-course-enquiry-input input {
+  height: 44px;
+}
+
+.public-course-enquiry-input input::placeholder,
+.public-course-enquiry-input textarea::placeholder {
+  color: #a0aaba;
+}
+
+.public-course-enquiry-input input[readonly] {
+  color: #475569;
+  cursor: default;
+}
+
+.public-course-enquiry-field small {
+  color: #8492a6;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.public-course-enquiry-textarea {
+  align-items: flex-start;
+  padding-top: 12px;
+}
+
+.public-course-enquiry-textarea textarea {
+  min-height: 90px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.public-course-enquiry-error {
+  padding: 11px 13px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.public-course-enquiry-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 18px;
+  border: none;
+  border-radius: 9px;
+  background: #e96a45;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.public-course-enquiry-submit:hover:not(:disabled) {
+  background: #d95531;
+  transform: translateY(-1px);
+}
+
+.public-course-enquiry-submit:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.public-course-enquiry-button-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: public-course-enquiry-spin 0.7s linear infinite;
+}
+
+@keyframes public-course-enquiry-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.public-course-enquiry-note {
+  margin: -5px 0 0;
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.public-course-enquiry-success {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 45px 28px;
+  text-align: center;
+}
+
+.public-course-enquiry-success-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 65px;
+  height: 65px;
+  margin-bottom: 18px;
+  border-radius: 50%;
+  background: #dcfce7;
+  color: #16a34a;
+  font-size: 32px;
+}
+
+.public-course-enquiry-success h3 {
+  margin: 0 0 10px;
+  color: #172b45;
+  font-size: 20px;
+}
+
+.public-course-enquiry-success p {
+  max-width: 360px;
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.public-course-enquiry-success button {
+  margin-top: 24px;
+  padding: 11px 28px;
+  border: none;
+  border-radius: 8px;
+  background: #e96a45;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.public-course-enquiry-success button:hover {
+  background: #d95531;
+}
+
+@media (max-width: 550px) {
+  .public-course-enquiry-overlay {
+    align-items: flex-start;
+    padding: 12px;
+  }
+
+  .public-course-enquiry-modal {
+    max-height: calc(100vh - 24px);
+    border-radius: 13px;
+  }
+
+  .public-course-enquiry-header {
+    padding: 20px 17px 16px;
+  }
+
+  .public-course-enquiry-header h2 {
+    font-size: 19px;
+  }
+
+  .public-course-enquiry-form {
+    gap: 15px;
+    padding: 19px 17px 22px;
+  }
+
+  .public-course-enquiry-success {
+    padding: 35px 18px;
+  }
+}
