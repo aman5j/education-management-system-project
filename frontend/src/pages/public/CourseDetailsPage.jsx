@@ -21,6 +21,7 @@ import {
   FiMessageCircle,
 } from "react-icons/fi";
 
+import WebsiteHeaderSection from "../admin/website-editor/components/WebsiteHeaderSection";
 import DOMPurify from "dompurify";
 import websiteEditorService from "../../services/websiteEditorService";
 import contactUsService from "../../services/contactUsService";
@@ -101,6 +102,11 @@ export default function CourseDetailsPage() {
     socialLinks: [],
   });
 
+  const [publicHeaderData, setPublicHeaderData] = useState({
+    settings: {},
+    menu: { items: [] },
+  });
+
   useEffect(() => {
   let active = true;
 
@@ -174,17 +180,22 @@ export default function CourseDetailsPage() {
 }, [courseId]);
 
 
-  // Load the existing institute-specific public website footer.
+// Load institute-specific public header, menu, branding and footer.
 useEffect(() => {
   let active = true;
 
-  const loadPublicFooter = async () => {
-    const [footerResult, headerResult, brandingResult] =
-      await Promise.allSettled([
-        websiteEditorService.getPublicFooterSettings(),
-        websiteEditorService.getPublicHeaderSettings(),
-        instituteSettingsService.getPublicBranding(),
-      ]);
+  const loadPublicWebsiteSettings = async () => {
+    const [
+      footerResult,
+      headerResult,
+      brandingResult,
+      menuResult,
+    ] = await Promise.allSettled([
+      websiteEditorService.getPublicFooterSettings(),
+      websiteEditorService.getPublicHeaderSettings(),
+      instituteSettingsService.getPublicBranding(),
+      websiteEditorService.getPublicMenuSettings(),
+    ]);
 
     if (!active) return;
 
@@ -203,21 +214,43 @@ useEffect(() => {
         ? brandingResult.value || {}
         : {};
 
+    const menuData =
+      menuResult.status === "fulfilled"
+        ? menuResult.value || {}
+        : {};
+
     const instituteData = footerData.institute || {};
 
     setPublicFooterData({
       settings: footerData.settings || {},
       institute: instituteData,
       logoUrl: getAssetUrl(
-        brandingData.logoUrl || instituteData.logoUrl || ""
+        brandingData.logoUrl ||
+          instituteData.logoUrl ||
+          ""
       ),
       socialLinks: Array.isArray(headerData.socialLinks)
         ? headerData.socialLinks
         : [],
     });
+
+    setPublicHeaderData({
+      settings: headerData,
+      menu: {
+        items: Array.isArray(menuData.items)
+          ? menuData.items
+          : [],
+      },
+    });
+
+    if (brandingData.instituteName || instituteData.name) {
+      document.title =
+        brandingData.instituteName ||
+        instituteData.name;
+    }
   };
 
-  loadPublicFooter();
+  loadPublicWebsiteSettings();
 
   return () => {
     active = false;
@@ -375,6 +408,14 @@ const handleEnquirySubmit = async (event) => {
 
   return (
     <main className="public-course-page">
+
+      <WebsiteHeaderSection
+        header={publicHeaderData.settings}
+        institute={publicFooterData.institute}
+        logoUrl={publicFooterData.logoUrl}
+        menu={publicHeaderData.menu}
+        publicSite
+      />
 
       {/* Course Hero */}
       <section className="public-course-hero">
