@@ -377,17 +377,38 @@ const handleEnquirySubmit = async (event) => {
 };
 
 
-  if (loading) {
-    return (
+
+if (loading) {
+  return (
+    <main className="public-course-page">
+      <WebsiteHeaderSection
+        header={publicHeaderData.settings}
+        institute={publicFooterData.institute}
+        logoUrl={publicFooterData.logoUrl}
+        menu={publicHeaderData.menu}
+        publicSite
+      />
+
       <div className="public-course-loading">
         <div className="public-course-spinner" />
         <p>Loading course details...</p>
       </div>
-    );
-  }
+    </main>
+  );
+}
 
-  if (!course) {
-    return (
+
+if (!course) {
+  return (
+    <main className="public-course-page">
+      <WebsiteHeaderSection
+        header={publicHeaderData.settings}
+        institute={publicFooterData.institute}
+        logoUrl={publicFooterData.logoUrl}
+        menu={publicHeaderData.menu}
+        publicSite
+      />
+
       <div className="public-course-not-found">
         <FiBookOpen />
 
@@ -403,8 +424,10 @@ const handleEnquirySubmit = async (event) => {
           Back to Website
         </Link>
       </div>
-    );
-  }
+    </main>
+  );
+}
+
 
   return (
     <main className="public-course-page">
