@@ -63,6 +63,7 @@ const getBatchStatusMap = async (courseIds, instituteId) => {
   return result;
 };
 
+
 const getCourseFields = () =>
   [
     "_id",
@@ -71,6 +72,9 @@ const getCourseFields = () =>
     "courseCategory",
     "courseImage",
     "description",
+    "syllabus",
+    "eligibility",
+    "certificateSubject",
     "mrp",
     "price",
     "mrpVisible",
@@ -80,6 +84,7 @@ const getCourseFields = () =>
     "status",
     "displayOrder",
   ].join(" ");
+
 
 const sendError = (res, status, message) =>
   res.status(status).json({
