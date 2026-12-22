@@ -17,7 +17,9 @@ import { useAuth } from "../../../context/AuthContext";
 import {
   archiveLecture,
   deleteLecture,
+  enqueueLectureTranscode,
   getLectureById,
+  getLectureTranscodeStatus,
   publishLecture,
   unpublishLecture,
 } from "../../../services/lectureService";
@@ -72,6 +74,8 @@ const ViewLecture = () => {
   const basePath = getLectureBasePath(location.pathname);
 
   const [lecture, setLecture] = useState(null);
+  const [transcodeStatus, setTranscodeStatus] = useState(null);
+  const [transcodeBusy, setTranscodeBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -85,6 +89,11 @@ const ViewLecture = () => {
         if (!active) return;
         setLecture(doc);
         setError("");
+        getLectureTranscodeStatus(id)
+          .then((statusDoc) => {
+            if (active && statusDoc) setTranscodeStatus(statusDoc);
+          })
+          .catch(() => {});
       } catch (err) {
         if (!active) return;
         setError(getApiErrorMessage(err));
@@ -169,6 +178,24 @@ const ViewLecture = () => {
       notification.error(getApiErrorMessage(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleQueueTranscode = async () => {
+    if (!lecture || transcodeBusy) return;
+    setTranscodeBusy(true);
+    try {
+      const result = await enqueueLectureTranscode(lecture.id);
+      if (result) setTranscodeStatus(result);
+      notification.success(
+        result?.alreadyQueued
+          ? "Adaptive HLS transcoding is already queued."
+          : "Adaptive HLS transcoding job queued."
+      );
+    } catch (err) {
+      notification.error(getApiErrorMessage(err));
+    } finally {
+      setTranscodeBusy(false);
     }
   };
 
@@ -406,6 +433,94 @@ const ViewLecture = () => {
                     {formatLectureDate(lecture.videoMeta?.lastVerifiedAt)}
                   </span>
                 </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="lec-card">
+            <div className="lec-card-header">
+              <h2>Adaptive Video Qualities (HLS)</h2>
+              {transcodeStatus?.storageConfigured &&
+                lecture.status !== "Archived" &&
+                canEditLecture(lecture, user) && (
+                  <button
+                    type="button"
+                    className="lec-btn lec-btn-secondary"
+                    onClick={handleQueueTranscode}
+                    disabled={
+                      transcodeBusy ||
+                      transcodeStatus.status === "queued" ||
+                      transcodeStatus.status === "processing"
+                    }
+                  >
+                    <FiRefreshCw
+                      className={transcodeBusy ? "lec-spin" : ""}
+                      aria-hidden="true"
+                    />
+                    {transcodeStatus.status === "failed"
+                      ? "Retry HLS Processing"
+                      : transcodeStatus.status === "ready"
+                        ? "Reprocess HLS"
+                        : "Generate HLS Qualities"}
+                  </button>
+                )}
+            </div>
+
+            <div className="lec-card-body">
+              <div className="lec-detail-grid">
+                <div className="lec-detail-item">
+                  <span className="lec-detail-label">Processing Status</span>
+                  <span className="lec-detail-value">
+                    {transcodeStatus?.status || "not_started"}
+                  </span>
+                </div>
+
+                <div className="lec-detail-item">
+                  <span className="lec-detail-label">Private HLS Storage</span>
+                  <span className="lec-detail-value">
+                    {transcodeStatus?.storageConfigured
+                      ? "Configured"
+                      : "Not configured (using secure original MP4)"}
+                  </span>
+                </div>
+
+                <div className="lec-detail-item">
+                  <span className="lec-detail-label">Source Resolution</span>
+                  <span className="lec-detail-value">
+                    {transcodeStatus?.sourceWidth && transcodeStatus?.sourceHeight
+                      ? `${transcodeStatus.sourceWidth}×${transcodeStatus.sourceHeight}`
+                      : "—"}
+                  </span>
+                </div>
+
+                <div className="lec-detail-item">
+                  <span className="lec-detail-label">Available Qualities</span>
+                  <span className="lec-detail-value">
+                    {transcodeStatus?.availableRenditions?.length
+                      ? transcodeStatus.availableRenditions
+                          .map((r) => r.label)
+                          .join(", ")
+                      : "Original source only"}
+                  </span>
+                </div>
+
+                {transcodeStatus?.readyAt && (
+                  <div className="lec-detail-item">
+                    <span className="lec-detail-label">HLS Ready At</span>
+                    <span className="lec-detail-value">
+                      {formatLectureDate(transcodeStatus.readyAt)}
+                    </span>
+                  </div>
+                )}
+
+                {transcodeStatus?.errorMessage && (
+                  <div className="lec-detail-item full">
+                    <span className="lec-detail-label">Last Processing Note</span>
+                    <span className="lec-detail-value">
+                      {transcodeStatus.errorMessage}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </section>

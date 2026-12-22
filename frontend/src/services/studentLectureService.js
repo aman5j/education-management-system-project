@@ -65,6 +65,11 @@ export const createStudentPlaybackSession = async (id) => {
   return {
     ...data,
     resolvedStreamUrl: buildPlaybackStreamUrl(data.streamUrl),
+    resolvedHlsMasterUrl:
+      data.hlsAvailable && data.hlsMasterUrl
+        ? buildPlaybackStreamUrl(data.hlsMasterUrl)
+        : "",
+    renditions: Array.isArray(data.renditions) ? data.renditions : [],
   };
 };
 

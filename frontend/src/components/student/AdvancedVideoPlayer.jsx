@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Hls from "hls.js";
 import {
   FiAlertCircle,
   FiCheck,
@@ -26,10 +27,13 @@ import {
   computeSeekTimeFromRatio,
   formatPlayerTime,
   getBufferedPercent,
+  loadSavedQualityPreference,
   loadSavedVolume,
+  mapHlsLevelsToQualityOptions,
   normalizeSubtitleTracks,
   resolveEffectiveDuration,
   resolveKeyboardAction,
+  saveQualityPreference,
   saveVolumePreference,
 } from "../../utils/lecturePlayerUtils";
 
@@ -42,6 +46,7 @@ const STALL_WARNING_DELAY_MS = 10000;
 export default function AdvancedVideoPlayer({
   videoRef,
   src,
+  hlsUrl = "",
   title = "",
   knownDurationSeconds = 0,
   renditions = [],
@@ -69,6 +74,8 @@ export default function AdvancedVideoPlayer({
   const draggingRef = useRef(false);
   const lastNonZeroVolumeRef = useRef(loadSavedVolume() || 1);
   const pendingRenditionRestoreRef = useRef(null);
+  const hlsInstanceRef = useRef(null);
+  const hlsRecoveryAttemptedRef = useRef(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -80,7 +87,12 @@ export default function AdvancedVideoPlayer({
   const [isMuted, setIsMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [detectedHeight, setDetectedHeight] = useState(0);
-  const [selectedQualityId, setSelectedQualityId] = useState("auto");
+  const [selectedQualityId, setSelectedQualityId] = useState(() =>
+    loadSavedQualityPreference()
+  );
+  const [hlsLevels, setHlsLevels] = useState([]);
+  const [hlsAutoHeight, setHlsAutoHeight] = useState(0);
+  const [hlsFallbackActive, setHlsFallbackActive] = useState(false);
   const [activeCaptionId, setActiveCaptionId] = useState("off");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPiP, setIsPiP] = useState(false);
@@ -97,15 +109,24 @@ export default function AdvancedVideoPlayer({
     [subtitleTracks]
   );
 
-  const qualityOptions = useMemo(
-    () =>
-      buildQualityOptions({
-        renditions,
-        detectedHeight,
-        sourceUrl: src,
-      }),
-    [renditions, detectedHeight, src]
+  const usingHlsUrl = Boolean(hlsUrl && !hlsFallbackActive);
+  const useHlsJs = Boolean(usingHlsUrl && Hls.isSupported());
+
+  const hlsQualityOptions = useMemo(
+    () => (useHlsJs ? mapHlsLevelsToQualityOptions(hlsLevels, hlsAutoHeight) : []),
+    [useHlsJs, hlsLevels, hlsAutoHeight]
   );
+
+  const qualityOptions = useMemo(() => {
+    if (hlsQualityOptions.length > 0) {
+      return hlsQualityOptions;
+    }
+    return buildQualityOptions({
+      renditions,
+      detectedHeight,
+      sourceUrl: src,
+    });
+  }, [hlsQualityOptions, renditions, detectedHeight, src]);
 
   const activeQuality = useMemo(
     () =>
@@ -114,8 +135,15 @@ export default function AdvancedVideoPlayer({
     [qualityOptions, selectedQualityId]
   );
 
-  const activeSourceUrl =
-    qualityOptions.length > 1 && activeQuality?.url ? activeQuality.url : src;
+  const activeSourceUrl = usingHlsUrl
+    ? useHlsJs
+      ? src
+      : hlsUrl
+    : qualityOptions.length > 1 && activeQuality?.url
+      ? activeQuality.url
+      : src;
+
+  const videoElementSrc = useHlsJs ? undefined : activeSourceUrl;
 
   const canPiP = useMemo(
     () =>
@@ -245,6 +273,89 @@ export default function AdvancedVideoPlayer({
       document.removeEventListener("webkitfullscreenchange", onFsChange);
     };
   }, []);
+
+  // Attach hls.js ABR engine when an authenticated HLS master manifest URL is ready.
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !useHlsJs || !hlsUrl) {
+      return undefined;
+    }
+
+    hlsRecoveryAttemptedRef.current = false;
+    const hls = new Hls({
+      enableWorker: true,
+      lowLatencyMode: false,
+      backBufferLength: 30,
+      startLevel: -1,
+      capLevelToPlayerSize: false,
+    });
+    hlsInstanceRef.current = hls;
+
+    hls.attachMedia(el);
+    hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+      hls.loadSource(hlsUrl);
+    });
+
+    hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+      const levels = Array.isArray(data?.levels) ? data.levels : hls.levels || [];
+      setHlsLevels(levels);
+
+      const savedPref = loadSavedQualityPreference();
+      if (savedPref !== "auto") {
+        const matchIdx = levels.findIndex(
+          (lvl) => String(lvl?.height || "") === savedPref
+        );
+        if (matchIdx >= 0) {
+          hls.currentLevel = matchIdx;
+          setSelectedQualityId(savedPref);
+        } else {
+          hls.currentLevel = -1;
+          setSelectedQualityId("auto");
+        }
+      } else {
+        hls.currentLevel = -1;
+      }
+    });
+
+    hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => {
+      const switched = hls.levels?.[data?.level];
+      if (switched?.height > 0) {
+        setHlsAutoHeight(switched.height);
+        setDetectedHeight(switched.height);
+      }
+    });
+
+    hls.on(Hls.Events.ERROR, (_event, data) => {
+      if (!data?.fatal) return;
+
+      if (!hlsRecoveryAttemptedRef.current) {
+        hlsRecoveryAttemptedRef.current = true;
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          hls.startLoad();
+          return;
+        }
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls.recoverMediaError();
+          return;
+        }
+      }
+
+      // Graceful fallback to secure original MP4 stream preserving time & speed.
+      pendingRenditionRestoreRef.current = {
+        time: el.currentTime || 0,
+        rate: el.playbackRate || 1,
+        wasPlaying: Boolean(!el.paused && !el.ended),
+      };
+      setHlsLevels([]);
+      setHlsFallbackActive(true);
+      showToast("Switched to original stream");
+    });
+
+    return () => {
+      hlsInstanceRef.current = null;
+      hls.destroy();
+    };
+  }, [videoRef, useHlsJs, hlsUrl, showToast]);
 
   // Track Picture-in-Picture enter/exit events.
   useEffect(() => {
@@ -396,6 +507,25 @@ export default function AdvancedVideoPlayer({
       return;
     }
 
+    // Real HLS adaptive / manual switching via hls.js — zero lecture restart.
+    if (useHlsJs && hlsInstanceRef.current && hlsQualityOptions.length > 0) {
+      const hls = hlsInstanceRef.current;
+      if (option.isAuto) {
+        hls.currentLevel = -1;
+        setSelectedQualityId("auto");
+        saveQualityPreference("auto");
+        showToast("Quality: Auto");
+      } else if (Number.isInteger(option.levelIndex) && option.levelIndex >= 0) {
+        hls.currentLevel = option.levelIndex;
+        setSelectedQualityId(option.id);
+        saveQualityPreference(option.id);
+        showToast(`Quality: ${option.shortLabel}`);
+      }
+      setMenuView(null);
+      revealControls();
+      return;
+    }
+
     // Only switch media source when multiple genuine renditions exist.
     if (qualityOptions.length > 1) {
       const el = videoRef.current;
@@ -405,6 +535,7 @@ export default function AdvancedVideoPlayer({
         wasPlaying: Boolean(el && !el.paused && !el.ended),
       };
       setSelectedQualityId(option.id);
+      saveQualityPreference(option.id);
       showToast(option.shortLabel);
     }
     setMenuView(null);
@@ -705,7 +836,7 @@ export default function AdvancedVideoPlayer({
               controlsList="nodownload"
               preload="metadata"
               playsInline
-              src={activeSourceUrl}
+              src={videoElementSrc}
               onLoadedMetadata={handleLoadedMetadataEvent}
               onLoadedData={handleLoadedDataEvent}
               onDurationChange={handleDurationChangeEvent}

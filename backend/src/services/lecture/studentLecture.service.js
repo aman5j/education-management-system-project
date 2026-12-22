@@ -23,6 +23,15 @@ import {
 } from "../googleDrive/googleDriveCache.service.js";
 import { validateUploadMimeType } from "../googleDrive/googleDriveFileValidation.service.js";
 import { createLectureError } from "./lecture.service.js";
+import {
+  getPrivateObject,
+  isHlsStorageConfigured,
+} from "../hls/hlsStorage.service.js";
+import {
+  rewriteMasterPlaylistWithTicket,
+  rewriteVariantPlaylistWithTicket,
+  validateHlsAssetRouteParams,
+} from "../hls/hlsTranscodePlan.service.js";
 
 export const PLAYBACK_TICKET_TTL_SECONDS = 15 * 60; // 15 minutes
 const PLAYBACK_TICKET_VERSION = 1;
@@ -846,9 +855,33 @@ export const createStudentPlaybackSession = async ({
     ...(secret ? { secret } : {}),
   });
 
+  const encodedLectureId = encodeURIComponent(String(lecture._id));
+  const encodedTicket = encodeURIComponent(ticket);
+
+  const hlsReady =
+    lecture.hls?.status === "ready" &&
+    Boolean(lecture.hls?.masterManifestKey) &&
+    String(lecture.hls?.sourceDriveFileId || "") === String(lecture.driveFileId) &&
+    isHlsStorageConfigured();
+
+  const renditions = hlsReady && Array.isArray(lecture.hls?.availableRenditions)
+    ? lecture.hls.availableRenditions.map((r) => ({
+        label: r.label,
+        width: r.width,
+        height: r.height,
+        bandwidthBps: r.bandwidthBps,
+        codecs: r.codecs || "",
+      }))
+    : [];
+
   return {
     lectureId: String(lecture._id),
-    streamUrl: `/api/student/lectures/${encodeURIComponent(String(lecture._id))}/stream?ticket=${encodeURIComponent(ticket)}`,
+    streamUrl: `/api/student/lectures/${encodedLectureId}/stream?ticket=${encodedTicket}`,
+    hlsAvailable: hlsReady,
+    hlsMasterUrl: hlsReady
+      ? `/api/student/lectures/${encodedLectureId}/hls/master.m3u8?ticket=${encodedTicket}`
+      : null,
+    renditions,
     expiresInSeconds,
     expiresAt,
     mimeType: verifiedMedia.mimeType,
@@ -1092,6 +1125,187 @@ export const openAuthorizedLectureStream = async ({
   return {
     statusCode: upstreamResponse.status === 206 ? 206 : 200,
     headers,
+    upstreamBody: upstreamResponse.body,
+  };
+};
+
+/**
+ * Serves an authenticated HLS master playlist, variant playlist, or MPEG-TS
+ * segment from private object storage. Rewrites manifest URIs on the fly with
+ * the short-lived HMAC ticket so no public bucket or storage URL is ever exposed.
+ */
+export const openAuthorizedHlsAsset = async ({
+  instituteId,
+  lectureId,
+  ticket,
+  isMaster = false,
+  rendition = "",
+  asset = "",
+  signal = undefined,
+  userModel = User,
+  studentModel = Student,
+  admissionModel = StudentAdmission,
+  lectureModel = Lecture,
+  getObject = getPrivateObject,
+  storageConfigured = isHlsStorageConfigured(),
+  secret = undefined,
+  nowSec = undefined,
+} = {}) => {
+  if (!instituteId) {
+    throw createLectureError(
+      "LECTURE_INSTITUTE_REQUIRED",
+      "A valid institute context is required.",
+      400
+    );
+  }
+
+  if (!lectureId || !isValidObjectId(lectureId)) {
+    throw createLectureError("LECTURE_INVALID_ID", "Invalid lecture ID.", 400);
+  }
+
+  if (!isMaster && !validateHlsAssetRouteParams({ rendition, asset })) {
+    throw createLectureError("HLS_INVALID_ASSET", "Invalid HLS asset path.", 400);
+  }
+
+  if (!storageConfigured) {
+    throw createLectureError(
+      "HLS_STORAGE_NOT_CONFIGURED",
+      "Adaptive HLS playback is not configured.",
+      503
+    );
+  }
+
+  const ticketPayload = verifyPlaybackTicket(ticket, {
+    expectedInstituteId: instituteId,
+    expectedLectureId: lectureId,
+    ...(secret ? { secret } : {}),
+    ...(nowSec !== undefined ? { nowSec } : {}),
+  });
+
+  const [user, lecture] = await Promise.all([
+    userModel
+      .findOne({
+        _id: ticketPayload.uid,
+        instituteId,
+        role: "student",
+        status: "active",
+      })
+      .select("_id role status studentRecord instituteId")
+      .lean(),
+    lectureModel.findOne({ _id: lectureId, instituteId }).lean(),
+  ]);
+
+  if (!user || String(user.studentRecord) !== String(ticketPayload.sid)) {
+    throw createLectureError(
+      "PLAYBACK_UNAUTHORIZED",
+      "Student session is no longer valid.",
+      403
+    );
+  }
+
+  if (
+    !lecture ||
+    lecture.status !== "Published" ||
+    lecture.mediaStatus !== "active"
+  ) {
+    throw createLectureError(
+      "LECTURE_NOT_FOUND",
+      "Lecture is no longer available.",
+      404
+    );
+  }
+
+  if (String(lecture.driveFileId) !== String(ticketPayload.dfi)) {
+    throw createLectureError(
+      "PLAYBACK_TICKET_STALE",
+      "Lecture video was updated. Please reload to obtain a new playback session.",
+      409
+    );
+  }
+
+  if (
+    lecture.hls?.status !== "ready" ||
+    !lecture.hls?.storagePrefix ||
+    !lecture.hls?.masterManifestKey ||
+    String(lecture.hls?.sourceDriveFileId || "") !== String(lecture.driveFileId)
+  ) {
+    throw createLectureError(
+      "HLS_NOT_READY",
+      "Adaptive HLS stream is not available for this lecture.",
+      404
+    );
+  }
+
+  const { admissions } = await resolveActiveStudentContext({
+    instituteId,
+    user,
+    studentModel,
+    admissionModel,
+  });
+
+  if (!isAdmissionListEligibleForLecture(admissions, lecture)) {
+    throw createLectureError(
+      "LECTURE_FORBIDDEN",
+      "You are no longer eligible to watch this lecture.",
+      403
+    );
+  }
+
+  const objectKey = isMaster
+    ? lecture.hls.masterManifestKey
+    : `${lecture.hls.storagePrefix}/${rendition}/${asset}`;
+
+  const upstreamResponse = await getObject({
+    objectKey,
+    instituteId,
+    lectureId: lecture._id,
+    signal,
+  });
+
+  const baseHeaders = {
+    "Cache-Control": "private, no-store, no-cache, must-revalidate",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    "X-Accel-Buffering": "no",
+  };
+
+  if (isMaster || asset === "index.m3u8") {
+    const rawManifest = await upstreamResponse.text();
+    const rewritten = isMaster
+      ? rewriteMasterPlaylistWithTicket({
+          manifestText: rawManifest,
+          lectureId: lecture._id,
+          ticket,
+        })
+      : rewriteVariantPlaylistWithTicket({
+          manifestText: rawManifest,
+          lectureId: lecture._id,
+          rendition,
+          ticket,
+        });
+
+    return {
+      statusCode: 200,
+      headers: {
+        ...baseHeaders,
+        "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8",
+      },
+      textBody: rewritten,
+      upstreamBody: null,
+    };
+  }
+
+  return {
+    statusCode: 200,
+    headers: {
+      ...baseHeaders,
+      "Content-Type": "video/mp2t",
+      ...(upstreamResponse.headers?.get?.("content-length")
+        ? { "Content-Length": upstreamResponse.headers.get("content-length") }
+        : {}),
+    },
+    textBody: null,
     upstreamBody: upstreamResponse.body,
   };
 };

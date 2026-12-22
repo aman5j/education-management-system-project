@@ -247,7 +247,7 @@ const makeRes = () => ({
 
 test("schema defines required fields and 5 indexes with non-unique driveFileId", () => {
   const indexes = Lecture.schema.indexes();
-  assert.equal(indexes.length, 6); // 1 inline index on instituteId + 5 compound indexes
+  assert.equal(indexes.length, 7); // 1 inline index on instituteId + 6 compound indexes (incl. HLS status)
   const driveIdx = indexes.find(([spec]) => spec.driveFileId === 1);
   assert.ok(driveIdx);
   assert.notEqual(driveIdx[1]?.unique, true);
@@ -783,6 +783,8 @@ test("31-36. permission matrix enforces admin, staff manage_own, staff manage, a
     "GET /",
     "GET /reports/lectures",
     "GET /reports/students",
+    "GET /:id/transcode",
+    "POST /:id/transcode",
     "GET /:id",
     "PUT /:id",
     "PATCH /:id/publish",

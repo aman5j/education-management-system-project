@@ -23,6 +23,75 @@ export const LECTURE_MEDIA_STATUSES = Object.freeze([
   "unverified",
 ]);
 
+export const LECTURE_HLS_STATUSES = Object.freeze([
+  "not_started",
+  "queued",
+  "processing",
+  "ready",
+  "failed",
+  "unavailable",
+]);
+
+export const LECTURE_HLS_CLEANUP_STATES = Object.freeze([
+  "none",
+  "pending",
+  "cleaned",
+  "failed",
+]);
+
+const hlsRenditionSchema = new Schema(
+  {
+    label: { type: String, required: true, trim: true, maxlength: 32 },
+    width: { type: Number, required: true, min: 1 },
+    height: { type: Number, required: true, min: 1 },
+    videoBitrateKbps: { type: Number, required: true, min: 1 },
+    audioBitrateKbps: { type: Number, required: true, min: 1 },
+    bandwidthBps: { type: Number, required: true, min: 1 },
+    codecs: { type: String, default: "", trim: true, maxlength: 120 },
+    playlistKey: { type: String, required: true, trim: true, maxlength: 512 },
+    segmentCount: { type: Number, default: 0, min: 0 },
+    durationSeconds: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
+const lectureHlsSchema = new Schema(
+  {
+    status: {
+      type: String,
+      enum: LECTURE_HLS_STATUSES,
+      default: "not_started",
+    },
+    processingVersion: { type: Number, default: 1, min: 1 },
+    jobId: { type: String, default: "", trim: true, maxlength: 100 },
+    sourceDriveFileId: { type: String, default: "", trim: true, maxlength: 256 },
+    sourceWidth: { type: Number, default: null, min: 1 },
+    sourceHeight: { type: Number, default: null, min: 1 },
+    sourceDurationSeconds: { type: Number, default: null, min: 0 },
+    sourceCodec: { type: String, default: "", trim: true, maxlength: 80 },
+    availableRenditions: { type: [hlsRenditionSchema], default: [] },
+    masterManifestKey: { type: String, default: "", trim: true, maxlength: 512 },
+    storagePrefix: { type: String, default: "", trim: true, maxlength: 512 },
+    storageProvider: {
+      type: String,
+      enum: ["none", "s3_compatible"],
+      default: "none",
+    },
+    queuedAt: { type: Date, default: null },
+    processingStartedAt: { type: Date, default: null },
+    readyAt: { type: Date, default: null },
+    failedAt: { type: Date, default: null },
+    errorCode: { type: String, default: "", maxlength: 100 },
+    errorMessage: { type: String, default: "", maxlength: 500 },
+    cleanupState: {
+      type: String,
+      enum: LECTURE_HLS_CLEANUP_STATES,
+      default: "none",
+    },
+  },
+  { _id: false }
+);
+
 const videoMetaSchema = new Schema(
   {
     originalFileName: {
@@ -171,6 +240,11 @@ const lectureSchema = new Schema(
       default: "active",
     },
 
+    hls: {
+      type: lectureHlsSchema,
+      default: () => ({}),
+    },
+
     status: {
       type: String,
       enum: {
@@ -234,6 +308,11 @@ lectureSchema.index(
 lectureSchema.index(
   { instituteId: 1, driveFileId: 1 },
   { name: "idx_lecture_inst_drive_file" }
+);
+
+lectureSchema.index(
+  { instituteId: 1, "hls.status": 1, updatedAt: -1 },
+  { name: "idx_lecture_inst_hls_status_updated" }
 );
 
 const Lecture =

@@ -132,6 +132,25 @@ export const getStudentWiseReport = async (params = {}) => {
   };
 };
 
+export const getLectureTranscodeStatus = async (id) => {
+  const response = await api.get(
+    `${LECTURES_API}/${encodeURIComponent(id)}/transcode`,
+    { silent: true }
+  );
+
+  return response?.data?.data || null;
+};
+
+export const enqueueLectureTranscode = async (id) => {
+  const response = await api.post(
+    `${LECTURES_API}/${encodeURIComponent(id)}/transcode`,
+    {},
+    { silent: true }
+  );
+
+  return response?.data?.data || null;
+};
+
 const lectureService = {
   getLectures,
   getLectureById,
@@ -143,6 +162,8 @@ const lectureService = {
   deleteLecture,
   getLectureWiseReport,
   getStudentWiseReport,
+  getLectureTranscodeStatus,
+  enqueueLectureTranscode,
 };
 
 export default lectureService;

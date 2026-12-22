@@ -2,6 +2,7 @@ export const PLAYBACK_RATES = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
 export const SEEK_STEP_SECONDS = 10;
 export const VOLUME_STEP = 0.05;
 export const VOLUME_STORAGE_KEY = "ems_lecture_player_volume";
+export const QUALITY_STORAGE_KEY = "ems_lecture_player_quality";
 
 export const clamp = (value, min, max) => {
   const num = Number(value);
@@ -253,4 +254,89 @@ export const saveVolumePreference = (volume) => {
   } catch {
     // Ignore storage quota or privacy-mode failures.
   }
+};
+
+export const loadSavedQualityPreference = () => {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return "auto";
+    const raw = window.localStorage.getItem(QUALITY_STORAGE_KEY);
+    if (!raw || raw === "auto") return "auto";
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? String(parsed) : "auto";
+  } catch {
+    return "auto";
+  }
+};
+
+export const saveQualityPreference = (qualityId) => {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    const safe =
+      qualityId === "auto" || /^\d{3,4}$/.test(String(qualityId || ""))
+        ? String(qualityId)
+        : "auto";
+    window.localStorage.setItem(QUALITY_STORAGE_KEY, safe);
+  } catch {
+    // Ignore storage quota or privacy-mode failures.
+  }
+};
+
+const describeQualityTier = (height) => {
+  const h = Number(height || 0);
+  if (h >= 1080) return { label: `${h}p Full HD`, shortLabel: `${h}p`, badge: "HD" };
+  if (h >= 720) return { label: `${h}p HD`, shortLabel: `${h}p`, badge: "HD" };
+  if (h >= 480) return { label: `${h}p SD`, shortLabel: `${h}p`, badge: "" };
+  if (h >= 360) return { label: `${h}p Low`, shortLabel: `${h}p`, badge: "" };
+  return { label: `${h}p`, shortLabel: `${h}p`, badge: "" };
+};
+
+/**
+ * Maps real parsed hls.js levels into YouTube-style quality options.
+ * Never fabricates resolutions that are not present in the HLS manifest.
+ */
+export const mapHlsLevelsToQualityOptions = (levels = [], activeAutoHeight = 0) => {
+  if (!Array.isArray(levels) || levels.length === 0) return [];
+
+  const seenHeights = new Set();
+  const realOptions = levels
+    .map((level, levelIndex) => ({ level, levelIndex }))
+    .filter(({ level }) => Number(level?.height || 0) > 0)
+    .sort((a, b) => Number(b.level.height) - Number(a.level.height))
+    .filter(({ level }) => {
+      const h = Number(level.height);
+      if (seenHeights.has(h)) return false;
+      seenHeights.add(h);
+      return true;
+    })
+    .map(({ level, levelIndex }) => {
+      const h = Number(level.height);
+      const tier = describeQualityTier(h);
+      return {
+        id: String(h),
+        label: tier.label,
+        shortLabel: tier.shortLabel,
+        badge: tier.badge,
+        height: h,
+        levelIndex,
+        isAuto: false,
+      };
+    });
+
+  if (realOptions.length === 0) return [];
+
+  const activeTier = activeAutoHeight > 0 ? describeQualityTier(activeAutoHeight) : null;
+
+  return [
+    {
+      id: "auto",
+      label: activeTier ? `Auto (${activeTier.shortLabel})` : "Auto",
+      shortLabel: activeTier ? `Auto · ${activeTier.shortLabel}` : "Auto",
+      description: "Automatically adjusts according to network conditions.",
+      badge: activeTier?.badge || "",
+      height: Number(activeAutoHeight || 0),
+      levelIndex: -1,
+      isAuto: true,
+    },
+    ...realOptions,
+  ];
 };

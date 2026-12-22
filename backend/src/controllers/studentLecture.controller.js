@@ -5,6 +5,7 @@ import {
   createStudentPlaybackSession,
   getStudentLectureById,
   listStudentLectures,
+  openAuthorizedHlsAsset,
   openAuthorizedLectureStream,
 } from "../services/lecture/studentLecture.service.js";
 import {
@@ -21,7 +22,11 @@ const sendError = (res, status, message, code) =>
   });
 
 const handleStudentLectureError = (error, res, next) => {
-  if (error?.name === "LectureError" || error?.name === "GoogleDriveError") {
+  if (
+    error?.name === "LectureError" ||
+    error?.name === "GoogleDriveError" ||
+    error?.name === "HlsError"
+  ) {
     if (error.statusCode === 416) {
       if (error.totalSize !== null && error.totalSize !== undefined) {
         res.set("Content-Range", `bytes */${error.totalSize}`);
@@ -227,10 +232,7 @@ export const streamStudentLectureHandler = async (req, res, next) => {
   let clientClosed = false;
 
   const cleanup = () => {
-    if (res.writableEnded) {
-      return;
-    }
-
+    if (res.writableEnded) return;
     clientClosed = true;
     abortController.abort();
     if (nodeStream && !nodeStream.destroyed) {
@@ -261,9 +263,7 @@ export const streamStudentLectureHandler = async (req, res, next) => {
       signal: abortController.signal,
     });
 
-    if (clientClosed) {
-      return undefined;
-    }
+    if (clientClosed) return undefined;
 
     res.status(result.statusCode);
     for (const [headerName, headerValue] of Object.entries(result.headers)) {
@@ -307,3 +307,88 @@ export const streamStudentLectureHandler = async (req, res, next) => {
     return handleStudentLectureError(error, res, next);
   }
 };
+
+const handleHlsRequest = async ({ req, res, next, isMaster }) => {
+  const abortController = new AbortController();
+  let nodeStream = null;
+  let clientClosed = false;
+
+  const cleanup = () => {
+    if (res.writableEnded) return;
+    clientClosed = true;
+    abortController.abort();
+    if (nodeStream && !nodeStream.destroyed) {
+      nodeStream.destroy();
+    }
+  };
+
+  res.on("close", cleanup);
+
+  try {
+    const instituteId = req.institute?.instituteId;
+    if (!instituteId) {
+      return sendError(
+        res,
+        400,
+        "A valid institute context is required.",
+        "LECTURE_INSTITUTE_REQUIRED"
+      );
+    }
+
+    const result = await openAuthorizedHlsAsset({
+      instituteId,
+      lectureId: req.params?.id,
+      ticket: req.query?.ticket,
+      isMaster,
+      rendition: req.params?.rendition || "",
+      asset: req.params?.asset || "",
+      signal: abortController.signal,
+    });
+
+    if (clientClosed) return undefined;
+
+    res.status(result.statusCode);
+    for (const [headerName, headerValue] of Object.entries(result.headers)) {
+      res.set(headerName, headerValue);
+    }
+
+    if (result.textBody !== null && result.textBody !== undefined) {
+      return res.send(result.textBody);
+    }
+
+    if (!result.upstreamBody) {
+      return res.end();
+    }
+
+    nodeStream =
+      typeof result.upstreamBody.getReader === "function"
+        ? Readable.fromWeb(result.upstreamBody)
+        : result.upstreamBody;
+
+    nodeStream.on("error", () => {
+      if (!res.headersSent) {
+        sendError(res, 502, "Stream error while reading HLS segment.", "HLS_STREAM_ERROR");
+      } else if (!res.destroyed) {
+        res.destroy();
+      }
+    });
+
+    nodeStream.pipe(res);
+    return undefined;
+  } catch (error) {
+    if (clientClosed) return undefined;
+    if (res.headersSent) {
+      if (!res.destroyed) res.destroy();
+      return undefined;
+    }
+    return handleStudentLectureError(error, res, next);
+  }
+};
+
+// GET /api/student/lectures/:id/hls/master.m3u8?ticket=...
+export const streamStudentHlsMasterHandler = (req, res, next) =>
+  handleHlsRequest({ req, res, next, isMaster: true });
+
+// GET /api/student/lectures/:id/hls/:rendition/:asset?ticket=...
+export const streamStudentHlsAssetHandler = (req, res, next) =>
+  handleHlsRequest({ req, res, next, isMaster: false });

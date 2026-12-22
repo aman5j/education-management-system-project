@@ -22,6 +22,10 @@ import {
   getLectureWiseReportHandler,
   getStudentWiseReportHandler,
 } from "../controllers/lectureReport.controller.js";
+import {
+  enqueueLectureTranscodeHandler,
+  getLectureTranscodeStatusHandler,
+} from "../controllers/lectureTranscode.controller.js";
 
 const router = express.Router();
 
@@ -115,6 +119,26 @@ router.get(
     PERMISSIONS.REPORTS_VIEW
   ),
   getStudentWiseReportHandler
+);
+
+router.get(
+  "/:id/transcode",
+  requireAnyLecturePermission(
+    PERMISSIONS.LECTURES_VIEW,
+    PERMISSIONS.LECTURES_MANAGE,
+    PERMISSIONS.LECTURES_MANAGE_OWN
+  ),
+  getLectureTranscodeStatusHandler
+);
+
+router.post(
+  "/:id/transcode",
+  requireAnyLecturePermission(
+    PERMISSIONS.LECTURES_UPDATE,
+    PERMISSIONS.LECTURES_MANAGE,
+    PERMISSIONS.LECTURES_MANAGE_OWN
+  ),
+  enqueueLectureTranscodeHandler
 );
 
 router.get(

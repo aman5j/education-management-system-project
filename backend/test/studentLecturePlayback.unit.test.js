@@ -288,6 +288,8 @@ test("authentication: unauthenticated, admin, and staff cannot use student-only 
   assert.deepEqual(routes, [
     "GET /:id/stream",
     "HEAD /:id/stream",
+    "GET /:id/hls/master.m3u8",
+    "GET /:id/hls/:rendition/:asset",
     "GET /",
     "GET /:id/progress",
     "PATCH /:id/progress",

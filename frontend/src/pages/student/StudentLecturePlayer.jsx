@@ -63,6 +63,8 @@ export default function StudentLecturePlayer() {
   const [progress, setProgress] = useState(null);
   const [resumePromptPosition, setResumePromptPosition] = useState(0);
   const [streamUrl, setStreamUrl] = useState("");
+  const [hlsMasterUrl, setHlsMasterUrl] = useState("");
+  const [renditions, setRenditions] = useState([]);
   const [expiresAt, setExpiresAt] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingStream, setLoadingStream] = useState(false);
@@ -188,10 +190,14 @@ export default function StudentLecturePlayer() {
       try {
         const session = await createStudentPlaybackSession(id);
         setStreamUrl(session.resolvedStreamUrl);
+        setHlsMasterUrl(session.resolvedHlsMasterUrl || "");
+        setRenditions(Array.isArray(session.renditions) ? session.renditions : []);
         setExpiresAt(session.expiresAt || "");
         autoRefreshAttemptedRef.current = false;
       } catch (err) {
         setStreamUrl("");
+        setHlsMasterUrl("");
+        setRenditions([]);
         setPlaybackError(getApiErrorMessage(err));
       } finally {
         setLoadingStream(false);
@@ -236,6 +242,12 @@ export default function StudentLecturePlayer() {
 
         if (sessionResult.status === "fulfilled") {
           setStreamUrl(sessionResult.value.resolvedStreamUrl);
+          setHlsMasterUrl(sessionResult.value.resolvedHlsMasterUrl || "");
+          setRenditions(
+            Array.isArray(sessionResult.value.renditions)
+              ? sessionResult.value.renditions
+              : []
+          );
           setExpiresAt(sessionResult.value.expiresAt || "");
           setPlaybackError("");
         } else {
@@ -529,6 +541,8 @@ export default function StudentLecturePlayer() {
             <AdvancedVideoPlayer
               videoRef={videoRef}
               src={streamUrl}
+              hlsUrl={hlsMasterUrl}
+              renditions={renditions}
               title={lecture?.title || ""}
               knownDurationSeconds={lecture?.durationSeconds || 0}
               loading={loadingStream}

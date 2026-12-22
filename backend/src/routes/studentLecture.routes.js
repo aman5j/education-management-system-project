@@ -9,6 +9,8 @@ import {
   getStudentLectureByIdHandler,
   getStudentLectureProgressHandler,
   listStudentLecturesHandler,
+  streamStudentHlsAssetHandler,
+  streamStudentHlsMasterHandler,
   streamStudentLectureHandler,
   updateStudentLectureProgressHandler,
 } from "../controllers/studentLecture.controller.js";
@@ -20,6 +22,8 @@ const router = express.Router();
 // and Drive file ID. Never exposes arbitrary Drive file IDs.
 router.get("/:id/stream", streamStudentLectureHandler);
 router.head("/:id/stream", streamStudentLectureHandler);
+router.get("/:id/hls/master.m3u8", streamStudentHlsMasterHandler);
+router.get("/:id/hls/:rendition/:asset", streamStudentHlsAssetHandler);
 
 // All metadata, progress, and playback-session issuance routes require an authenticated student.
 router.use(authenticate);

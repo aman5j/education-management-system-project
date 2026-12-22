@@ -12,6 +12,7 @@ import {
   formatPlayerTime,
   getBufferedPercent,
   isEditableElement,
+  mapHlsLevelsToQualityOptions,
   normalizeSubtitleTracks,
   resolveEffectiveDuration,
   resolveKeyboardAction,
@@ -91,6 +92,28 @@ test("normalizeSubtitleTracks filters out empty or invalid tracks", () => {
   ]);
   assert.equal(tracks.length, 1);
   assert.equal(tracks[0].label, "English");
+});
+
+test("mapHlsLevelsToQualityOptions maps real HLS levels and includes Auto with live height", () => {
+  const mapped = mapHlsLevelsToQualityOptions(
+    [
+      { height: 360 },
+      { height: 720 },
+      { height: 1080 },
+      { height: 480 },
+    ],
+    720
+  );
+  assert.deepEqual(
+    mapped.map((m) => m.id),
+    ["auto", "1080", "720", "480", "360"]
+  );
+  assert.equal(mapped[0].label, "Auto (720p)");
+  assert.equal(mapped[1].label, "1080p Full HD");
+  assert.equal(mapped[2].label, "720p HD");
+  assert.equal(mapped[3].label, "480p SD");
+  assert.equal(mapped[4].label, "360p Low");
+  assert.deepEqual(mapHlsLevelsToQualityOptions([]), []);
 });
 
 test("resolveEffectiveDuration prefers live media duration and falls back honestly", () => {
