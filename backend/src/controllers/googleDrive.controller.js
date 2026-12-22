@@ -12,6 +12,7 @@ import {
   encryptGoogleDriveSecret,
   decryptGoogleDriveSecret,
 } from "../services/googleDrive/googleDriveCrypto.service.js";
+import { invalidateGoogleDriveInstituteCache } from "../services/googleDrive/googleDriveCache.service.js";
 
 import {
   GOOGLE_DRIVE_SCOPE,
@@ -429,6 +430,8 @@ export const handleGoogleDriveOAuthCallback = async (req, res, next) => {
       }
     );
 
+    invalidateGoogleDriveInstituteCache(stateRecord.instituteId);
+
     return redirectOAuthResult(
       res,
       stateRecord.returnOrigin,
@@ -505,6 +508,8 @@ export const disconnectGoogleDrive = async (req, res, next) => {
         },
       }
     );
+
+    invalidateGoogleDriveInstituteCache(instituteId);
 
     return res.status(200).json({
       success: true,

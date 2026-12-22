@@ -1,6 +1,11 @@
 import GoogleDriveConnection from "../../models/GoogleDriveConnection.js";
 import { decryptGoogleDriveSecret } from "./googleDriveCrypto.service.js";
 import { getGoogleDriveOAuthConfig } from "./googleDriveOAuth.service.js";
+import {
+  getCachedDriveAccessToken,
+  invalidateGoogleDriveInstituteCache,
+  setCachedDriveAccessToken,
+} from "./googleDriveCache.service.js";
 
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const TOKEN_REFRESH_TIMEOUT_MS = 15000;
@@ -37,6 +42,7 @@ export const getGoogleDriveAccessToken = async ({
   decryptSecret = decryptGoogleDriveSecret,
   oauthConfigGetter = getGoogleDriveOAuthConfig,
   fetchImpl = fetch,
+  useCache = null,
 } = {}) => {
   if (!instituteId) {
     throw createGoogleDriveError(
@@ -44,6 +50,23 @@ export const getGoogleDriveAccessToken = async ({
       "A valid institute context is required.",
       400
     );
+  }
+
+  // Only enable shared module cache by default for real runtime dependencies
+  // so injected unit-test mocks stay completely isolated and deterministic.
+  const cachingEnabled =
+    useCache === true ||
+    (useCache === null &&
+      connectionModel === GoogleDriveConnection &&
+      decryptSecret === decryptGoogleDriveSecret &&
+      oauthConfigGetter === getGoogleDriveOAuthConfig &&
+      fetchImpl === fetch);
+
+  if (cachingEnabled) {
+    const cached = getCachedDriveAccessToken(instituteId);
+    if (cached) {
+      return cached;
+    }
   }
 
   const connection = await connectionModel
@@ -155,6 +178,8 @@ export const getGoogleDriveAccessToken = async ({
 
   if (!response.ok) {
     if (result?.error === "invalid_grant") {
+      invalidateGoogleDriveInstituteCache(instituteId);
+
       await connectionModel.updateOne(
         {
           _id: connection._id,
@@ -201,7 +226,7 @@ export const getGoogleDriveAccessToken = async ({
       ? rawExpiresIn
       : DEFAULT_EXPIRES_IN_SECONDS;
 
-  return {
+  const tokenResult = {
     accessToken: result.access_token,
     expiresIn,
     expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(),
@@ -211,4 +236,10 @@ export const getGoogleDriveAccessToken = async ({
         : "Bearer",
     scope: typeof result.scope === "string" ? result.scope : "",
   };
+
+  if (cachingEnabled) {
+    setCachedDriveAccessToken(instituteId, tokenResult);
+  }
+
+  return tokenResult;
 };

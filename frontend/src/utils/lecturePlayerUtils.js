@@ -27,6 +27,22 @@ export const computeSeekTimeFromRatio = (ratio, duration) => {
 };
 
 /**
+ * Prefers live browser-reported media duration; falls back to backend-configured
+ * lecture duration while metadata loads. Returns 0 when neither is available
+ * (never fabricates duration).
+ */
+export const resolveEffectiveDuration = (mediaDuration, knownDuration = 0) => {
+  if (Number.isFinite(mediaDuration) && mediaDuration > 0) {
+    return mediaDuration;
+  }
+  const fallback = Number(knownDuration);
+  if (Number.isFinite(fallback) && fallback > 0) {
+    return fallback;
+  }
+  return 0;
+};
+
+/**
  * Returns the furthest buffered end percentage (0..100) for a TimeRanges-like object.
  */
 export const getBufferedPercent = (bufferedRanges, duration, currentTime = 0) => {

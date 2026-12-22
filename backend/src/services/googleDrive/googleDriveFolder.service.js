@@ -7,6 +7,10 @@ import {
   getGoogleDriveAccessToken,
 } from "./googleDriveToken.service.js";
 import {
+  getCachedFolderContext,
+  setCachedFolderContext,
+} from "./googleDriveCache.service.js";
+import {
   DRIVE_FOLDER_MIME_TYPE,
   SAFE_LIBRARY_FILE_FIELDS,
   createDriveFolder,
@@ -471,6 +475,7 @@ export const getAuthorizedLectureLibraryContext = async ({
   connectionModel = GoogleDriveConnection,
   tokenService = getGoogleDriveAccessToken,
   getFileMetadata = getDriveFileMetadata,
+  useCache = null,
 } = {}) => {
   if (!instituteId) {
     throw createGoogleDriveError(
@@ -523,6 +528,13 @@ export const getAuthorizedLectureLibraryContext = async ({
     );
   }
 
+  const cachingEnabled =
+    useCache === true ||
+    (useCache === null &&
+      connectionModel === GoogleDriveConnection &&
+      tokenService === getGoogleDriveAccessToken &&
+      getFileMetadata === getDriveFileMetadata);
+
   const tokenResult = await tokenService({ instituteId });
   const accessToken = tokenResult?.accessToken;
 
@@ -534,13 +546,39 @@ export const getAuthorizedLectureLibraryContext = async ({
     );
   }
 
-  const rootCheck = await verifyStoredFolder({
-    instituteId,
-    folderId: connection.driveRootFolderId,
-    role: EMS_ROOT_FOLDER_ROLE,
-    accessToken,
-    getFileMetadata,
-  });
+  if (cachingEnabled) {
+    const cachedFolder = getCachedFolderContext(
+      instituteId,
+      connection.driveRootFolderId,
+      connection.lectureLibraryFolderId
+    );
+    if (cachedFolder) {
+      return {
+        accessToken,
+        driveRootFolderId: connection.driveRootFolderId,
+        lectureLibraryFolderId: connection.lectureLibraryFolderId,
+      };
+    }
+  }
+
+  // Verify root and Lecture Library folders in parallel to halve cold-start latency.
+  const [rootCheck, libraryCheck] = await Promise.all([
+    verifyStoredFolder({
+      instituteId,
+      folderId: connection.driveRootFolderId,
+      role: EMS_ROOT_FOLDER_ROLE,
+      accessToken,
+      getFileMetadata,
+    }),
+    verifyStoredFolder({
+      instituteId,
+      folderId: connection.lectureLibraryFolderId,
+      role: EMS_LECTURE_LIBRARY_ROLE,
+      expectedParentId: connection.driveRootFolderId,
+      accessToken,
+      getFileMetadata,
+    }),
+  ]);
 
   if (!rootCheck.valid) {
     throw createGoogleDriveError(
@@ -550,15 +588,6 @@ export const getAuthorizedLectureLibraryContext = async ({
     );
   }
 
-  const libraryCheck = await verifyStoredFolder({
-    instituteId,
-    folderId: connection.lectureLibraryFolderId,
-    role: EMS_LECTURE_LIBRARY_ROLE,
-    expectedParentId: connection.driveRootFolderId,
-    accessToken,
-    getFileMetadata,
-  });
-
   if (!libraryCheck.valid) {
     throw createGoogleDriveError(
       "GOOGLE_DRIVE_FOLDER_VERIFICATION_FAILED",
@@ -567,10 +596,23 @@ export const getAuthorizedLectureLibraryContext = async ({
     );
   }
 
-  return {
-    accessToken,
+  const verifiedContext = {
     driveRootFolderId: connection.driveRootFolderId,
     lectureLibraryFolderId: connection.lectureLibraryFolderId,
+  };
+
+  if (cachingEnabled) {
+    setCachedFolderContext(
+      instituteId,
+      connection.driveRootFolderId,
+      connection.lectureLibraryFolderId,
+      verifiedContext
+    );
+  }
+
+  return {
+    accessToken,
+    ...verifiedContext,
   };
 };
 
