@@ -123,6 +123,7 @@ export default function LiveClassDrawerHeader({ form, editingClass, hostName, sa
           <a className="lcd-action" href={link} target="_blank" rel="noopener noreferrer">
             <FiExternalLink /> Test link
           </a>
+          
         )}
       </div>
 
