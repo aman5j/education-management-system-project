@@ -101,22 +101,61 @@ test("buildOfficialDocumentQueryParams defaults includeHistory=false and strips 
   );
 });
 
-test("blob validation, download filename sanitization, and formatters handle edge cases safely", () => {
-  assert.equal(isValidPdfBlob(null), false);
-  assert.equal(isValidPdfBlob("not-a-blob"), false);
-  assert.equal(isValidPdfBlob(new Blob([], { type: "application/pdf" })), false);
+test("blob validation checks actual PDF signature and handles all invalid inputs safely", async () => {
+  // Non-Blob inputs
+  assert.equal(await isValidPdfBlob(null), false);
+  assert.equal(await isValidPdfBlob(undefined), false);
+  assert.equal(await isValidPdfBlob("not-a-blob"), false);
+  assert.equal(await isValidPdfBlob({ size: 100, type: "application/pdf" }), false);
+
+  // Empty and truncated blobs
+  assert.equal(await isValidPdfBlob(new Blob([], { type: "application/pdf" })), false);
+  assert.equal(await isValidPdfBlob(new Blob(["%PDF-"], { type: "application/pdf" })), false);
+
+  // Incorrect PDF signature
   assert.equal(
-    isValidPdfBlob(new Blob(['{"success":false}'], { type: "application/json" })),
+    await isValidPdfBlob(new Blob(["NOT-A-PDF-DATA"], { type: "application/pdf" })),
+    false
+  );
+
+  // JSON and HTML error response blobs (even if prefixed with %PDF-)
+  assert.equal(
+    await isValidPdfBlob(new Blob(['{"success":false}'], { type: "application/json" })),
     false
   );
   assert.equal(
-    isValidPdfBlob(new Blob(["<html>error</html>"], { type: "text/html" })),
+    await isValidPdfBlob(new Blob(["<html>error</html>"], { type: "text/html" })),
     false
   );
   assert.equal(
-    isValidPdfBlob(new Blob(["%PDF-1.4\n%%EOF"], { type: "application/pdf" })),
+    await isValidPdfBlob(new Blob(["%PDF-1.4 fake json"], { type: "application/json" })),
+    false
+  );
+  assert.equal(
+    await isValidPdfBlob(new Blob(["%PDF-1.4 fake text"], { type: "text/plain" })),
+    false
+  );
+
+  // Valid PDF with application/pdf MIME type
+  assert.equal(
+    await isValidPdfBlob(new Blob(["%PDF-1.4\n%%EOF"], { type: "application/pdf" })),
     true
   );
+
+  // Valid PDF with empty MIME type (accepted only because signature matches %PDF-)
+  assert.equal(
+    await isValidPdfBlob(new Blob(["%PDF-1.4\n%%EOF"], { type: "" })),
+    true
+  );
+
+  // Invalid signature with empty MIME type is rejected
+  assert.equal(
+    await isValidPdfBlob(new Blob(["PLAIN TEXT CONTENT"], { type: "" })),
+    false
+  );
+});
+
+test("download filename sanitization and formatters handle edge cases safely", () => {
 
   assert.equal(
     sanitizeDownloadFileName("ISS-CERT-2026-000001.pdf"),
@@ -201,8 +240,8 @@ test("OfficialDocumentsSection enforces on-demand PDF preview, accessible modal,
   assert.match(src, /URL\.revokeObjectURL\(objectUrl\)/);
   assert.match(src, /URL\.revokeObjectURL\(url\)/);
 
-  // Uses Blob validation before preview/download and avoids duplicate clicks
-  assert.match(src, /isValidPdfBlob\(blob\)/);
+  // Uses async PDF signature Blob validation before preview/download and avoids duplicate clicks
+  assert.match(src, /await isValidPdfBlob\(blob\)/);
   assert.match(src, /downloadingId === id/);
   assert.match(src, /previewState\.loading/);
 
@@ -287,4 +326,17 @@ test("navigation restores My Documents after Fees & Payments while keeping My Pr
     appSrc,
     /<RoleRoute allowedRoles=\{\[ROLES\.STUDENT\]\}>\s*<StudentLayout \/>\s*<\/RoleRoute>/
   );
+});
+
+test("public/_redirects places /api and /uploads proxy rules before SPA fallback", async () => {
+  const redirects = await fs.readFile(path.resolve("public/_redirects"), "utf8");
+  const apiIdx = redirects.indexOf("/api/*");
+  const uploadsIdx = redirects.indexOf("/uploads/*");
+  const spaIdx = redirects.indexOf("/* /index.html 200");
+
+  assert.ok(apiIdx !== -1, "Expected /api/* redirect rule");
+  assert.ok(uploadsIdx !== -1, "Expected /uploads/* redirect rule");
+  assert.ok(spaIdx !== -1, "Expected /* SPA fallback rule");
+  assert.ok(apiIdx < spaIdx, "/api/* must appear before /* SPA fallback");
+  assert.ok(uploadsIdx < spaIdx, "/uploads/* must appear before /* SPA fallback");
 });

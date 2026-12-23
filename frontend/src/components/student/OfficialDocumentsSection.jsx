@@ -235,7 +235,7 @@ export default function OfficialDocumentsSection() {
     try {
       const blob = await studentPortalService.viewMyOfficialDocument(id);
 
-      if (!isValidPdfBlob(blob)) {
+      if (!(await isValidPdfBlob(blob))) {
         throw new Error("The official document PDF is empty or unavailable.");
       }
 
@@ -289,7 +289,7 @@ export default function OfficialDocumentsSection() {
     try {
       const blob = await studentPortalService.downloadMyOfficialDocument(id);
 
-      if (!isValidPdfBlob(blob)) {
+      if (!(await isValidPdfBlob(blob))) {
         throw new Error("The document download returned an empty or invalid file.");
       }
 

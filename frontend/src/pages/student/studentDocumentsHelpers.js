@@ -116,24 +116,53 @@ export const sanitizeDownloadFileName = (
   return chosen.toLowerCase().endsWith(".pdf") ? chosen : `${chosen}.pdf`;
 };
 
+const PDF_SIGNATURE_BYTES = Object.freeze([0x25, 0x50, 0x44, 0x46, 0x2d]); // "%PDF-"
+const MIN_PDF_HEADER_SIZE = 8; // e.g. "%PDF-1.4"
+
 /**
- * Checks that a blob response is a non-empty PDF (not an error JSON blob).
+ * Verifies that a response Blob is a non-empty PDF by inspecting only its
+ * first 5 bytes for the "%PDF-" signature without reading the full file.
+ * Empty MIME type is accepted only when the binary header matches "%PDF-".
  */
-export const isValidPdfBlob = (blob) => {
+export const isValidPdfBlob = async (blob) => {
   if (typeof Blob === "undefined" || !(blob instanceof Blob)) {
     return false;
   }
 
-  if (blob.size <= 0) {
+  if (blob.size < MIN_PDF_HEADER_SIZE) {
     return false;
   }
 
-  const mime = String(blob.type || "").toLowerCase();
-  if (mime.includes("application/json") || mime.includes("text/html")) {
+  const mime = String(blob.type || "").trim().toLowerCase();
+  if (
+    mime.includes("application/json") ||
+    mime.includes("text/html") ||
+    mime.includes("text/plain")
+  ) {
     return false;
   }
 
-  return true;
+  if (
+    mime &&
+    !mime.startsWith("application/pdf") &&
+    !mime.startsWith("application/octet-stream")
+  ) {
+    return false;
+  }
+
+  try {
+    const headerBuffer = await blob.slice(0, 5).arrayBuffer();
+    const headerBytes = new Uint8Array(headerBuffer);
+    if (headerBytes.length < PDF_SIGNATURE_BYTES.length) {
+      return false;
+    }
+
+    return PDF_SIGNATURE_BYTES.every(
+      (expectedByte, index) => headerBytes[index] === expectedByte
+    );
+  } catch {
+    return false;
+  }
 };
 
 export const getOfficialDocumentDownloadName = (doc) => {

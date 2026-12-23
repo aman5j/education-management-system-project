@@ -11,7 +11,6 @@ import {
   FiFileText,
   FiGrid,
   FiHelpCircle,
-  FiLogOut,
   FiX,
   FiUser,
   FiTarget,
@@ -97,7 +96,6 @@ export default function StudentSidebar({
   collapsed,
   onCloseMobile,
   onPlannedItem,
-  onLogout,
 }) {
   return (
     <>
