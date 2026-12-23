@@ -3,7 +3,9 @@ import mongoose from "mongoose";
 
 import {
   findVerifiedCertificatesByRollNumber,
+  verifyPublicDocumentByNumber,
 } from "../services/documentVerification.service.js";
+
 
 import {
   resolveHostInstitute,
@@ -16,11 +18,6 @@ import {
 import {
   getPlatformConnection,
 } from "../config/platformDb.js";
-
-import {
-  findVerifiedCertificatesByRollNumber,
-  verifyPublicDocumentByNumber,
-} from "../services/documentVerification.service.js";
 
 import getInstituteModel from "../models/Institute.js";
 
