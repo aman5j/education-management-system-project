@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   FiShield,
   FiSearch,
@@ -7,16 +7,22 @@ import {
   FiInfo,
   FiCheckCircle,
   FiAlertCircle,
+  FiRotateCcw,
 } from "react-icons/fi";
 
 import websiteEditorService from "../../services/websiteEditorService";
 import instituteSettingsService from "../../services/instituteSettingsService";
 import contactUsService from "../../services/contactUsService";
+import {
+  lookupCertificatesByRollNumber,
+  lookupPublicDocumentByNumber,
+} from "../../services/documentVerificationService";
 
 import { getAssetUrl } from "../../utils/assetUrl";
 
 import WebsiteHeaderSection from "../admin/website-editor/components/WebsiteHeaderSection";
 import WebsiteFooterSection from "../admin/website-editor/components/WebsiteFooterSection";
+import VerificationResultPanel from "./components/VerificationResultPanel";
 
 import "./PublicDocumentVerificationPage.css";
 
@@ -26,6 +32,33 @@ const DOCUMENT_TYPES = [
   { value: "paymentReceipt", label: "Payment Receipt" },
   { value: "admissionForm", label: "Admission Form" },
   { value: "hallTicket", label: "Hall Ticket" },
+];
+
+const CERTIFICATE_LOOKUP_MODES = [
+  {
+    value: "rollNumber",
+    label: "Roll Number",
+    inputLabel: "Student Roll Number",
+    placeholder: "Enter student roll number",
+    helper:
+      "Displays all officially issued and verified certificates matching this roll number.",
+  },
+  {
+    value: "documentNumber",
+    label: "Document Number",
+    inputLabel: "Certificate Document Number",
+    placeholder: "Enter certificate document number",
+    helper:
+      "Enter the certificate number printed on your official certificate.",
+  },
+  {
+    value: "issuanceNumber",
+    label: "Issuance Number",
+    inputLabel: "Certificate Issuance Number",
+    placeholder: "Enter certificate issuance number",
+    helper:
+      "Enter the unique issuance number printed on your official certificate.",
+  },
 ];
 
 const DEFAULT_HEADER = {
@@ -45,6 +78,10 @@ const DEFAULT_HEADER = {
   socialLinks: [],
 };
 
+const getActiveCertificateMode = (mode) =>
+  CERTIFICATE_LOOKUP_MODES.find((item) => item.value === mode) ||
+  CERTIFICATE_LOOKUP_MODES[0];
+
 export default function PublicDocumentVerificationPage() {
   const [loading, setLoading] = useState(true);
 
@@ -55,8 +92,18 @@ export default function PublicDocumentVerificationPage() {
   const [footerSettings, setFooterSettings] = useState({});
 
   const [documentType, setDocumentType] = useState("certificate");
-  const [documentNumber, setDocumentNumber] = useState("");
-  const [formMessage, setFormMessage] = useState(null);
+  const [certificateLookupMode, setCertificateLookupMode] =
+    useState("rollNumber");
+  const [queryValue, setQueryValue] = useState("");
+  const [validationError, setValidationError] = useState("");
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verificationResult, setVerificationResult] = useState(null);
+
+  const abortControllerRef = useRef(null);
+  const requestIdRef = useRef(0);
+  const lastQueryRef = useRef(null);
+  const inputRef = useRef(null);
+  const resultContainerRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -123,45 +170,199 @@ export default function PublicDocumentVerificationPage() {
     };
   }, []);
 
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  const cancelInFlightRequest = () => {
+    requestIdRef.current += 1;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setIsVerifying(false);
+  };
+
+  const resetFeedback = () => {
+    cancelInFlightRequest();
+    setValidationError("");
+    setVerificationResult(null);
+  };
+
+  const executeLookup = async ({ type, mode, value }) => {
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    lastQueryRef.current = { type, mode, value };
+    setValidationError("");
+    setVerificationResult(null);
+    setIsVerifying(true);
+
+    try {
+      const response =
+        type === "certificate" && mode === "rollNumber"
+          ? await lookupCertificatesByRollNumber(value, {
+              signal: controller.signal,
+            })
+          : await lookupPublicDocumentByNumber(
+              {
+                documentType: type,
+                documentNumber: value,
+              },
+              { signal: controller.signal }
+            );
+
+      if (
+        controller.signal.aborted ||
+        requestIdRef.current !== requestId
+      ) {
+        return;
+      }
+
+      setVerificationResult(response);
+      setIsVerifying(false);
+
+      if (resultContainerRef.current) {
+        resultContainerRef.current.scrollIntoView({
+          behavior: "smooth",
+          block: "nearest",
+        });
+      }
+    } catch (error) {
+      if (
+        error?.name === "AbortError" ||
+        controller.signal.aborted ||
+        requestIdRef.current !== requestId
+      ) {
+        return;
+      }
+
+      setVerificationResult({
+        state: "NETWORK_ERROR",
+        valid: false,
+        document: null,
+        message:
+          "Verification could not be completed due to a connection issue. Please try again.",
+      });
+      setIsVerifying(false);
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+    }
+  };
+
   const handleSubmit = (event) => {
     event.preventDefault();
 
-    const normalizedNumber = documentNumber.trim();
+    if (isVerifying) return;
+
+    const normalizedValue = queryValue.trim();
 
     if (!documentType) {
-      setFormMessage({
-        type: "error",
-        text: "Please select a document type.",
-      });
+      setValidationError("Please select a document type.");
       return;
     }
 
-    if (!normalizedNumber) {
-      setFormMessage({
-        type: "error",
-        text: "Please enter your document or issuance number.",
-      });
+    if (!normalizedValue) {
+      if (
+        documentType === "certificate" &&
+        certificateLookupMode === "rollNumber"
+      ) {
+        setValidationError("Please enter a student roll number.");
+      } else if (
+        documentType === "certificate" &&
+        certificateLookupMode === "documentNumber"
+      ) {
+        setValidationError("Please enter the certificate document number.");
+      } else if (
+        documentType === "certificate" &&
+        certificateLookupMode === "issuanceNumber"
+      ) {
+        setValidationError("Please enter the certificate issuance number.");
+      } else {
+        setValidationError(
+          "Please enter your official document number or issuance number."
+        );
+      }
+      inputRef.current?.focus();
       return;
     }
 
-    // Manual lookup will be connected to the secure backend API
-    // in Phase 3. Do not report a document as verified here.
-    setFormMessage({
-      type: "info",
-      text:
-        "Document-number verification is being connected. Please use the QR code printed on your document for verification until the manual lookup service is enabled.",
+    if (normalizedValue.length > 120) {
+      setValidationError("The entered value must be 120 characters or fewer.");
+      inputRef.current?.focus();
+      return;
+    }
+
+    executeLookup({
+      type: documentType,
+      mode: documentType === "certificate" ? certificateLookupMode : "documentNumber",
+      value: normalizedValue,
     });
   };
 
-  const handleDocumentTypeChange = (event) => {
-    setDocumentType(event.target.value);
-    setFormMessage(null);
+  const handleRetry = () => {
+    if (isVerifying || !lastQueryRef.current) return;
+    executeLookup(lastQueryRef.current);
   };
 
-  const handleDocumentNumberChange = (event) => {
-    setDocumentNumber(event.target.value);
-    setFormMessage(null);
+  const handleClear = () => {
+    resetFeedback();
+    setQueryValue("");
+    lastQueryRef.current = null;
+    inputRef.current?.focus();
   };
+
+  const handleDocumentTypeChange = (event) => {
+    const nextType = event.target.value;
+    setDocumentType(nextType);
+    if (nextType !== "certificate") {
+      setCertificateLookupMode("documentNumber");
+    } else {
+      setCertificateLookupMode("rollNumber");
+    }
+    setQueryValue("");
+    lastQueryRef.current = null;
+    resetFeedback();
+  };
+
+  const handleCertificateModeChange = (nextMode) => {
+    if (nextMode === certificateLookupMode) return;
+    setCertificateLookupMode(nextMode);
+    setQueryValue("");
+    lastQueryRef.current = null;
+    resetFeedback();
+    inputRef.current?.focus();
+  };
+
+  const handleQueryValueChange = (event) => {
+    setQueryValue(event.target.value);
+    if (validationError || verificationResult || isVerifying) {
+      resetFeedback();
+    }
+  };
+
+  const isCertificate = documentType === "certificate";
+  const activeCertificateMode = getActiveCertificateMode(certificateLookupMode);
+
+  const inputLabel = isCertificate
+    ? activeCertificateMode.inputLabel
+    : "Document Number / Issuance Number";
+
+  const inputPlaceholder = isCertificate
+    ? activeCertificateMode.placeholder
+    : "Enter official document or issuance number";
+
+  const inputHelper = isCertificate
+    ? activeCertificateMode.helper
+    : "Enter either the document number or issuance number printed on your issued document.";
 
   const socialLinks = Array.isArray(headerSettings.socialLinks)
     ? headerSettings.socialLinks
@@ -233,6 +434,8 @@ export default function PublicDocumentVerificationPage() {
             <form
               className="public-document-verification-form"
               onSubmit={handleSubmit}
+              noValidate
+              aria-busy={isVerifying}
             >
               <div className="public-document-verification-field">
                 <label htmlFor="verification-document-type">
@@ -243,7 +446,7 @@ export default function PublicDocumentVerificationPage() {
                   id="verification-document-type"
                   value={documentType}
                   onChange={handleDocumentTypeChange}
-                  required
+                  disabled={false}
                 >
                   {DOCUMENT_TYPES.map((item) => (
                     <option key={item.value} value={item.value}>
@@ -253,59 +456,130 @@ export default function PublicDocumentVerificationPage() {
                 </select>
               </div>
 
-            <div className="public-document-verification-field">
+              {isCertificate && (
+                <fieldset className="public-document-verification-mode-group">
+                  <legend>Verify Certificate Using</legend>
+                  <div className="public-document-verification-mode-options">
+                    {CERTIFICATE_LOOKUP_MODES.map((mode) => {
+                      const active = certificateLookupMode === mode.value;
+                      return (
+                        <button
+                          key={mode.value}
+                          type="button"
+                          className={`public-document-verification-mode-btn${
+                            active
+                              ? " public-document-verification-mode-btn--active"
+                              : ""
+                          }`}
+                          aria-pressed={active}
+                          onClick={() => handleCertificateModeChange(mode.value)}
+                        >
+                          {mode.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              )}
+
+              <div className="public-document-verification-field">
                 <label htmlFor="verification-document-number">
-                    {documentType === "certificate"
-                    ? "Roll Number / Document Number / Issuance Number"
-                    : "Document Number / Issuance Number"}
+                  {inputLabel}
                 </label>
 
                 <input
-                    id="verification-document-number"
-                    type="text"
-                    value={documentNumber}
-                    onChange={handleDocumentNumberChange}
-                    placeholder={
-                    documentType === "certificate"
-                        ? "Enter student roll number or certificate number"
-                        : "Enter official document or issuance number"
-                    }
-                    autoComplete="off"
-                    maxLength={120}
-                    required
+                  ref={inputRef}
+                  id="verification-document-number"
+                  type="text"
+                  value={queryValue}
+                  onChange={handleQueryValueChange}
+                  placeholder={inputPlaceholder}
+                  autoComplete="off"
+                  maxLength={120}
+                  aria-invalid={Boolean(validationError)}
+                  aria-describedby={
+                    validationError
+                      ? "verification-input-error verification-input-help"
+                      : "verification-input-help"
+                  }
                 />
 
-                <small>
-                    {documentType === "certificate"
-                    ? "Enter the student's roll number or either number printed on the certificate."
-                    : "Enter either the document number or issuance number printed on your issued document."}
-                </small>
-            </div>
+                <small id="verification-input-help">{inputHelper}</small>
+              </div>
 
-              <button
-                type="submit"
-                className="public-document-verification-submit"
-              >
-                <FiSearch />
-                Verify Document
-              </button>
-
-              {formMessage && (
+              {validationError && (
                 <div
-                  className={`public-document-verification-message public-document-verification-message--${formMessage.type}`}
-                  role="status"
-                  aria-live="polite"
+                  id="verification-input-error"
+                  className="public-document-verification-message public-document-verification-message--error"
+                  role="alert"
+                  aria-live="assertive"
                 >
-                  {formMessage.type === "error" ? (
-                    <FiAlertCircle />
-                  ) : (
-                    <FiInfo />
-                  )}
-
-                  <span>{formMessage.text}</span>
+                  <FiAlertCircle aria-hidden="true" />
+                  <span>{validationError}</span>
                 </div>
               )}
+
+              <div className="public-document-verification-actions">
+                <button
+                  type="submit"
+                  className="public-document-verification-submit"
+                  disabled={isVerifying}
+                >
+                  {isVerifying ? (
+                    <>
+                      <span
+                        className="public-document-verification-btn-spinner"
+                        aria-hidden="true"
+                      />
+                      Verifying...
+                    </>
+                  ) : (
+                    <>
+                      <FiSearch aria-hidden="true" />
+                      Verify Document
+                    </>
+                  )}
+                </button>
+
+                {(queryValue || verificationResult || validationError) && (
+                  <button
+                    type="button"
+                    className="public-document-verification-reset"
+                    onClick={handleClear}
+                  >
+                    <FiRotateCcw aria-hidden="true" />
+                    Reset
+                  </button>
+                )}
+              </div>
             </form>
+
+            {isVerifying && (
+              <div
+                className="pdv-loading-panel"
+                role="status"
+                aria-live="polite"
+              >
+                <span className="pdv-loading-spinner" aria-hidden="true" />
+                <div>
+                  <strong>Checking official institute records...</strong>
+                  <p>
+                    Please wait while we verify your document details.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {!isVerifying && verificationResult && (
+              <div ref={resultContainerRef} className="pdv-result-wrapper">
+                <VerificationResultPanel
+                  result={verificationResult}
+                  onRetry={handleRetry}
+                  onClear={handleClear}
+                  isRetrying={isVerifying}
+                />
+              </div>
+            )}
 
             <div className="public-document-verification-qr-note">
               <span className="public-document-verification-qr-icon">
