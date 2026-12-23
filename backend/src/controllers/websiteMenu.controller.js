@@ -6,7 +6,12 @@ const DEFAULT_ITEMS = [
   { key: "about", label: "About us", url: "/about", isVisible: true },
   { key: "courses", label: "Courses", url: "/courses", isVisible: true },
   { key: "placements", label: "Placements", url: "/placements", isVisible: true },
-  { key: "verification", label: "Verification", url: "/verification", isVisible: true },
+  {
+    key: "verification",
+    label: "Verification",
+    url: "/verify-document",
+    isVisible: true,
+  },
   { key: "contact", label: "Contact", url: "/contact", isVisible: true },
   { key: "resources", label: "Resources", url: "/resources", isVisible: true },
 ];
