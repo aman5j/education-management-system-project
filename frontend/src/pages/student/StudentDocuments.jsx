@@ -1,18 +1,25 @@
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   FiDownload,
   FiFile,
   FiFileText,
   FiFolder,
-  FiRefreshCw,
   FiImage,
+  FiRefreshCw,
+  FiShield,
 } from "react-icons/fi";
 
+import OfficialDocumentsSection from "../../components/student/OfficialDocumentsSection";
 import studentPortalService from "../../services/studentPortalService";
 import notification, {
   getApiErrorMessage,
 } from "../../utils/notification";
+import {
+  formatDocumentDate,
+  formatDocumentSize,
+  sanitizeDownloadFileName,
+} from "./studentDocumentsHelpers";
 
 import "./StudentDocuments.css";
 
@@ -33,29 +40,9 @@ const isImage = (doc) =>
     getExtension(doc?.originalName)
   );
 
-const formatDate = (value) => {
-  if (!value) return "—";
+const formatDate = (value) => formatDocumentDate(value);
 
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-
-  return date.toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-};
-
-const formatSize = (bytes) => {
-  const size = Number(bytes || 0);
-
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) {
-    return `${(size / 1024).toFixed(1)} KB`;
-  }
-
-  return `${(size / (1024 * 1024)).toFixed(2)} MB`;
-};
+const formatSize = (bytes) => formatDocumentSize(bytes) || "0 B";
 
 const getErrorMessage = (error, fallback) =>
   getApiErrorMessage(error) ||
@@ -68,11 +55,17 @@ const getDocumentId = (doc) =>
 // !!!!! INSERTION END: DOCUMENT HELPERS !!!!!
 
 export default function StudentDocuments() {
+  const [activeTab, setActiveTab] = useState("official");
+
   const [documents, setDocuments] = useState([]);
   const [previews, setPreviews] = useState({});
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [uploadedError, setUploadedError] = useState("");
   const [actionId, setActionId] = useState("");
+  const [uploadedLoaded, setUploadedLoaded] = useState(false);
+
+  const uploadedLoadedOnceRef = useRef(false);
 
   // !!!!! INSERTION START: LOAD STUDENT DOCUMENTS WITH TOAST ERRORS !!!!!
   const loadDocuments = useCallback(async (refresh = false) => {
@@ -81,6 +74,7 @@ export default function StudentDocuments() {
     } else {
       setLoading(true);
     }
+    setUploadedError("");
 
     try {
       const response = await studentPortalService.getMyDocuments();
@@ -96,13 +90,15 @@ export default function StudentDocuments() {
       setDocuments(
         Array.isArray(data.documents) ? data.documents : []
       );
+      uploadedLoadedOnceRef.current = true;
+      setUploadedLoaded(true);
     } catch (err) {
       const message = getErrorMessage(
         err,
         "Unable to load your documents."
       );
 
-      // Show the error only through the global Toast utility.
+      setUploadedError(message);
       notification.error(message);
     } finally {
       setLoading(false);
@@ -112,11 +108,18 @@ export default function StudentDocuments() {
   // !!!!! INSERTION END: LOAD STUDENT DOCUMENTS WITH TOAST ERRORS !!!!!
 
   useEffect(() => {
-    loadDocuments();
-  }, [loadDocuments]);
+    if (activeTab === "uploaded" && !uploadedLoadedOnceRef.current) {
+      loadDocuments();
+    }
+  }, [activeTab, loadDocuments]);
 
   // !!!!! INSERTION START: LOAD AUTHENTICATED DOCUMENT PREVIEWS !!!!!
   useEffect(() => {
+    if (documents.length === 0) {
+      setPreviews({});
+      return undefined;
+    }
+
     let cancelled = false;
     const objectUrls = [];
 
@@ -174,7 +177,7 @@ export default function StudentDocuments() {
   // !!!!! INSERTION START: OPEN DOCUMENT WITH TOAST ERROR !!!!!
   const openDocument = async (doc) => {
     const id = getDocumentId(doc);
-    if (!id) return;
+    if (!id || actionId === id) return;
 
     setActionId(id);
 
@@ -192,7 +195,6 @@ export default function StudentDocuments() {
       link.href = url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.download = doc.originalName || "document";
 
       window.document.body.appendChild(link);
       link.click();
@@ -217,7 +219,7 @@ export default function StudentDocuments() {
   // !!!!! INSERTION START: DOWNLOAD DOCUMENT WITH TOAST NOTIFICATIONS !!!!!
   const downloadDocument = async (doc) => {
     const id = getDocumentId(doc);
-    if (!id) return;
+    if (!id || actionId === id) return;
 
     setActionId(id);
 
@@ -234,8 +236,11 @@ export default function StudentDocuments() {
       const url = URL.createObjectURL(blob);
       const link = window.document.createElement("a");
 
+      const rawName = String(doc.originalName || "document")
+        .replace(/[\r\n"\\/]+/g, "_")
+        .trim();
       link.href = url;
-      link.download = doc.originalName || "document";
+      link.download = rawName || sanitizeDownloadFileName("document.pdf");
 
       window.document.body.appendChild(link);
       link.click();
@@ -274,152 +279,246 @@ export default function StudentDocuments() {
         <div className="panel-header">
           <div>
             <h3>My Documents</h3>
-            <p>View and download your uploaded documents.</p>
+            <p>
+              View and download your official issued documents and institute uploaded files.
+            </p>
           </div>
 
-          <div className="student-documents__total">
-            <strong>{documents.length}</strong>
-            <span>Documents</span>
-          </div>
+          {activeTab === "uploaded" && uploadedLoaded && (
+            <div className="student-documents__total">
+              <strong>{documents.length}</strong>
+              <span>Documents</span>
+            </div>
+          )}
+        </div>
+
+        <div
+          className="student-documents__tabs"
+          role="tablist"
+          aria-label="Document categories"
+        >
+          <button
+            type="button"
+            role="tab"
+            id="student-docs-tab-official"
+            aria-selected={activeTab === "official"}
+            aria-controls="student-docs-panel-official"
+            className={`student-documents__tab ${
+              activeTab === "official" ? "student-documents__tab--active" : ""
+            }`}
+            onClick={() => setActiveTab("official")}
+          >
+            <FiShield aria-hidden="true" />
+            <span>Official Issued Documents</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            id="student-docs-tab-uploaded"
+            aria-selected={activeTab === "uploaded"}
+            aria-controls="student-docs-panel-uploaded"
+            className={`student-documents__tab ${
+              activeTab === "uploaded" ? "student-documents__tab--active" : ""
+            }`}
+            onClick={() => setActiveTab("uploaded")}
+          >
+            <FiFolder aria-hidden="true" />
+            <span>Institute Uploaded Documents</span>
+          </button>
         </div>
 
         <div className="cardbody">
-          {loading ? (
-            <section className="student-documents__state">
-              <FiRefreshCw className="student-documents__spin" />
-              <h2>Loading your documents</h2>
-              <p>
-                Please wait while we retrieve your files.
-              </p>
-            </section>
-          ) : documents.length === 0 ? (
-            <section className="student-documents__state">
-              <span className="student-documents__empty-icon">
-                <FiFolder />
-              </span>
+          {activeTab === "official" && (
+            <div
+              role="tabpanel"
+              id="student-docs-panel-official"
+              aria-labelledby="student-docs-tab-official"
+            >
+              <OfficialDocumentsSection />
+            </div>
+          )}
 
-              <h2>No documents available</h2>
-
-              <p>
-                Documents uploaded by your institute will appear
-                here. Please contact your institute administrator
-                if you expect to see a document.
-              </p>
-
-              <button
-                type="button"
-                className="themebtn"
-                onClick={() => loadDocuments(true)}
-                disabled={refreshing}
-              >
-                {refreshing ? (
+          {activeTab === "uploaded" && (
+            <div
+              role="tabpanel"
+              id="student-docs-panel-uploaded"
+              aria-labelledby="student-docs-tab-uploaded"
+            >
+              {loading ? (
+                <section className="student-documents__state">
                   <FiRefreshCw className="student-documents__spin" />
-                ) : (
-                  <FiRefreshCw />
-                )}
-                {refreshing ? "Refreshing..." : "Refresh"}
-              </button>
-            </section>
-          ) : (
-            <section className="student-documents__grid">
-              {documents.map((doc) => {
-                const id = getDocumentId(doc);
-                const pdf = isPdf(doc);
-                const image = isImage(doc);
-                const previewUrl = previews[id];
-
-                return (
-                  <article
-                    className="student-document-card"
-                    key={id}
+                  <h2>Loading your documents</h2>
+                  <p>
+                    Please wait while we retrieve your files.
+                  </p>
+                </section>
+              ) : uploadedError ? (
+                <section className="student-documents__state" role="alert">
+                  <span className="student-documents__empty-icon">
+                    <FiFolder />
+                  </span>
+                  <h2>Unable to load documents</h2>
+                  <p>{uploadedError}</p>
+                  <button
+                    type="button"
+                    className="themebtn"
+                    onClick={() => loadDocuments(true)}
+                    disabled={refreshing}
                   >
-                    <div
-                      className="student-document-card__preview"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => openDocument(doc)}
-                      onKeyDown={(event) =>
-                        handlePreviewKeyDown(event, doc)
-                      }
-                      title={`Open ${doc.originalName || "document"}`}
-                      aria-label={`Open ${
-                        doc.originalName || "document"
-                      }`}
+                    <FiRefreshCw
+                      className={refreshing ? "student-documents__spin" : ""}
+                    />
+                    {refreshing ? "Refreshing..." : "Try Again"}
+                  </button>
+                </section>
+              ) : documents.length === 0 ? (
+                <section className="student-documents__state">
+                  <span className="student-documents__empty-icon">
+                    <FiFolder />
+                  </span>
+
+                  <h2>No documents available</h2>
+
+                  <p>
+                    Documents uploaded by your institute will appear
+                    here. Please contact your institute administrator
+                    if you expect to see a document.
+                  </p>
+
+                  <button
+                    type="button"
+                    className="themebtn"
+                    onClick={() => loadDocuments(true)}
+                    disabled={refreshing}
+                  >
+                    {refreshing ? (
+                      <FiRefreshCw className="student-documents__spin" />
+                    ) : (
+                      <FiRefreshCw />
+                    )}
+                    {refreshing ? "Refreshing..." : "Refresh"}
+                  </button>
+                </section>
+              ) : (
+                <>
+                  <div className="student-documents__uploaded-toolbar">
+                    <button
+                      type="button"
+                      className="student-documents__refresh"
+                      onClick={() => loadDocuments(true)}
+                      disabled={refreshing}
                     >
-                      {previewUrl && image ? (
-                        <img
-                          className="student-document-card__image"
-                          src={previewUrl}
-                          alt={
-                            doc.originalName || "Document preview"
-                          }
-                        />
-                      ) : previewUrl && pdf ? (
-                        <iframe
-                          className="student-document-card__pdf"
-                          src={`${previewUrl}#toolbar=0&navpanes=0&scrollbar=0`}
-                          title={`${
-                            doc.originalName || "PDF"
-                          } preview`}
-                          tabIndex={-1}
-                        />
-                      ) : (
-                        <div className="student-document-card__file-fallback">
-                          {image ? (
-                            <FiImage />
-                          ) : pdf ? (
-                            <FiFileText />
-                          ) : (
-                            <FiFile />
-                          )}
+                      <FiRefreshCw
+                        className={refreshing ? "student-documents__spin" : ""}
+                        aria-hidden="true"
+                      />
+                      <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
+                    </button>
+                  </div>
 
-                          <strong>
-                            {getExtension(
-                              doc.originalName
-                            ).toUpperCase() || "FILE"}
-                          </strong>
+                  <section className="student-documents__grid">
+                    {documents.map((doc) => {
+                      const id = getDocumentId(doc);
+                      const pdf = isPdf(doc);
+                      const image = isImage(doc);
+                      const previewUrl = previews[id];
 
-                          <span>
-                            {previewUrl === "" && (image || pdf)
-                              ? "Preview unavailable"
-                              : "Loading preview…"}
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                      return (
+                        <article
+                          className="student-document-card"
+                          key={id}
+                        >
+                          <div
+                            className="student-document-card__preview"
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => openDocument(doc)}
+                            onKeyDown={(event) =>
+                              handlePreviewKeyDown(event, doc)
+                            }
+                            title={`Open ${doc.originalName || "document"}`}
+                            aria-label={`Open ${
+                              doc.originalName || "document"
+                            }`}
+                          >
+                            {previewUrl && image ? (
+                              <img
+                                className="student-document-card__image"
+                                src={previewUrl}
+                                alt={
+                                  doc.originalName || "Document preview"
+                                }
+                              />
+                            ) : previewUrl && pdf ? (
+                              <iframe
+                                className="student-document-card__pdf"
+                                src={`${previewUrl}#toolbar=0&navpanes=0&scrollbar=0`}
+                                title={`${
+                                  doc.originalName || "PDF"
+                                } preview`}
+                                tabIndex={-1}
+                              />
+                            ) : (
+                              <div className="student-document-card__file-fallback">
+                                {image ? (
+                                  <FiImage />
+                                ) : pdf ? (
+                                  <FiFileText />
+                                ) : (
+                                  <FiFile />
+                                )}
 
-                    <div className="student-document-card__footer">
-                      <div className="student-document-card__details">
-                        <h2 title={doc.originalName}>
-                          {doc.originalName || "Untitled document"}
-                        </h2>
+                                <strong>
+                                  {getExtension(
+                                    doc.originalName
+                                  ).toUpperCase() || "FILE"}
+                                </strong>
 
-                        <p>
-                          {formatDate(doc.uploadedAt)}
-                          <span>•</span>
-                          {formatSize(doc.fileSize)}
-                        </p>
-                      </div>
+                                <span>
+                                  {previewUrl === "" && (image || pdf)
+                                    ? "Preview unavailable"
+                                    : "Loading preview…"}
+                                </span>
+                              </div>
+                            )}
+                          </div>
 
-                      <button
-                        type="button"
-                        className="student-document-card__download"
-                        onClick={() => downloadDocument(doc)}
-                        disabled={actionId === id}
-                        aria-label={`Download ${doc.originalName}`}
-                        title="Download document"
-                      >
-                        {actionId === id ? (
-                          <FiRefreshCw className="student-documents__spin" />
-                        ) : (
-                          <FiDownload />
-                        )}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </section>
+                          <div className="student-document-card__footer">
+                            <div className="student-document-card__details">
+                              <h2 title={doc.originalName}>
+                                {doc.originalName || "Untitled document"}
+                              </h2>
+
+                              <p>
+                                {formatDate(doc.uploadedAt)}
+                                <span>•</span>
+                                {formatSize(doc.fileSize)}
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              className="student-document-card__download"
+                              onClick={() => downloadDocument(doc)}
+                              disabled={actionId === id}
+                              aria-label={`Download ${doc.originalName}`}
+                              title="Download document"
+                            >
+                              {actionId === id ? (
+                                <FiRefreshCw className="student-documents__spin" />
+                              ) : (
+                                <FiDownload />
+                              )}
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </section>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>

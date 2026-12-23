@@ -146,6 +146,65 @@ const studentPortalService = {
     return response.data;
   },
 
+  async getMyOfficialDocuments(filters = {}, options = {}) {
+    const params = {
+      includeHistory: filters.includeHistory ? "true" : "false",
+    };
+
+    if (filters.documentType) {
+      params.documentType = String(filters.documentType).trim();
+    }
+
+    if (filters.status) {
+      params.status = String(filters.status).trim();
+    }
+
+    const response = await api.get("/student-portal/documents/official", {
+      params,
+      signal: options.signal,
+      silent: true,
+    });
+
+    return response.data;
+  },
+
+  async getMyOfficialDocument(issuanceId) {
+    const response = await api.get(
+      `/student-portal/documents/official/${encodeURIComponent(issuanceId)}`,
+      { silent: true }
+    );
+
+    return response.data;
+  },
+
+  async viewMyOfficialDocument(issuanceId) {
+    const response = await api.get(
+      `/student-portal/documents/official/${encodeURIComponent(
+        issuanceId
+      )}/view`,
+      {
+        responseType: "blob",
+        silent: true,
+      }
+    );
+
+    return response.data;
+  },
+
+  async downloadMyOfficialDocument(issuanceId) {
+    const response = await api.get(
+      `/student-portal/documents/official/${encodeURIComponent(
+        issuanceId
+      )}/download`,
+      {
+        responseType: "blob",
+        silent: true,
+      }
+    );
+
+    return response.data;
+  },
+
 
 
 

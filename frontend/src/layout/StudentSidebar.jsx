@@ -56,6 +56,11 @@ const navigation = [
     path: "/student/fees",
   },
   {
+    label: "My Documents",
+    icon: FiFileText,
+    path: "/student/documents",
+  },
+  {
     label: "Exams & Results",
     icon: FiClipboard,
     path: "/student/exams",
@@ -70,10 +75,6 @@ const navigation = [
     icon: FiFileText,
     path: "/student/admission-details",
   },
-
-  // !!!!! INSERTION START: DOCUMENTS REMOVED FROM SIDEBAR !!!!!
-  // My Documents is now available inside My Profile.
-  // !!!!! INSERTION END: DOCUMENTS REMOVED FROM SIDEBAR !!!!!
 
   { label: "Notifications", icon: FiBell, phase: 10 },
   {

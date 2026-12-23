@@ -139,6 +139,49 @@
   font-size: 11px;
 }
 
+.student-documents__tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #ffffff;
+  overflow-x: auto;
+}
+
+.student-documents__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 13px 16px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.student-documents__tab:hover {
+  color: #1d4ed8;
+}
+
+.student-documents__tab--active {
+  border-bottom-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.student-documents__uploaded-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 16px;
+}
+
 .student-documents__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -146,14 +189,14 @@
 }
 
 .student-document-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
   min-width: 0;
   overflow: hidden;
   border: 1px solid #e1e8f2;
-  border-radius: 5px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 5px;
+  border-radius: 8px;
+  background: #fff;
 }
 
 
@@ -245,16 +288,19 @@
 
 .student-document-card__footer {
   display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 15px 10px;
-    background: #e8e8e861;
-    border-top: 1px solid #ddd;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 14px 12px;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
 }
 
 .student-document-card__details {
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .student-document-card__details h2 {
@@ -382,6 +428,15 @@
 @media (max-width: 650px) {
   .student-documents {
     padding: 18px 14px 24px;
+  }
+
+  .student-documents__tabs {
+    padding: 0 12px;
+  }
+
+  .student-documents__tab {
+    padding: 11px 12px;
+    font-size: 12px;
   }
 
   .student-documents__header {
