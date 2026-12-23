@@ -37,8 +37,12 @@ import StudentFees from "./pages/student/StudentFees";
 import StudentExams from "./pages/student/StudentExams";
 import StudentCertificates from "./pages/student/StudentCertificates";
 
+//public routes
+import PublicDocumentVerificationPage from "./pages/public/PublicDocumentVerificationPage";
 import VerifyCertificate from "./pages/public/VerifyCertificate";
 import VerifyDocument from "./pages/public/VerifyDocument";
+
+
 import StudentAdmissionDetails from "./pages/student/StudentAdmissionDetails";
 import StudentDocuments from "./pages/student/StudentDocuments";
 import StudentProfile from "./pages/student/StudentProfile";
@@ -338,12 +342,15 @@ const App = () => {
         element={<VerifyCertificate />}
       />
 
-      <Route
-        path="/verify-document/:token"
-        element={<VerifyDocument />}
-      />
+      {/* Public manual document verification */}
       <Route
         path="/verify-document"
+        element={<PublicDocumentVerificationPage />}
+      />
+
+      {/* Existing QR-token verification — preserve */}
+      <Route
+        path="/verify-document/:token"
         element={<VerifyDocument />}
       />
 
