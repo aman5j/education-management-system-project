@@ -3,6 +3,13 @@ import path from "path";
 import mongoose from "mongoose";
 
 import Student from "../models/Student.js";
+import { IssuanceServiceError } from "../services/documentIssuance.service.js";
+import {
+  getStudentOfficialDocumentById,
+  getStudentOfficialDocumentPdf,
+  listStudentOfficialDocuments,
+  resolveAuthenticatedStudentContext,
+} from "../services/studentOfficialDocument.service.js";
 
 const documentsDirectory = path.resolve(
   process.cwd(),
@@ -173,3 +180,126 @@ export const viewMyDocument = (req, res, next) =>
 
 export const downloadMyDocument = (req, res, next) =>
   sendMyDocument(req, res, next, "attachment");
+
+const handleOfficialDocumentError = (res, error, next) => {
+  if (error instanceof IssuanceServiceError) {
+    const status = error.statusCode || 500;
+    const message =
+      status >= 500
+        ? "Unable to retrieve a verified copy of this document."
+        : error.message;
+
+    return fail(res, status, message);
+  }
+
+  return next(error);
+};
+
+/**
+ * GET /api/student-portal/documents/official
+ * Returns official issued documents belonging only to the authenticated student.
+ */
+export const getMyOfficialDocuments = async (req, res, next) => {
+  try {
+    const { instituteId, studentId } =
+      await resolveAuthenticatedStudentContext({
+        user: req.user,
+        institute: req.institute,
+      });
+
+    const result = await listStudentOfficialDocuments({
+      instituteId,
+      studentId,
+      documentType: req.query?.documentType,
+      status: req.query?.status,
+      includeHistory: req.query?.includeHistory,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    return handleOfficialDocumentError(res, error, next);
+  }
+};
+
+/**
+ * GET /api/student-portal/documents/official/:issuanceId
+ * Returns safe metadata for one official issuance owned by the authenticated student.
+ */
+export const getMyOfficialDocumentById = async (req, res, next) => {
+  try {
+    const { instituteId, studentId } =
+      await resolveAuthenticatedStudentContext({
+        user: req.user,
+        institute: req.institute,
+      });
+
+    const document = await getStudentOfficialDocumentById({
+      instituteId,
+      studentId,
+      issuanceId: req.params.issuanceId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        document,
+      },
+    });
+  } catch (error) {
+    return handleOfficialDocumentError(res, error, next);
+  }
+};
+
+/**
+ * Shared secure official PDF streaming response for view and download.
+ */
+const sendMyOfficialDocument = async (req, res, next, disposition) => {
+  try {
+    const { instituteId, studentId } =
+      await resolveAuthenticatedStudentContext({
+        user: req.user,
+        institute: req.institute,
+      });
+
+    const pdfResult = await getStudentOfficialDocumentPdf({
+      instituteId,
+      studentId,
+      issuanceId: req.params.issuanceId,
+    });
+
+    const safeFileName = String(pdfResult.fileName || "official-document.pdf")
+      .replace(/[\r\n"\\/]/g, "_")
+      .slice(0, 180);
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `${disposition}; filename="${safeFileName}"; filename*=UTF-8''${encodeURIComponent(
+        safeFileName
+      )}`
+    );
+
+    if (
+      Number.isFinite(Number(pdfResult.fileSizeBytes)) &&
+      Number(pdfResult.fileSizeBytes) > 0
+    ) {
+      res.setHeader("Content-Length", String(pdfResult.fileSizeBytes));
+    }
+
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    return res.status(200).end(pdfResult.buffer);
+  } catch (error) {
+    return handleOfficialDocumentError(res, error, next);
+  }
+};
+
+export const viewMyOfficialDocument = (req, res, next) =>
+  sendMyOfficialDocument(req, res, next, "inline");
+
+export const downloadMyOfficialDocument = (req, res, next) =>
+  sendMyOfficialDocument(req, res, next, "attachment");

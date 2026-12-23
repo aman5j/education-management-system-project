@@ -20,6 +20,10 @@ import {
   getMyDocuments,
   viewMyDocument,
   downloadMyDocument,
+  getMyOfficialDocuments,
+  getMyOfficialDocumentById,
+  viewMyOfficialDocument,
+  downloadMyOfficialDocument,
 } from "../controllers/studentPortalDocument.controller.js";
 
 import {
@@ -124,6 +128,25 @@ router.post(
   uploadMyProfilePhoto
 );
 
+
+// Student can access only official issued documents belonging to their own account.
+// Register /documents/official routes before /documents/:documentId routes.
+router.get("/documents/official", getMyOfficialDocuments);
+
+router.get(
+  "/documents/official/:issuanceId",
+  getMyOfficialDocumentById
+);
+
+router.get(
+  "/documents/official/:issuanceId/view",
+  viewMyOfficialDocument
+);
+
+router.get(
+  "/documents/official/:issuanceId/download",
+  downloadMyOfficialDocument
+);
 
 // Student can access only documents belonging to their own account.
 router.get("/documents", getMyDocuments);
