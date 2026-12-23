@@ -253,26 +253,34 @@ export default function PublicDocumentVerificationPage() {
                 </select>
               </div>
 
-              <div className="public-document-verification-field">
+            <div className="public-document-verification-field">
                 <label htmlFor="verification-document-number">
-                  Document / Issuance Number
+                    {documentType === "certificate"
+                    ? "Roll Number / Document Number / Issuance Number"
+                    : "Document Number / Issuance Number"}
                 </label>
 
                 <input
-                  id="verification-document-number"
-                  type="text"
-                  value={documentNumber}
-                  onChange={handleDocumentNumberChange}
-                  placeholder="Enter your official document number"
-                  autoComplete="off"
-                  maxLength={120}
-                  required
+                    id="verification-document-number"
+                    type="text"
+                    value={documentNumber}
+                    onChange={handleDocumentNumberChange}
+                    placeholder={
+                    documentType === "certificate"
+                        ? "Enter student roll number or certificate number"
+                        : "Enter official document or issuance number"
+                    }
+                    autoComplete="off"
+                    maxLength={120}
+                    required
                 />
 
                 <small>
-                  Enter the number printed on your issued document.
+                    {documentType === "certificate"
+                    ? "Enter the student's roll number or either number printed on the certificate."
+                    : "Enter either the document number or issuance number printed on your issued document."}
                 </small>
-              </div>
+            </div>
 
               <button
                 type="submit"
