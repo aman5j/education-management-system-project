@@ -769,6 +769,212 @@ const resolveUnderlyingDocument = async ({
   }
 };
 
+
+const escapeRegex = (value) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Public certificate lookup by student roll number.
+ *
+ * Only returns certificates with:
+ * - A completed certificate record.
+ * - An official Issued DocumentIssuance record.
+ * - An active DocumentVerification record.
+ * - A stored PDF whose SHA-256 integrity check passes.
+ */
+export const findVerifiedCertificatesByRollNumber = async ({
+  instituteId,
+  rollNumber,
+} = {}) => {
+  if (!mongoose.isValidObjectId(instituteId)) {
+    throw new Error("A valid institute context is required.");
+  }
+
+  const normalizedRollNumber = String(rollNumber || "").trim();
+
+  if (!normalizedRollNumber || normalizedRollNumber.length > 120) {
+    throw new Error("Please enter a valid student roll number.");
+  }
+
+  const CertificateModel = Certificate;
+  const DocumentIssuance = getDocumentIssuanceModel();
+  const DocumentVerification = getDocumentVerificationModel();
+  const DocumentIssuanceArtifact =
+    getDocumentIssuanceArtifactModel();
+
+  const rollNumberPattern = new RegExp(
+    `^${escapeRegex(normalizedRollNumber)}$`,
+    "i"
+  );
+
+  const certificates = await CertificateModel.find({
+    instituteId,
+    rollNoSnapshot: rollNumberPattern,
+    generationState: "Generated",
+    status: { $ne: "Revoked" },
+    certificateUrl: { $ne: "" },
+  })
+    .select(
+      "_id certificateNo certificateType studentNameSnapshot rollNoSnapshot courseNameSnapshot passStatusSnapshot issueDate status generationState certificateUrl"
+    )
+    .sort({ issueDate: -1, createdAt: -1 })
+    .limit(50)
+    .lean();
+
+  if (!certificates.length) {
+    return [];
+  }
+
+  const certificateById = new Map(
+    certificates.map((certificate) => [
+      String(certificate._id),
+      certificate,
+    ])
+  );
+
+  const certificateIds = certificates.map(
+    (certificate) => certificate._id
+  );
+
+  const issuances = await DocumentIssuance.find({
+    instituteId,
+    documentType: "certificate",
+    sourceModel: "Certificate",
+    sourceRecordId: { $in: certificateIds },
+    status: "Issued",
+    "artifact.storageStatus": "Stored",
+  })
+    .select(
+      "_id instituteId documentType sourceModel sourceRecordId sourceDocumentNumber issuanceNumber status issuedAt artifact"
+    )
+    .sort({ issuedAt: -1, issuanceSequence: -1 })
+    .limit(50)
+    .lean();
+
+  if (!issuances.length) {
+    return [];
+  }
+
+  const issuanceIds = issuances.map((item) => item._id);
+
+  const [verificationRecords, artifacts] = await Promise.all([
+    DocumentVerification.find({
+      instituteId,
+      documentType: "certificate",
+      documentModel: "Certificate",
+      documentId: { $in: certificateIds },
+      issuanceId: { $in: issuanceIds },
+      status: "Active",
+    })
+      .select("documentId issuanceId status")
+      .lean(),
+
+    DocumentIssuanceArtifact.find({
+      instituteId,
+      issuanceId: { $in: issuanceIds },
+    })
+      .select(
+        "+pdfData instituteId issuanceId sha256Checksum fileSizeBytes mimeType"
+      )
+      .lean(),
+  ]);
+
+  const verificationByIssuanceId = new Map(
+    verificationRecords.map((record) => [
+      String(record.issuanceId),
+      record,
+    ])
+  );
+
+  const artifactByIssuanceId = new Map(
+    artifacts.map((artifact) => [
+      String(artifact.issuanceId),
+      artifact,
+    ])
+  );
+
+  const results = [];
+
+  for (const issuance of issuances) {
+    const certificate = certificateById.get(
+      String(issuance.sourceRecordId)
+    );
+
+    if (!certificate) continue;
+
+    // Ensure the issuance and certificate are linked correctly.
+    if (
+      issuance.documentType !== "certificate" ||
+      issuance.sourceModel !== "Certificate" ||
+      String(issuance.sourceRecordId) !== String(certificate._id) ||
+      issuance.status !== "Issued"
+    ) {
+      continue;
+    }
+
+    const verification = verificationByIssuanceId.get(
+      String(issuance._id)
+    );
+
+    if (
+      !verification ||
+      verification.status !== "Active" ||
+      String(verification.documentId) !== String(certificate._id)
+    ) {
+      continue;
+    }
+
+    const artifact = artifactByIssuanceId.get(
+      String(issuance._id)
+    );
+
+    if (
+      !artifact ||
+      !artifact.pdfData ||
+      !issuance.artifact?.sha256Checksum ||
+      artifact.sha256Checksum !== issuance.artifact.sha256Checksum ||
+      artifact.fileSizeBytes !== issuance.artifact.fileSizeBytes
+    ) {
+      continue;
+    }
+
+    try {
+      verifyDocumentIssuancePdfIntegrity({
+        buffer: artifact.pdfData,
+        expectedChecksum: issuance.artifact.sha256Checksum,
+        expectedSizeBytes: issuance.artifact.fileSizeBytes,
+      });
+    } catch {
+      // A failed integrity check must never be reported as verified.
+      continue;
+    }
+
+    results.push({
+      valid: true,
+      state: "VERIFIED",
+      documentType: "certificate",
+      documentNumber:
+        issuance.sourceDocumentNumber ||
+        certificate.certificateNo ||
+        "",
+      issuanceNumber: issuance.issuanceNumber || "",
+      issueDate: issuance.issuedAt || certificate.issueDate || null,
+      certificateType: certificate.certificateType || "",
+      documentStatus: "Issued",
+      summary: {
+        studentName: certificate.studentNameSnapshot || "",
+        courseName: certificate.courseNameSnapshot || "",
+        result: certificate.passStatusSnapshot || "",
+      },
+      message:
+        "This certificate is verified against the issuing institute's official records.",
+    });
+  }
+
+  return results;
+};
+
+
 export const verifyPublicDocumentToken = async (token) => {
   const parsed = verifySignedVerificationToken(token);
 
@@ -1285,3 +1491,5 @@ export const verifyPublicDocumentToken = async (token) => {
     },
   };
 };
+
+
