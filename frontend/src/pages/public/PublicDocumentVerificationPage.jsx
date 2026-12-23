@@ -15,7 +15,7 @@ import instituteSettingsService from "../../services/instituteSettingsService";
 import contactUsService from "../../services/contactUsService";
 import {
   lookupCertificatesByRollNumber,
-  lookupPublicDocumentByNumber,
+  lookupPublicDocumentByIssuanceNumber,
 } from "../../services/documentVerificationService";
 
 import { getAssetUrl } from "../../utils/assetUrl";
@@ -41,15 +41,7 @@ const CERTIFICATE_LOOKUP_MODES = [
     inputLabel: "Student Roll Number",
     placeholder: "Enter student roll number",
     helper:
-      "Displays all officially issued and verified certificates matching this roll number.",
-  },
-  {
-    value: "documentNumber",
-    label: "Document Number",
-    inputLabel: "Certificate Document Number",
-    placeholder: "Enter certificate document number",
-    helper:
-      "Enter the certificate number printed on your official certificate.",
+      "Enter the student's roll number to find their certificates.",
   },
   {
     value: "issuanceNumber",
@@ -57,7 +49,7 @@ const CERTIFICATE_LOOKUP_MODES = [
     inputLabel: "Certificate Issuance Number",
     placeholder: "Enter certificate issuance number",
     helper:
-      "Enter the unique issuance number printed on your official certificate.",
+      "Enter the unique issuance number printed on your certificate.",
   },
 ];
 
@@ -210,10 +202,10 @@ export default function PublicDocumentVerificationPage() {
           ? await lookupCertificatesByRollNumber(value, {
               signal: controller.signal,
             })
-          : await lookupPublicDocumentByNumber(
+          : await lookupPublicDocumentByIssuanceNumber(
               {
                 documentType: type,
-                documentNumber: value,
+                issuanceNumber: value,
               },
               { signal: controller.signal }
             );
@@ -278,18 +270,11 @@ export default function PublicDocumentVerificationPage() {
         setValidationError("Please enter a student roll number.");
       } else if (
         documentType === "certificate" &&
-        certificateLookupMode === "documentNumber"
-      ) {
-        setValidationError("Please enter the certificate document number.");
-      } else if (
-        documentType === "certificate" &&
         certificateLookupMode === "issuanceNumber"
       ) {
         setValidationError("Please enter the certificate issuance number.");
       } else {
-        setValidationError(
-          "Please enter your official document number or issuance number."
-        );
+        setValidationError("Please enter your official issuance number.");
       }
       inputRef.current?.focus();
       return;
@@ -303,7 +288,7 @@ export default function PublicDocumentVerificationPage() {
 
     executeLookup({
       type: documentType,
-      mode: documentType === "certificate" ? certificateLookupMode : "documentNumber",
+      mode: documentType === "certificate" ? certificateLookupMode : "issuanceNumber",
       value: normalizedValue,
     });
   };
@@ -324,7 +309,7 @@ export default function PublicDocumentVerificationPage() {
     const nextType = event.target.value;
     setDocumentType(nextType);
     if (nextType !== "certificate") {
-      setCertificateLookupMode("documentNumber");
+      setCertificateLookupMode("issuanceNumber");
     } else {
       setCertificateLookupMode("rollNumber");
     }
@@ -354,15 +339,15 @@ export default function PublicDocumentVerificationPage() {
 
   const inputLabel = isCertificate
     ? activeCertificateMode.inputLabel
-    : "Document Number / Issuance Number";
+    : "Issuance Number";
 
   const inputPlaceholder = isCertificate
     ? activeCertificateMode.placeholder
-    : "Enter official document or issuance number";
+    : "Enter official issuance number";
 
   const inputHelper = isCertificate
     ? activeCertificateMode.helper
-    : "Enter either the document number or issuance number printed on your issued document.";
+    : "Enter the unique issuance number printed on your issued document.";
 
   const socialLinks = Array.isArray(headerSettings.socialLinks)
     ? headerSettings.socialLinks

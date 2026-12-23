@@ -8,7 +8,7 @@ import {
 
 import {
   lookupCertificatesByRollNumber,
-  lookupPublicDocumentByNumber,
+  lookupPublicDocumentByIssuanceNumber,
 } from "../controllers/publicCertificateLookup.controller.js";
 
 const router = express.Router();
@@ -37,10 +37,12 @@ router.post(
   lookupCertificatesByRollNumber
 );
 
+// Public issuance verification using the unique issuance number only.
+// Institute is resolved from trusted domain context, never from request data.
 router.post(
-  "/lookup/by-document-number",
+  "/lookup/by-issuance-number",
   certificateLookupLimiter,
-  lookupPublicDocumentByNumber
+  lookupPublicDocumentByIssuanceNumber
 );
 
 export default router;

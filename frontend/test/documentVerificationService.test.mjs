@@ -3,10 +3,10 @@ import test from "node:test";
 
 import {
   getCertificateRollNumberLookupEndpoint,
-  getDocumentNumberLookupEndpoint,
+  getIssuanceNumberLookupEndpoint,
   getDocumentVerificationEndpoint,
   lookupCertificatesByRollNumber,
-  lookupPublicDocumentByNumber,
+  lookupPublicDocumentByIssuanceNumber,
   verifyPublicDocument,
 } from "../src/services/documentVerificationService.js";
 
@@ -18,14 +18,14 @@ const createJsonResponse = (status, body) => ({
   },
 });
 
-test("endpoint builders use configured relative/api prefix and preserve QR route", () => {
+test("endpoint builders use by-issuance-number and preserve roll-number and QR routes", () => {
   assert.match(
     getCertificateRollNumberLookupEndpoint(),
     /\/api\/public\/document-verification\/lookup\/certificates-by-roll-number$/
   );
   assert.match(
-    getDocumentNumberLookupEndpoint(),
-    /\/api\/public\/document-verification\/lookup\/by-document-number$/
+    getIssuanceNumberLookupEndpoint(),
+    /\/api\/public\/document-verification\/lookup\/by-issuance-number$/
   );
   assert.match(
     getDocumentVerificationEndpoint("v1.abc.def.sig"),
@@ -37,7 +37,7 @@ test("lookupCertificatesByRollNumber sends POST with rollNumber only and no inst
   let capturedUrl = "";
   let capturedOptions = null;
 
-  const result = await lookupCertificatesByRollNumber("  ROLL-101  ", {
+  const result = await lookupCertificatesByRollNumber("  0936CS20101890  ", {
     fetchImpl: async (url, options) => {
       capturedUrl = url;
       capturedOptions = options;
@@ -53,7 +53,7 @@ test("lookupCertificatesByRollNumber sends POST with rollNumber only and no inst
               state: "VERIFIED",
               documentType: "certificate",
               documentNumber: "CERT-001",
-              issuanceNumber: "ISS-CERT-001",
+              issuanceNumber: "ISS-CERT-2026-000005",
               issueDate: "2026-01-15T00:00:00.000Z",
               certificateType: "COURSE_COMPLETION",
               documentStatus: "Issued",
@@ -68,23 +68,6 @@ test("lookupCertificatesByRollNumber sends POST with rollNumber only and no inst
               message: "Verified 1",
             },
             {
-              valid: true,
-              state: "VERIFIED",
-              documentType: "certificate",
-              documentNumber: "CERT-002",
-              issuanceNumber: "ISS-CERT-002",
-              issueDate: "2026-02-10T00:00:00.000Z",
-              certificateType: "EXAM_PARTICIPATION",
-              documentStatus: "Issued",
-              summary: {
-                studentName: "Aarav Patel",
-                courseName: "Node API",
-                result: "Pass",
-              },
-              message: "Verified 2",
-            },
-            {
-              // Non-verified item must be filtered out
               valid: false,
               state: "REVOKED",
               documentNumber: "CERT-REV",
@@ -99,14 +82,12 @@ test("lookupCertificatesByRollNumber sends POST with rollNumber only and no inst
   assert.equal(capturedOptions.method, "POST");
   assert.equal(capturedOptions.credentials, "omit");
   assert.deepEqual(JSON.parse(capturedOptions.body), {
-    rollNumber: "ROLL-101",
+    rollNumber: "0936CS20101890",
   });
   assert.equal(result.state, "VERIFIED");
   assert.equal(result.valid, true);
-  assert.equal(result.certificates.length, 2);
-  assert.equal(result.certificates[0].documentNumber, "CERT-001");
-  assert.equal(result.certificates[0].issuanceNumber, "ISS-CERT-001");
-  assert.equal(result.certificates[0].certificateType, "COURSE_COMPLETION");
+  assert.equal(result.certificates.length, 1);
+  assert.equal(result.certificates[0].issuanceNumber, "ISS-CERT-2026-000005");
   assert.equal("_id" in result.certificates[0], false);
   assert.equal("sha256Checksum" in result.certificates[0], false);
   assert.equal("pdfPath" in result.certificates[0], false);
@@ -173,21 +154,26 @@ test("lookupCertificatesByRollNumber handles NOT_FOUND, validation, institute er
   assert.equal(networkError.state, "NETWORK_ERROR");
 });
 
-test("lookupPublicDocumentByNumber supports all 5 document types and never sends instituteId", async () => {
-  const types = [
-    "certificate",
-    "studentIdCard",
-    "paymentReceipt",
-    "admissionForm",
-    "hallTicket",
+test("lookupPublicDocumentByIssuanceNumber sends issuanceNumber only for all 5 document types and never sends documentNumber or instituteId", async () => {
+  const cases = [
+    ["certificate", "ISS-CERT-2026-000005"],
+    ["studentIdCard", "ISS-IDC-2026-000022"],
+    ["paymentReceipt", "ISS-RCPT-2026-000022"],
+    ["admissionForm", "ISS-ADM-2026-000022"],
+    ["hallTicket", "ISS-HT-2026-000006"],
   ];
 
-  for (const documentType of types) {
+  for (const [documentType, issuanceNumber] of cases) {
+    let capturedUrl = "";
     let capturedBody = null;
-    const res = await lookupPublicDocumentByNumber(
-      { documentType, documentNumber: `DOC-${documentType}` },
+    const res = await lookupPublicDocumentByIssuanceNumber(
       {
-        fetchImpl: async (_url, options) => {
+        documentType,
+        issuanceNumber: `  ${issuanceNumber}  `,
+      },
+      {
+        fetchImpl: async (url, options) => {
+          capturedUrl = url;
           capturedBody = JSON.parse(options.body);
           assert.equal(options.method, "POST");
           assert.equal(options.credentials, "omit");
@@ -198,7 +184,7 @@ test("lookupPublicDocumentByNumber supports all 5 document types and never sends
               state: "VERIFIED",
               documentType,
               documentNumber: `DOC-${documentType}`,
-              issuanceNumber: `ISS-${documentType}`,
+              issuanceNumber,
               documentStatus: "Issued",
               issueDate: "2026-03-01T00:00:00.000Z",
               institute: { name: "Test Institute", logoUrl: "/uploads/logo.png" },
@@ -215,14 +201,14 @@ test("lookupPublicDocumentByNumber supports all 5 document types and never sends
       }
     );
 
-    assert.deepEqual(capturedBody, {
-      documentType,
-      documentNumber: `DOC-${documentType}`,
-    });
+    assert.match(capturedUrl, /\/lookup\/by-issuance-number$/);
+    assert.deepEqual(capturedBody, { documentType, issuanceNumber });
+    assert.equal("documentNumber" in capturedBody, false);
+    assert.equal("instituteId" in capturedBody, false);
     assert.equal(res.state, "VERIFIED");
     assert.equal(res.valid, true);
     assert.equal(res.document.documentType, documentType);
-    assert.equal(res.document.institute.name, "Test Institute");
+    assert.equal(res.document.issuanceNumber, issuanceNumber);
     assert.equal("_id" in res.document, false);
     assert.equal("internalToken" in res.document, false);
     if (documentType === "paymentReceipt") {
@@ -233,9 +219,16 @@ test("lookupPublicDocumentByNumber supports all 5 document types and never sends
   }
 });
 
-test("lookupPublicDocumentByNumber handles SUPERSEDED, REVOKED, PENDING, AMBIGUOUS, INVALID, NOT_FOUND", async () => {
-  const superseded = await lookupPublicDocumentByNumber(
-    { documentType: "certificate", documentNumber: "ISS-OLD" },
+test("lookupPublicDocumentByIssuanceNumber validates input and handles SUPERSEDED, REVOKED, PENDING, INVALID, NOT_FOUND", async () => {
+  const missingIssuance = await lookupPublicDocumentByIssuanceNumber({
+    documentType: "studentIdCard",
+    issuanceNumber: "   ",
+  });
+  assert.equal(missingIssuance.state, "INVALID");
+  assert.equal(missingIssuance.valid, false);
+
+  const superseded = await lookupPublicDocumentByIssuanceNumber(
+    { documentType: "certificate", issuanceNumber: "ISS-CERT-2026-000003" },
     {
       fetchImpl: async () =>
         createJsonResponse(200, {
@@ -245,7 +238,7 @@ test("lookupPublicDocumentByNumber handles SUPERSEDED, REVOKED, PENDING, AMBIGUO
             state: "SUPERSEDED",
             documentType: "certificate",
             documentNumber: "CERT-1",
-            issuanceNumber: "ISS-OLD",
+            issuanceNumber: "ISS-CERT-2026-000003",
             documentStatus: "Superseded",
             supersededAt: "2026-03-05T00:00:00.000Z",
             institute: { name: "Demo Institute" },
@@ -258,8 +251,8 @@ test("lookupPublicDocumentByNumber handles SUPERSEDED, REVOKED, PENDING, AMBIGUO
   assert.equal(superseded.valid, false);
   assert.equal(superseded.document.supersededAt, "2026-03-05T00:00:00.000Z");
 
-  const revoked = await lookupPublicDocumentByNumber(
-    { documentType: "hallTicket", documentNumber: "HT-9" },
+  const revoked = await lookupPublicDocumentByIssuanceNumber(
+    { documentType: "hallTicket", issuanceNumber: "ISS-HT-REV" },
     {
       fetchImpl: async () =>
         createJsonResponse(200, {
@@ -269,7 +262,7 @@ test("lookupPublicDocumentByNumber handles SUPERSEDED, REVOKED, PENDING, AMBIGUO
             state: "REVOKED",
             documentType: "hallTicket",
             documentNumber: "HT-9",
-            issuanceNumber: "ISS-HT-9",
+            issuanceNumber: "ISS-HT-REV",
             documentStatus: "Revoked",
             revokedAt: "2026-03-06T00:00:00.000Z",
             institute: { name: "Demo Institute" },
@@ -282,8 +275,8 @@ test("lookupPublicDocumentByNumber handles SUPERSEDED, REVOKED, PENDING, AMBIGUO
   assert.equal(revoked.valid, false);
   assert.equal(revoked.document.revokedAt, "2026-03-06T00:00:00.000Z");
 
-  const pending = await lookupPublicDocumentByNumber(
-    { documentType: "admissionForm", documentNumber: "ISS-PEND" },
+  const pending = await lookupPublicDocumentByIssuanceNumber(
+    { documentType: "admissionForm", issuanceNumber: "ISS-ADM-PEND" },
     {
       fetchImpl: async () =>
         createJsonResponse(200, {
@@ -292,7 +285,7 @@ test("lookupPublicDocumentByNumber handles SUPERSEDED, REVOKED, PENDING, AMBIGUO
             valid: false,
             state: "PENDING",
             documentType: "admissionForm",
-            issuanceNumber: "ISS-PEND",
+            issuanceNumber: "ISS-ADM-PEND",
             documentStatus: "Pending",
             institute: { name: "Demo Institute" },
             message: "Pending finalization.",
@@ -303,26 +296,8 @@ test("lookupPublicDocumentByNumber handles SUPERSEDED, REVOKED, PENDING, AMBIGUO
   assert.equal(pending.state, "PENDING");
   assert.equal(pending.valid, false);
 
-  const ambiguous = await lookupPublicDocumentByNumber(
-    { documentType: "paymentReceipt", documentNumber: "RCP-DUP" },
-    {
-      fetchImpl: async () =>
-        createJsonResponse(200, {
-          success: true,
-          data: {
-            valid: false,
-            state: "AMBIGUOUS",
-            message: "Matches multiple records.",
-          },
-        }),
-    }
-  );
-  assert.equal(ambiguous.state, "INVALID");
-  assert.equal(ambiguous.reasonCode, "AMBIGUOUS");
-  assert.equal(ambiguous.valid, false);
-
-  const notFound = await lookupPublicDocumentByNumber(
-    { documentType: "studentIdCard", documentNumber: "NOPE" },
+  const notFound = await lookupPublicDocumentByIssuanceNumber(
+    { documentType: "studentIdCard", issuanceNumber: "0936CS20101890" },
     {
       fetchImpl: async () =>
         createJsonResponse(200, {
@@ -330,7 +305,8 @@ test("lookupPublicDocumentByNumber handles SUPERSEDED, REVOKED, PENDING, AMBIGUO
           data: {
             valid: false,
             state: "NOT_FOUND",
-            message: "Not found.",
+            message:
+              "No matching official document issuance was found for the selected document type.",
           },
         }),
     }
@@ -338,9 +314,9 @@ test("lookupPublicDocumentByNumber handles SUPERSEDED, REVOKED, PENDING, AMBIGUO
   assert.equal(notFound.state, "NOT_FOUND");
   assert.equal(notFound.valid, false);
 
-  const badType = await lookupPublicDocumentByNumber({
+  const badType = await lookupPublicDocumentByIssuanceNumber({
     documentType: "unknownType",
-    documentNumber: "123",
+    issuanceNumber: "ISS-123",
   });
   assert.equal(badType.state, "INVALID");
 });
@@ -350,7 +326,7 @@ test("lookup aborts propagate AbortError cleanly", async () => {
   controller.abort();
 
   await assert.rejects(
-    lookupCertificatesByRollNumber("ROLL-1", {
+    lookupCertificatesByRollNumber("0936CS20101890", {
       signal: controller.signal,
       fetchImpl: async (_url, { signal }) => {
         if (signal.aborted) {

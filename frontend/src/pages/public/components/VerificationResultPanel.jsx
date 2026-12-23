@@ -509,7 +509,7 @@ export default function VerificationResultPanel({
             <strong>No Matching Record Found</strong>
             <span>
               {message ||
-                "No officially issued and verifiable record was found matching your search. Please double-check the document type and number."}
+                "No officially issued and verifiable record was found matching your search. Please double-check the document type and issuance number."}
             </span>
           </div>
         </div>

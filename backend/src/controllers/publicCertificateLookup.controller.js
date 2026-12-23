@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 
 import {
   findVerifiedCertificatesByRollNumber,
-  verifyPublicDocumentByNumber,
+  verifyPublicDocumentByIssuanceNumber,
 } from "../services/documentVerification.service.js";
 
 
@@ -122,7 +122,7 @@ export const lookupCertificatesByRollNumber = async (
 
 
 
-export const lookupPublicDocumentByNumber = async (
+export const lookupPublicDocumentByIssuanceNumber = async (
   req,
   res,
   next
@@ -132,23 +132,23 @@ export const lookupPublicDocumentByNumber = async (
       req.body?.documentType || ""
     ).trim();
 
-    const documentNumber = String(
-      req.body?.documentNumber || ""
+    const issuanceNumber = String(
+      req.body?.issuanceNumber || ""
     ).trim();
 
-    if (!documentType || !documentNumber) {
+    if (!documentType || !issuanceNumber) {
       return res.status(400).json({
         success: false,
-        message: "Document type and document number are required.",
+        message: "Document type and issuance number are required.",
       });
     }
 
     const institute = await resolvePublicLookupInstitute(req);
 
-    const result = await verifyPublicDocumentByNumber({
+    const result = await verifyPublicDocumentByIssuanceNumber({
       instituteId: institute._id,
       documentType,
-      documentNumber,
+      issuanceNumber,
     });
 
     return res.status(result.httpStatus).json({

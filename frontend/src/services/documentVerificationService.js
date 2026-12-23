@@ -15,8 +15,8 @@ export const getDocumentVerificationEndpoint = (token) =>
 export const getCertificateRollNumberLookupEndpoint = () =>
   `${getApiBaseUrl()}/public/document-verification/lookup/certificates-by-roll-number`;
 
-export const getDocumentNumberLookupEndpoint = () =>
-  `${getApiBaseUrl()}/public/document-verification/lookup/by-document-number`;
+export const getIssuanceNumberLookupEndpoint = () =>
+  `${getApiBaseUrl()}/public/document-verification/lookup/by-issuance-number`;
 
 export const LOOKUP_DOCUMENT_TYPES = Object.freeze([
   "certificate",
@@ -561,12 +561,12 @@ export const lookupCertificatesByRollNumber = async (
   };
 };
 
-export const lookupPublicDocumentByNumber = async (
-  { documentType, documentNumber } = {},
+export const lookupPublicDocumentByIssuanceNumber = async (
+  { documentType, issuanceNumber } = {},
   { signal, fetchImpl = globalThis.fetch } = {}
 ) => {
   const normalizedType = String(documentType || "").trim();
-  const normalizedNumber = String(documentNumber || "").trim();
+  const normalizedIssuanceNumber = String(issuanceNumber || "").trim();
 
   if (!LOOKUP_DOCUMENT_TYPES.includes(normalizedType)) {
     return {
@@ -577,29 +577,29 @@ export const lookupPublicDocumentByNumber = async (
     };
   }
 
-  if (!normalizedNumber) {
+  if (!normalizedIssuanceNumber) {
     return {
       state: "INVALID",
       valid: false,
       document: null,
-      message: "Please enter the document number or issuance number.",
+      message: "Please enter the issuance number.",
     };
   }
 
-  if (normalizedNumber.length > 120) {
+  if (normalizedIssuanceNumber.length > 120) {
     return {
       state: "INVALID",
       valid: false,
       document: null,
-      message: "Document or issuance number must be 120 characters or fewer.",
+      message: "Issuance number must be 120 characters or fewer.",
     };
   }
 
   const request = await postJsonLookup(
-    getDocumentNumberLookupEndpoint(),
+    getIssuanceNumberLookupEndpoint(),
     {
       documentType: normalizedType,
-      documentNumber: normalizedNumber,
+      issuanceNumber: normalizedIssuanceNumber,
     },
     { signal, fetchImpl }
   );
@@ -691,19 +691,6 @@ export const lookupPublicDocumentByNumber = async (
         payload?.message ||
         "This document issuance is still pending finalization.",
       document: sanitizeDocumentRecord(data, { fallbackStatus: "Pending" }),
-    };
-  }
-
-  if (rawState === "AMBIGUOUS" && data?.valid === false) {
-    return {
-      state: "INVALID",
-      reasonCode: "AMBIGUOUS",
-      valid: false,
-      message:
-        data.message ||
-        payload?.message ||
-        "This document number matches multiple records. Please use the unique issuance number printed on your document.",
-      document: null,
     };
   }
 
