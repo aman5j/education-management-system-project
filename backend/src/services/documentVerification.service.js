@@ -1493,3 +1493,125 @@ export const verifyPublicDocumentToken = async (token) => {
 };
 
 
+
+/**
+ * Public manual verification using a document number or issuance number.
+ * The institute must be resolved from trusted hostname context by the controller.
+ */
+export const verifyPublicDocumentByNumber = async ({
+  instituteId,
+  documentType,
+  documentNumber,
+} = {}) => {
+  if (!mongoose.isValidObjectId(instituteId)) {
+    throw new Error("A valid institute context is required.");
+  }
+
+  if (!ISSUANCE_VERIFICATION_DOCUMENT_TYPES.includes(documentType)) {
+    return {
+      httpStatus: 400,
+      success: false,
+      data: {
+        valid: false,
+        state: "INVALID",
+        message: "Unsupported document type.",
+      },
+    };
+  }
+
+  const normalizedNumber = String(documentNumber || "").trim();
+
+  if (!normalizedNumber || normalizedNumber.length > 120) {
+    return {
+      httpStatus: 400,
+      success: false,
+      data: {
+        valid: false,
+        state: "INVALID",
+        message: "Enter a valid document or issuance number.",
+      },
+    };
+  }
+
+  const DocumentIssuance = getDocumentIssuanceModel();
+
+  const exactPattern = new RegExp(
+    `^${escapeRegex(normalizedNumber)}$`,
+    "i"
+  );
+
+  // An issuance number identifies one particular issuance version.
+  let issuance = await DocumentIssuance.findOne({
+    instituteId,
+    documentType,
+    issuanceNumber: exactPattern,
+  }).lean();
+
+  // Otherwise, search by the original document number.
+  if (!issuance) {
+    const matches = await DocumentIssuance.find({
+      instituteId,
+      documentType,
+      sourceDocumentNumber: exactPattern,
+    })
+      .sort({ issuanceSequence: -1, issuedAt: -1 })
+      .limit(50)
+      .lean();
+
+    if (matches.length) {
+      const sourceIds = new Set(
+        matches.map((item) => String(item.sourceRecordId))
+      );
+
+      // A document number matching multiple original documents is ambiguous.
+      if (sourceIds.size > 1) {
+        return {
+          httpStatus: 200,
+          success: true,
+          data: {
+            valid: false,
+            state: "AMBIGUOUS",
+            message:
+              "This document number matches multiple records. Please use the unique issuance number printed on your document.",
+          },
+        };
+      }
+
+      // For a reissued document number, check its latest issuance.
+      issuance = matches[0];
+    }
+  }
+
+  if (!issuance) {
+    return {
+      httpStatus: 200,
+      success: true,
+      data: {
+        valid: false,
+        state: "NOT_FOUND",
+        message:
+          "No matching official document issuance was found for the selected document type.",
+      },
+    };
+  }
+
+  // Reconstruct the same deterministic token used by official issuance.
+  // The token is used internally and is never returned by this endpoint.
+  const signingSecret = getOfficialIssuanceSigningSecret();
+
+  const opaqueSecret = deriveIssuanceOpaqueSecret({
+    instituteId,
+    issuanceId: issuance._id,
+    documentType: issuance.documentType,
+    sourceRecordId: issuance.sourceRecordId,
+    signingSecret,
+  });
+
+  const token = signVerificationToken(
+    instituteId,
+    opaqueSecret,
+    signingSecret
+  );
+
+  return verifyPublicDocumentToken(token);
+};

@@ -17,6 +17,11 @@ import {
   getPlatformConnection,
 } from "../config/platformDb.js";
 
+import {
+  findVerifiedCertificatesByRollNumber,
+  verifyPublicDocumentByNumber,
+} from "../services/documentVerification.service.js";
+
 import getInstituteModel from "../models/Institute.js";
 
 const resolvePublicLookupInstitute = async (req) => {
@@ -111,6 +116,48 @@ export const lookupCertificatesByRollNumber = async (
         message:
           "Matching certificates were checked against official institute issuance records.",
       },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+
+
+
+export const lookupPublicDocumentByNumber = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const documentType = String(
+      req.body?.documentType || ""
+    ).trim();
+
+    const documentNumber = String(
+      req.body?.documentNumber || ""
+    ).trim();
+
+    if (!documentType || !documentNumber) {
+      return res.status(400).json({
+        success: false,
+        message: "Document type and document number are required.",
+      });
+    }
+
+    const institute = await resolvePublicLookupInstitute(req);
+
+    const result = await verifyPublicDocumentByNumber({
+      instituteId: institute._id,
+      documentType,
+      documentNumber,
+    });
+
+    return res.status(result.httpStatus).json({
+      success: result.success,
+      message: result.data?.message || "",
+      data: result.data,
     });
   } catch (error) {
     return next(error);

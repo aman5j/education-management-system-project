@@ -8,6 +8,7 @@ import {
 
 import {
   lookupCertificatesByRollNumber,
+  lookupPublicDocumentByNumber,
 } from "../controllers/publicCertificateLookup.controller.js";
 
 const router = express.Router();
@@ -34,6 +35,12 @@ router.post(
   "/lookup/certificates-by-roll-number",
   certificateLookupLimiter,
   lookupCertificatesByRollNumber
+);
+
+router.post(
+  "/lookup/by-document-number",
+  certificateLookupLimiter,
+  lookupPublicDocumentByNumber
 );
 
 export default router;
