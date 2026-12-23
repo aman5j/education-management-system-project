@@ -115,6 +115,9 @@ const request = async (
   { token, method = "GET", body, headers = {}, includeOrigin = true } = {}
 ) => {
   const reqHeaders = { ...headers };
+  if (institute?.domain) {
+    reqHeaders.host = institute.domain;
+  }
   if (includeOrigin && institute?.domain) {
     reqHeaders.origin = `http://${institute.domain}`;
   }
@@ -122,33 +125,53 @@ const request = async (
 
   let payload;
   if (body instanceof FormData) {
-    payload = body;
+    const serialized = new Response(body);
+    reqHeaders["content-type"] = serialized.headers.get("content-type");
+    payload = Buffer.from(await serialized.arrayBuffer());
+    reqHeaders["content-length"] = payload.length;
   } else if (body !== undefined) {
     reqHeaders["content-type"] = "application/json";
-    payload = JSON.stringify(body);
+    payload = Buffer.from(JSON.stringify(body), "utf8");
+    reqHeaders["content-length"] = payload.length;
   }
 
-  const fetchOptions = {
-    method,
-    headers: reqHeaders,
-  };
-  if (payload !== undefined) {
-    fetchOptions.body = payload;
-  }
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: server.address().port,
+        path: route,
+        method,
+        headers: reqHeaders,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const buffer = Buffer.concat(chunks);
+          const contentType = res.headers["content-type"] || "";
+          let data;
+          if (contentType.includes("application/json")) {
+            try {
+              data = JSON.parse(buffer.toString("utf8"));
+            } catch {
+              data = buffer.toString("utf8");
+            }
+          } else if (contentType.includes("application/pdf")) {
+            data = buffer;
+          } else {
+            data = buffer.toString("utf8");
+          }
 
-  const response = await fetch(`${baseUrl}${route}`, fetchOptions);
+          resolve({ status: res.statusCode, data });
+        });
+      }
+    );
 
-  const contentType = response.headers.get("content-type") || "";
-  let data;
-  if (contentType.includes("application/json")) {
-    data = await response.json();
-  } else if (contentType.includes("application/pdf")) {
-    data = Buffer.from(await response.arrayBuffer());
-  } else {
-    data = await response.text();
-  }
-
-  return { status: response.status, data };
+    req.on("error", reject);
+    if (payload !== undefined) req.write(payload);
+    req.end();
+  });
 };
 
 const uploadPdf = async (institute, token, issuanceId, pdfBuffer) => {
@@ -198,6 +221,10 @@ const createTenantBundle = async (key) => {
     contactEmail: `${key}-${runId}@test.invalid`,
     databaseName: `reusable-${key}-${runId}`,
     domain: `${key}-${domainRunId}.test.invalid`,
+    domainVerificationStatus: "verified",
+    domainRoutingStatus: "verified",
+    domainSslStatus: "active",
+    domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",
   });

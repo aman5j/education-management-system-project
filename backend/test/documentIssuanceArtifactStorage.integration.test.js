@@ -63,46 +63,88 @@ let tokenA;
 let tokenB;
 let studentTokenA;
 
+const toFetchHeaders = (nodeHeaders = {}) => {
+  const result = new Headers();
+  for (const [key, value] of Object.entries(nodeHeaders)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) result.append(key, String(item));
+    } else {
+      result.set(key, String(value));
+    }
+  }
+  return result;
+};
+
 const request = async (
   institute,
   route,
   { token, method = "GET", body, headers = {} } = {}
 ) => {
   const reqHeaders = {
-    origin: `http://${institute.domain}`,
+    ...(institute?.domain
+      ? {
+          host: institute.domain,
+          origin: `http://${institute.domain}`,
+        }
+      : {}),
     ...headers,
   };
   if (token) reqHeaders.authorization = `Bearer ${token}`;
 
   let payload;
   if (body instanceof FormData) {
-    payload = body;
+    const serialized = new Response(body);
+    reqHeaders["content-type"] = serialized.headers.get("content-type");
+    payload = Buffer.from(await serialized.arrayBuffer());
+    reqHeaders["content-length"] = payload.length;
   } else if (body !== undefined) {
     reqHeaders["content-type"] = "application/json";
-    payload = JSON.stringify(body);
+    payload = Buffer.from(JSON.stringify(body), "utf8");
+    reqHeaders["content-length"] = payload.length;
   }
 
-  const response = await fetch(`${baseUrl}${route}`, {
-    method,
-    headers: reqHeaders,
-    body: payload,
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: server.address().port,
+        path: route,
+        method,
+        headers: reqHeaders,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const buffer = Buffer.concat(chunks);
+          const contentType = res.headers["content-type"] || "";
+          let data;
+          if (contentType.includes("application/pdf")) {
+            data = buffer;
+          } else if (contentType.includes("application/json")) {
+            try {
+              data = JSON.parse(buffer.toString("utf8"));
+            } catch {
+              data = buffer.toString("utf8");
+            }
+          } else {
+            data = buffer.toString("utf8");
+          }
+
+          resolve({
+            status: res.statusCode,
+            headers: toFetchHeaders(res.headers),
+            data,
+          });
+        });
+      }
+    );
+
+    req.on("error", reject);
+    if (payload !== undefined) req.write(payload);
+    req.end();
   });
-
-  const contentType = response.headers.get("content-type") || "";
-  let data;
-  if (contentType.includes("application/pdf")) {
-    data = Buffer.from(await response.arrayBuffer());
-  } else if (contentType.includes("application/json")) {
-    data = await response.json();
-  } else {
-    data = await response.text();
-  }
-
-  return {
-    status: response.status,
-    headers: response.headers,
-    data,
-  };
 };
 
 const createPdfFormData = ({
@@ -128,6 +170,10 @@ const createTenantBundle = async (key) => {
     contactEmail: `${key}-${runId}@test.invalid`,
     databaseName: `artifact-${key}-${runId}`,
     domain: `${key}-${domainRunId}.test.invalid`,
+    domainVerificationStatus: "verified",
+    domainRoutingStatus: "verified",
+    domainSslStatus: "active",
+    domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",
   });

@@ -67,7 +67,12 @@ const request = async (
   { token, method = "GET", body, headers = {} } = {}
 ) => {
   const reqHeaders = {
-    origin: `http://${institute.domain}`,
+    ...(institute?.domain
+      ? {
+          host: institute.domain,
+          origin: `http://${institute.domain}`,
+        }
+      : {}),
     ...headers,
   };
   if (token) reqHeaders.authorization = `Bearer ${token}`;
@@ -75,21 +80,43 @@ const request = async (
   let payload;
   if (body !== undefined) {
     reqHeaders["content-type"] = "application/json";
-    payload = JSON.stringify(body);
+    payload = Buffer.from(JSON.stringify(body), "utf8");
+    reqHeaders["content-length"] = payload.length;
   }
 
-  const response = await fetch(`${baseUrl}${route}`, {
-    method,
-    headers: reqHeaders,
-    body: payload,
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: server.address().port,
+        path: route,
+        method,
+        headers: reqHeaders,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          const contentType = res.headers["content-type"] || "";
+          let data = text;
+          if (contentType.includes("application/json")) {
+            try {
+              data = JSON.parse(text);
+            } catch {
+              data = text;
+            }
+          }
+
+          resolve({ status: res.statusCode, data });
+        });
+      }
+    );
+
+    req.on("error", reject);
+    if (payload !== undefined) req.write(payload);
+    req.end();
   });
-
-  const contentType = response.headers.get("content-type") || "";
-  const data = contentType.includes("application/json")
-    ? await response.json()
-    : await response.text();
-
-  return { status: response.status, data };
 };
 
 const createTenantBundle = async (key) => {
@@ -99,6 +126,10 @@ const createTenantBundle = async (key) => {
     contactEmail: `${key}-${runId}@test.invalid`,
     databaseName: `ledger-${key}-${runId}`,
     domain: `${key}-${domainRunId}.test.invalid`,
+    domainVerificationStatus: "verified",
+    domainRoutingStatus: "verified",
+    domainSslStatus: "active",
+    domainVerifiedAt: new Date(),
     status: "active",
     provisioningStatus: "ready",
   });
