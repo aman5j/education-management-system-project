@@ -85,6 +85,10 @@ const isLocalDevelopmentHost = (hostname) =>
     String(hostname || "").toLowerCase()
   );
 
+const isLegacyNetlifyHost = (hostname) =>
+  String(hostname || "").toLowerCase() ===
+  "education-management-frontend.netlify.app";
+
 const TenantHostGuard = ({ children }) => {
   const location = useLocation();
 
@@ -119,7 +123,9 @@ const TenantHostGuard = ({ children }) => {
   // Localhost uses the backend's trusted EMS_DEV_INSTITUTE_ID
   // resolution, even though it is classified as shared/local.
   const shouldLoadInstituteMetadata =
-    decision.requiresTenantResolution || isLocalHost;
+  decision.requiresTenantResolution ||
+  isLocalHost ||
+  isLegacyNetlifyHost(hostClassification.hostname);
 
   useEffect(() => {
     if (hostClassification.isPlatformHost) {
