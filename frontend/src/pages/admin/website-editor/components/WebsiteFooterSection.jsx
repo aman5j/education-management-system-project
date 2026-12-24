@@ -21,6 +21,21 @@ import "./../Footer.phase17.css";
 const DEVELOPER_NAME = "IndiaTech Samadhaan";
 const DEVELOPER_WEBSITE_URL = "https://indiatechsamadhaan.com";
 
+const POLICY_LINKS = [
+  {
+    label: "Privacy Policy",
+    url: "/website/privacy-policy",
+  },
+  {
+    label: "Terms & Conditions",
+    url: "/website/terms-and-conditions",
+  },
+  {
+    label: "Refund Policy",
+    url: "/website/refund-policy",
+  },
+];
+
 const SOCIAL_ICONS = {
   Facebook: FaFacebookF,
   Instagram: FaInstagram,
@@ -208,8 +223,9 @@ export default function WebsiteFooterSection({
           </div>
         </div>
 
+        {/* Copyright left + policy links right */}
         <div className="we-site-footer-bottom">
-          <p>
+          <p className="we-site-footer-copyright">
             © {currentYear} All Rights Reserved. Developed By{" "}
             <a
               href={DEVELOPER_WEBSITE_URL}
@@ -220,6 +236,17 @@ export default function WebsiteFooterSection({
               <FiArrowUpRight />
             </a>
           </p>
+
+          <nav
+            className="we-site-footer-policy-links"
+            aria-label="Legal policies"
+          >
+            {POLICY_LINKS.map((policy) => (
+              <a key={policy.url} href={policy.url}>
+                {policy.label}
+              </a>
+            ))}
+          </nav>
         </div>
       </div>
     </footer>
