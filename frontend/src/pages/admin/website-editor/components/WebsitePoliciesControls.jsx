@@ -8,7 +8,10 @@ import {
   FiRefreshCw,
   FiSave,
   FiUpload,
+  FiEye,
 } from "react-icons/fi";
+
+import WebsitePolicyPreviewModal from "./WebsitePolicyPreviewModal";
 
 import websiteEditorService from "../../../../services/websiteEditorService";
 import RichTextEditor from "../../../../components/common/RichTextEditor";
@@ -55,6 +58,7 @@ export default function WebsitePoliciesControls() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
 
   const activePolicyType = POLICY_TYPES.find(
     (item) => item.value === activeType
@@ -347,6 +351,16 @@ export default function WebsitePoliciesControls() {
         <div className="we-policy-actions">
           <button
             type="button"
+            className="we-policy-preview-button"
+            onClick={() => setShowPreview(true)}
+            disabled={saving || publishing}
+          >
+            <FiEye />
+            Preview Draft
+          </button>
+
+          <button
+            type="button"
             className="we-policy-save-button"
             onClick={handleSaveDraft}
             disabled={saving || publishing}
@@ -374,6 +388,14 @@ export default function WebsitePoliciesControls() {
           </button>
         </div>
       </div>
+
+      {showPreview && (
+        <WebsitePolicyPreviewModal
+          policyType={activeType}
+          policy={draft}
+          onClose={() => setShowPreview(false)}
+        />
+      )}
     </div>
   );
 }
