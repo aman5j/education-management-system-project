@@ -1,11 +1,51 @@
+
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
 import DomainUnavailablePage from "../../pages/public/DomainUnavailablePage";
 import instituteSettingsService from "../../services/instituteSettingsService";
-import { classifyHost, getRouteAccessDecision } from "../../utils/tenantHost";
+import siteSettingsService from "../../services/siteSettingsService";
+import { getAssetUrl } from "../../utils/assetUrl";
+import {
+  classifyHost,
+  getRouteAccessDecision,
+} from "../../utils/tenantHost";
 
 const DEFAULT_DOCUMENT_TITLE = "Education Management System";
+const DEFAULT_DESCRIPTION = "Education Management System";
+
+const updateMetaDescription = (description) => {
+  let meta = document.querySelector('meta[name="description"]');
+
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "description";
+    document.head.appendChild(meta);
+  }
+
+  meta.setAttribute(
+    "content",
+    description || DEFAULT_DESCRIPTION
+  );
+};
+
+const updateFavicon = (faviconUrl) => {
+  let link = document.querySelector('link[rel~="icon"]');
+
+  if (!link) {
+    link = document.createElement("link");
+    link.rel = "icon";
+    document.head.appendChild(link);
+  }
+
+  if (faviconUrl) {
+    link.href = getAssetUrl(faviconUrl);
+  } else {
+    // Restore the static application favicon when no
+    // institute-specific favicon has been configured.
+    link.href = "/src/assets/favicon.png";
+  }
+};
 
 const mapBrandingErrorToVariant = (error) => {
   const status = error?.response?.status;
@@ -39,7 +79,9 @@ const TenantHostGuard = ({ children }) => {
   const hostClassification = useMemo(
     () =>
       classifyHost(
-        typeof window !== "undefined" ? window.location.hostname : ""
+        typeof window !== "undefined"
+          ? window.location.hostname
+          : ""
       ),
     []
   );
@@ -61,11 +103,15 @@ const TenantHostGuard = ({ children }) => {
   useEffect(() => {
     if (hostClassification.isPlatformHost) {
       document.title = "EMS Platform Administration";
+      updateMetaDescription(DEFAULT_DESCRIPTION);
+      updateFavicon("");
       return;
     }
 
     if (hostClassification.isReservedPlatformHost) {
       document.title = DEFAULT_DOCUMENT_TITLE;
+      updateMetaDescription(DEFAULT_DESCRIPTION);
+      updateFavicon("");
       return;
     }
 
@@ -78,29 +124,61 @@ const TenantHostGuard = ({ children }) => {
 
     let cancelled = false;
 
-    instituteSettingsService
-      .getPublicBranding()
-      .then((branding) => {
+    const loadTenantMetadata = async () => {
+      try {
+        const [brandingResult, siteSettingsResult] =
+          await Promise.allSettled([
+            instituteSettingsService.getPublicBranding(),
+            siteSettingsService.getPublicSettings(),
+          ]);
+
         if (cancelled) return;
 
-        document.title = branding?.instituteName
-          ? `${branding.instituteName} | EMS`
-          : DEFAULT_DOCUMENT_TITLE;
+        if (brandingResult.status === "rejected") {
+          throw brandingResult.reason;
+        }
+
+        const branding = brandingResult.value || {};
+
+        const siteSettings =
+          siteSettingsResult.status === "fulfilled"
+            ? siteSettingsResult.value || {}
+            : {};
+
+        const title =
+          siteSettings.siteTitle?.trim() ||
+          branding.instituteName ||
+          DEFAULT_DOCUMENT_TITLE;
+
+        document.title = title;
+
+        updateMetaDescription(
+          siteSettings.siteDescription?.trim() ||
+            DEFAULT_DESCRIPTION
+        );
+
+        updateFavicon(siteSettings.faviconUrl || "");
 
         setTenantState({
           checkedHost: hostClassification.hostname,
           unavailableVariant: "",
         });
-      })
-      .catch((error) => {
+      } catch (error) {
         if (cancelled) return;
 
         document.title = DEFAULT_DOCUMENT_TITLE;
+        updateMetaDescription(DEFAULT_DESCRIPTION);
+        updateFavicon("");
+
         setTenantState({
           checkedHost: hostClassification.hostname,
-          unavailableVariant: mapBrandingErrorToVariant(error),
+          unavailableVariant:
+            mapBrandingErrorToVariant(error),
         });
-      });
+      }
+    };
+
+    loadTenantMetadata();
 
     return () => {
       cancelled = true;
@@ -116,11 +194,15 @@ const TenantHostGuard = ({ children }) => {
   }
 
   if (decision.action === "block_tenant_on_platform_host") {
-    return <DomainUnavailablePage variant="tenant_blocked_on_platform" />;
+    return (
+      <DomainUnavailablePage variant="tenant_blocked_on_platform" />
+    );
   }
 
   if (decision.action === "block_platform_on_tenant_host") {
-    return <DomainUnavailablePage variant="platform_blocked" />;
+    return (
+      <DomainUnavailablePage variant="platform_blocked" />
+    );
   }
 
   if (decision.requiresTenantResolution) {
@@ -131,7 +213,10 @@ const TenantHostGuard = ({ children }) => {
     if (tenantState.checkedHost !== hostClassification.hostname) {
       return (
         <main className="domain-unavailable-page">
-          <section className="domain-unavailable-card" role="status">
+          <section
+            className="domain-unavailable-card"
+            role="status"
+          >
             <p>Loading institute portal...</p>
           </section>
         </main>
@@ -140,7 +225,9 @@ const TenantHostGuard = ({ children }) => {
 
     if (tenantState.unavailableVariant) {
       return (
-        <DomainUnavailablePage variant={tenantState.unavailableVariant} />
+        <DomainUnavailablePage
+          variant={tenantState.unavailableVariant}
+        />
       );
     }
   }

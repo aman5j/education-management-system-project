@@ -2,6 +2,19 @@
 import api from "./api";
 
 const siteSettingsService = {
+  async getPublicSettings() {
+    const response = await api.get(
+        "/website-site-settings/public",
+        { silent: true }
+    );
+
+    return response.data?.data?.siteSettings || {
+        siteTitle: "",
+        siteDescription: "",
+        faviconUrl: "",
+    };
+  },
+
   async getSettings() {
     const response = await api.get(
       "/website-site-settings/",
