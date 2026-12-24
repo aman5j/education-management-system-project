@@ -8,5 +8,8 @@
     "backend": "npm --prefix backend run dev",
     "frontend:build": "npm --prefix frontend run build",
     "backend:start": "npm --prefix backend start"
+  },
+  "dependencies": {
+    "sanitize-html": "^2.19.0"
   }
 }
