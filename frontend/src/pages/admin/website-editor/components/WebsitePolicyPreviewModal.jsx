@@ -162,10 +162,6 @@ export default function WebsitePolicyPreviewModal({
     }
   );
 
-  const bannerUrl = policy?.bannerImageUrl
-    ? getAssetUrl(policy.bannerImageUrl)
-    : "";
-
   const label = POLICY_LABELS[policyType] || "Policy";
 
   return (
@@ -222,15 +218,6 @@ export default function WebsitePolicyPreviewModal({
               />
 
               <article className="we-policy-preview-article">
-                {bannerUrl && (
-                  <div className="we-policy-preview-banner">
-                    <img
-                      src={bannerUrl}
-                      alt={`${policy?.title || label} banner`}
-                    />
-                  </div>
-                )}
-
                 <div className="we-policy-preview-content">
                   <div className="we-policy-preview-breadcrumb">
                     Home / {label}

@@ -123,43 +123,6 @@ const sanitizePolicyHtml = (html) =>
     allowProtocolRelative: false,
   });
 
-const isValidBannerUrl = (value) => {
-  if (typeof value !== "string") {
-    return false;
-  }
-
-  const url = value.trim();
-
-  if (!url) {
-    return true;
-  }
-
-  if (
-    url.length > 1000 ||
-    url.startsWith("//") ||
-    /[\u0000-\u001f]/.test(url)
-  ) {
-    return false;
-  }
-
-  // Allow application-relative image paths.
-  if (url.startsWith("/")) {
-    return true;
-  }
-
-  try {
-    const parsed = new URL(url);
-
-    return (
-      ["http:", "https:"].includes(parsed.protocol) &&
-      !parsed.username &&
-      !parsed.password
-    );
-  } catch {
-    return false;
-  }
-};
-
 const getOrCreatePolicy = async (
   instituteId,
   policyType
@@ -178,7 +141,6 @@ const getOrCreatePolicy = async (
         draft: {
           title: defaultPolicy.title,
           contentHtml: "",
-          bannerImageUrl: "",
         },
         published: null,
         isPublished: false,
@@ -284,19 +246,6 @@ export const saveWebsitePolicyDraft = async (
       );
     }
 
-    const bannerImageUrl =
-      body.bannerImageUrl === undefined
-        ? ""
-        : body.bannerImageUrl;
-
-    if (!isValidBannerUrl(bannerImageUrl)) {
-      return sendError(
-        res,
-        400,
-        "Enter a valid HTTP, HTTPS or application-relative banner image URL."
-      );
-    }
-
     const contentHtml = sanitizePolicyHtml(
       body.contentHtml
     );
@@ -311,7 +260,6 @@ export const saveWebsitePolicyDraft = async (
           draft: {
             title,
             contentHtml,
-            bannerImageUrl: bannerImageUrl.trim(),
           },
           updatedBy: req.user._id,
         },
@@ -399,10 +347,7 @@ export const publishWebsitePolicy = async (
     // Later draft changes will not change this published version.
     policy.published = {
       title: draft.title,
-      contentHtml: sanitizePolicyHtml(
-        draft.contentHtml
-      ),
-      bannerImageUrl: draft.bannerImageUrl || "",
+      contentHtml: sanitizePolicyHtml(draft.contentHtml),
     };
 
     policy.isPublished = true;
@@ -476,8 +421,6 @@ export const getPublicWebsitePolicy = async (
           contentHtml: sanitizePolicyHtml(
             policy.published.contentHtml
           ),
-          bannerImageUrl:
-            policy.published.bannerImageUrl || "",
           publishedAt: policy.publishedAt,
         },
       },

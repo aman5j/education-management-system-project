@@ -84,20 +84,6 @@
   background: #fff;
 }
 
-.we-policy-preview-banner {
-  width: 100%;
-  height: clamp(160px, 24vw, 300px);
-  overflow: hidden;
-  background: #f1f5f9;
-}
-
-.we-policy-preview-banner img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
 .we-policy-preview-content {
   width: min(100% - 40px, 1050px);
   margin: 0 auto;

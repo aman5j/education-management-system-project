@@ -15,13 +15,6 @@ const policyVersionSchema = new mongoose.Schema(
       default: "",
       maxlength: 200000,
     },
-
-    bannerImageUrl: {
-      type: String,
-      trim: true,
-      default: "",
-      maxlength: 1000,
-    },
   },
   {
     _id: false,

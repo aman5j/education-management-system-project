@@ -261,10 +261,6 @@ export default function WebsitePolicyPage({ policyType }) {
     );
   }
 
-  const bannerUrl = policy.bannerImageUrl
-    ? getAssetUrl(policy.bannerImageUrl)
-    : "";
-
   return (
     <main className="we-policy-public-page">
       <WebsiteHeaderSection
@@ -276,15 +272,6 @@ export default function WebsitePolicyPage({ policyType }) {
       />
 
       <article className="we-policy-article">
-        {bannerUrl && (
-          <div className="we-policy-banner">
-            <img
-              src={bannerUrl}
-              alt={`${policy.title || policyConfig.label} banner`}
-            />
-          </div>
-        )}
-
         <div className="we-policy-article-container">
           <div className="we-policy-breadcrumb">
             <Link to="/website">Home</Link>

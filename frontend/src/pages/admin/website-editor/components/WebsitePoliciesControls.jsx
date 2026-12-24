@@ -15,7 +15,6 @@ import WebsitePolicyPreviewModal from "./WebsitePolicyPreviewModal";
 
 import websiteEditorService from "../../../../services/websiteEditorService";
 import RichTextEditor from "../../../../components/common/RichTextEditor";
-import { getAssetUrl } from "../../../../utils/assetUrl";
 import notification, {
   getApiErrorMessage,
 } from "../../../../utils/notification";
@@ -45,7 +44,6 @@ const createEmptyPolicy = (type) => ({
   draft: {
     title: type.label,
     contentHtml: "",
-    bannerImageUrl: "",
   },
   published: null,
   isPublished: false,
@@ -71,7 +69,6 @@ export default function WebsitePoliciesControls() {
   const draft = activePolicy.draft || {
     title: activePolicyType.label,
     contentHtml: "",
-    bannerImageUrl: "",
   };
 
   const updateActiveDraft = (field, value) => {
@@ -142,7 +139,6 @@ export default function WebsitePoliciesControls() {
         {
           title,
           contentHtml: draft.contentHtml || "",
-          bannerImageUrl: draft.bannerImageUrl || "",
         }
       );
 
@@ -203,14 +199,6 @@ export default function WebsitePoliciesControls() {
       setPublishing(false);
     }
   };
-
-  const publishedBannerUrl = activePolicy.published?.bannerImageUrl
-    ? getAssetUrl(activePolicy.published.bannerImageUrl)
-    : "";
-
-  const draftBannerUrl = draft.bannerImageUrl
-    ? getAssetUrl(draft.bannerImageUrl)
-    : "";
 
   if (loading) {
     return (
@@ -309,31 +297,7 @@ export default function WebsitePoliciesControls() {
           />
         </div>
 
-        <div className="we-policy-field">
-          <span>Banner Image URL</span>
-          <input
-            type="text"
-            maxLength={1000}
-            value={draft.bannerImageUrl || ""}
-            onChange={(event) =>
-              updateActiveDraft("bannerImageUrl", event.target.value)
-            }
-            placeholder="/uploads/your-policy-banner.jpg"
-          />
-          <small>
-            Media Library selection will be connected when the shared Media
-            Library is implemented. For now, enter an existing valid image URL.
-          </small>
-        </div>
-
-        {draftBannerUrl && (
-          <div className="we-policy-banner-preview">
-            <span>Draft banner preview</span>
-            <img src={draftBannerUrl} alt="Policy draft banner" />
-          </div>
-        )}
-
-        {publishedBannerUrl && (
+        {activePolicy.isPublished && (
           <div className="we-policy-published-info">
             <FiGlobe />
             A published version exists. Saving a new draft does not change
