@@ -14,6 +14,13 @@ import {
 const DEFAULT_DOCUMENT_TITLE = "Education Management System";
 const DEFAULT_DESCRIPTION = "Education Management System";
 
+const getDefaultFaviconHref = () => {
+  const link = document.querySelector('link[rel~="icon"]');
+  return link?.getAttribute("href") || "";
+};
+
+let defaultFaviconHref = "";
+
 const updateMetaDescription = (description) => {
   let meta = document.querySelector('meta[name="description"]');
 
@@ -38,13 +45,13 @@ const updateFavicon = (faviconUrl) => {
     document.head.appendChild(link);
   }
 
-  if (faviconUrl) {
-    link.href = getAssetUrl(faviconUrl);
-  } else {
-    // Restore the static application favicon when no
-    // institute-specific favicon has been configured.
-    link.href = "/src/assets/favicon.png";
+  if (!defaultFaviconHref) {
+    defaultFaviconHref = getDefaultFaviconHref();
   }
+
+  link.href = faviconUrl
+    ? getAssetUrl(faviconUrl)
+    : defaultFaviconHref || "/favicon.ico";
 };
 
 const mapBrandingErrorToVariant = (error) => {
@@ -73,6 +80,11 @@ const mapBrandingErrorToVariant = (error) => {
   return "service_error";
 };
 
+const isLocalDevelopmentHost = (hostname) =>
+  ["localhost", "127.0.0.1", "::1"].includes(
+    String(hostname || "").toLowerCase()
+  );
+
 const TenantHostGuard = ({ children }) => {
   const location = useLocation();
 
@@ -100,6 +112,15 @@ const TenantHostGuard = ({ children }) => {
     unavailableVariant: "",
   });
 
+  const isLocalHost = isLocalDevelopmentHost(
+    hostClassification.hostname
+  );
+
+  // Localhost uses the backend's trusted EMS_DEV_INSTITUTE_ID
+  // resolution, even though it is classified as shared/local.
+  const shouldLoadInstituteMetadata =
+    decision.requiresTenantResolution || isLocalHost;
+
   useEffect(() => {
     if (hostClassification.isPlatformHost) {
       document.title = "EMS Platform Administration";
@@ -115,10 +136,11 @@ const TenantHostGuard = ({ children }) => {
       return;
     }
 
-    if (
-      !decision.requiresTenantResolution ||
-      tenantState.checkedHost === hostClassification.hostname
-    ) {
+    if (!shouldLoadInstituteMetadata) {
+      return;
+    }
+
+    if (tenantState.checkedHost === hostClassification.hostname) {
       return;
     }
 
@@ -172,8 +194,7 @@ const TenantHostGuard = ({ children }) => {
 
         setTenantState({
           checkedHost: hostClassification.hostname,
-          unavailableVariant:
-            mapBrandingErrorToVariant(error),
+          unavailableVariant: mapBrandingErrorToVariant(error),
         });
       }
     };
@@ -185,7 +206,7 @@ const TenantHostGuard = ({ children }) => {
     };
   }, [
     hostClassification,
-    decision.requiresTenantResolution,
+    shouldLoadInstituteMetadata,
     tenantState.checkedHost,
   ]);
 
