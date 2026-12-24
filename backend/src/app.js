@@ -74,6 +74,7 @@ import examResultRoutes from "./routes/examResult.routes.js";
 import expenseRoutes from "./routes/expense.routes.js";
 
 import instituteSettingsRoutes from "./routes/instituteSettings.routes.js";
+import siteSettingsRoutes from "./routes/siteSettings.routes.js";
 
 
 import studentPortalRoutes from "./routes/studentPortal.routes.js";
@@ -602,6 +603,12 @@ app.use(
   "/api/institute-settings",
   instituteSettingsRoutes
 );
+
+app.use(
+  "/api/website-site-settings",
+  siteSettingsRoutes
+);
+
 
 /* Website Editor routes */
 app.use(
