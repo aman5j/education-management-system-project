@@ -31,6 +31,7 @@ import websiteEditorService from "../../../services/websiteEditorService";
 import instituteSettingsService from "../../../services/instituteSettingsService";
 import contactUsService from "../../../services/contactUsService";
 
+import SiteSettingsControls from "./components/SiteSettingsControls";
 import WebsitePoliciesControls from "./components/WebsitePoliciesControls";
 import MenuControls from "./components/MenuControls";
 import BannerControls from "./components/BannerControls";
@@ -223,6 +224,14 @@ const editorSections = [
     desc: "Manage Privacy Policy, Terms & Conditions and Refund Policy",
   },
   { id: "media", label: "Media Library", phase: 19, icon: FiImage, group: "Advanced", desc: "All uploaded images in one place" },
+  {
+    id: "site-settings",
+    label: "Site Settings",
+    phase: 23,
+    icon: FiGlobe,
+    group: "Advanced",
+    desc: "Manage website title, description and favicon",
+  },
   { id: "seo", label: "SEO Settings", phase: 20, icon: FiSettings, group: "Advanced", desc: "Page titles and search engine settings" },
 ];
 
@@ -1736,6 +1745,8 @@ const WebsiteEditor = () => {
             }
           />
         );
+      case "site-settings":
+        return <SiteSettingsControls />;
       case "policies":
         return <WebsitePoliciesControls />;
       default:
