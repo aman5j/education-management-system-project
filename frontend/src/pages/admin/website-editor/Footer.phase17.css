@@ -510,11 +510,28 @@
   }
 
   .we-site-footer-bottom {
-    min-height: 65px;
-    padding: 15px 0;
+    min-height: auto;
+    padding: 17px 0;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 12px;
+    text-align: left;
   }
 
-  .we-site-footer-bottom p {
+  .we-site-footer-copyright {
+    width: 100%;
+    font-size: 11px;
+    text-align: left;
+  }
+
+  .we-site-footer-policy-links {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 10px 18px;
+  }
+
+  .we-site-footer-policy-links a {
     font-size: 11px;
   }
 }
