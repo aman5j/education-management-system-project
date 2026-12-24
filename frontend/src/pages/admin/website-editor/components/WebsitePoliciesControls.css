@@ -1,0 +1,291 @@
+
+.we-policies {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  color: #1f2937;
+}
+
+.we-policies-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 30px 10px;
+  color: #64748b;
+}
+
+.we-policies-spin {
+  animation: wePoliciesSpin 1s linear infinite;
+}
+
+@keyframes wePoliciesSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.we-policies-intro {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+
+.we-policies-intro-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 20px;
+}
+
+.we-policies-intro h3,
+.we-policy-editor-heading h4 {
+  margin: 0 0 5px;
+  font-size: 17px;
+}
+
+.we-policies-intro p,
+.we-policy-editor-heading p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.we-policies-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.we-policy-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #fff;
+  color: #334155;
+  cursor: pointer;
+  text-align: left;
+}
+
+.we-policy-tab.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.we-policy-tab-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.we-policy-tab-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.we-policy-tab-status svg {
+  font-size: 13px;
+}
+
+.we-policy-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.we-policy-editor-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.we-policy-published-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 20px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.we-policy-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.we-policy-field > span {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.we-policy-field input {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  outline: none;
+  color: #1f2937;
+  font: inherit;
+  font-size: 13px;
+}
+
+.we-policy-field input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgb(37 99 235 / 10%);
+}
+
+.we-policy-field small {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.we-policy-field .rich-text-editor {
+  min-width: 0;
+}
+
+.we-policy-field .ql-toolbar.ql-snow {
+  border-radius: 7px 7px 0 0;
+}
+
+.we-policy-field .ql-container.ql-snow {
+  min-height: 260px;
+  border-radius: 0 0 7px 7px;
+  font-size: 14px;
+}
+
+.we-policy-field .ql-editor {
+  min-height: 260px;
+}
+
+.we-policy-banner-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.we-policy-banner-preview span {
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.we-policy-banner-preview img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.we-policy-published-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px;
+  border-radius: 7px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.we-policy-published-info svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.we-policy-published-date {
+  margin: 0;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.we-policy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 5px;
+}
+
+.we-policy-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 9px 15px;
+  border: 0;
+  border-radius: 7px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.we-policy-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.we-policy-save-button {
+  background: #475569;
+}
+
+.we-policy-publish-button {
+  background: #2563eb;
+}
+
+@media (max-width: 620px) {
+  .we-policies-tabs {
+    grid-template-columns: 1fr;
+  }
+
+  .we-policy-tab {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .we-policy-editor {
+    padding: 13px;
+  }
+
+  .we-policy-editor-heading {
+    flex-direction: column;
+  }
+
+  .we-policy-actions {
+    flex-direction: column;
+  }
+
+  .we-policy-actions button {
+    width: 100%;
+  }
+}

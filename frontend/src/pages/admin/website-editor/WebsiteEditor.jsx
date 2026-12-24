@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  FiFileText,
   FiArrowLeft,
   FiGlobe,
   FiChevronLeft,
@@ -30,6 +31,7 @@ import websiteEditorService from "../../../services/websiteEditorService";
 import instituteSettingsService from "../../../services/instituteSettingsService";
 import contactUsService from "../../../services/contactUsService";
 
+import WebsitePoliciesControls from "./components/WebsitePoliciesControls";
 import MenuControls from "./components/MenuControls";
 import BannerControls from "./components/BannerControls";
 import CategoryHighlightsControls from "./components/CategoryHighlightsControls";
@@ -212,6 +214,14 @@ const editorSections = [
   { id: "footer", label: "Footer", phase: 17, icon: FiLayers, group: "Bottom of page", desc: "Footer text, links and social icons" },
 
   { id: "pages", label: "Pages Management", phase: 18, icon: FiGlobe, group: "Advanced", desc: "Create and manage website pages" },
+  {
+    id: "policies",
+    label: "Policies",
+    phase: 21,
+    icon: FiFileText,
+    group: "Advanced",
+    desc: "Manage Privacy Policy, Terms & Conditions and Refund Policy",
+  },
   { id: "media", label: "Media Library", phase: 19, icon: FiImage, group: "Advanced", desc: "All uploaded images in one place" },
   { id: "seo", label: "SEO Settings", phase: 20, icon: FiSettings, group: "Advanced", desc: "Page titles and search engine settings" },
 ];
@@ -1726,6 +1736,8 @@ const WebsiteEditor = () => {
             }
           />
         );
+      case "policies":
+        return <WebsitePoliciesControls />;
       default:
         return (
           <div className="we-coming-soon">

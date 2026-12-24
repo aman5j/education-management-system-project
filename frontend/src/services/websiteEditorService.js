@@ -667,6 +667,46 @@ async getPublicCourseById(courseId) {
     return response.data?.data?.settings || payload;
   },
 
+
+  // Website Policies
+  async getWebsitePolicies() {
+    const response = await api.get("/website-editor/policies", {
+      silent: true,
+    });
+
+    return response.data?.data || { policies: [] };
+  },
+
+  async saveWebsitePolicyDraft(policyType, payload) {
+    const response = await api.put(
+      `/website-editor/policies/${encodeURIComponent(policyType)}/draft`,
+      payload,
+      { silent: true }
+    );
+
+    return response.data?.data || {};
+  },
+
+  async publishWebsitePolicy(policyType) {
+    const response = await api.post(
+      `/website-editor/policies/${encodeURIComponent(policyType)}/publish`,
+      {},
+      { silent: true }
+    );
+
+    return response.data?.data || {};
+  },
+
+  async getPublicWebsitePolicy(policyType) {
+    const response = await api.get(
+      `/website-editor/public/policies/${encodeURIComponent(policyType)}`,
+      { silent: true }
+    );
+
+    return response.data?.data?.policy || null;
+  },
+
+
   async getPublicFooterSettings() {
     const response = await api.get(
       "/website-editor/public/footer",
