@@ -1,0 +1,262 @@
+
+.we-policy-public-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+}
+
+.we-policy-article {
+  flex: 1;
+  width: 100%;
+  background: #fff;
+}
+
+.we-policy-banner {
+  width: 100%;
+  height: clamp(180px, 28vw, 340px);
+  overflow: hidden;
+  background: #f1f5f9;
+}
+
+.we-policy-banner img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.we-policy-article-container {
+  width: min(100% - 40px, 1050px);
+  margin: 0 auto;
+  padding: 38px 0 70px;
+}
+
+.we-policy-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-bottom: 25px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.we-policy-breadcrumb a {
+  color: #2563eb;
+  text-decoration: none;
+}
+
+.we-policy-breadcrumb a:hover {
+  text-decoration: underline;
+}
+
+.we-policy-heading {
+  padding-bottom: 25px;
+  margin-bottom: 28px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.we-policy-eyebrow {
+  display: inline-block;
+  margin-bottom: 10px;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
+}
+
+.we-policy-heading h1 {
+  margin: 0;
+  color: #0f172a;
+  font-size: clamp(28px, 4vw, 42px);
+  font-weight: 750;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.we-policy-heading p {
+  margin: 13px 0 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.we-policy-content {
+  color: #334155;
+  font-size: 15px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+
+.we-policy-content h1,
+.we-policy-content h2,
+.we-policy-content h3,
+.we-policy-content h4,
+.we-policy-content h5,
+.we-policy-content h6 {
+  margin: 28px 0 12px;
+  color: #0f172a;
+  line-height: 1.35;
+}
+
+.we-policy-content h1 {
+  font-size: 28px;
+}
+
+.we-policy-content h2 {
+  font-size: 24px;
+}
+
+.we-policy-content h3 {
+  font-size: 20px;
+}
+
+.we-policy-content h4 {
+  font-size: 17px;
+}
+
+.we-policy-content p {
+  margin: 0 0 16px;
+}
+
+.we-policy-content ul,
+.we-policy-content ol {
+  padding-left: 26px;
+  margin: 0 0 18px;
+}
+
+.we-policy-content li {
+  margin-bottom: 7px;
+}
+
+.we-policy-content a {
+  color: #2563eb;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.we-policy-content blockquote {
+  margin: 20px 0;
+  padding: 12px 18px;
+  border-left: 4px solid #2563eb;
+  background: #f8fafc;
+  color: #475569;
+}
+
+.we-policy-content table {
+  width: 100%;
+  margin: 20px 0;
+  border-collapse: collapse;
+  overflow-wrap: anywhere;
+}
+
+.we-policy-content th,
+.we-policy-content td {
+  padding: 10px;
+  border: 1px solid #e2e8f0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.we-policy-content th {
+  background: #f8fafc;
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.we-policy-public-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 320px;
+  padding: 45px 20px;
+  color: #64748b;
+  text-align: center;
+}
+
+.we-policy-public-state > svg {
+  font-size: 32px;
+}
+
+.we-policy-public-state h1 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 25px;
+}
+
+.we-policy-public-state p {
+  max-width: 520px;
+  margin: 0;
+  line-height: 1.7;
+}
+
+.we-policy-public-state button,
+.we-policy-home-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 9px 15px;
+  border: 0;
+  border-radius: 7px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.we-policy-public-empty {
+  background: #f8fafc;
+}
+
+.we-policy-spin {
+  animation: wePolicySpin 1s linear infinite;
+}
+
+@keyframes wePolicySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .we-policy-article-container {
+    width: min(100% - 30px, 1050px);
+    padding: 26px 0 45px;
+  }
+
+  .we-policy-heading {
+    padding-bottom: 20px;
+    margin-bottom: 22px;
+  }
+
+  .we-policy-content {
+    font-size: 14px;
+    line-height: 1.75;
+  }
+
+  .we-policy-content table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .we-policy-content h1 {
+    font-size: 24px;
+  }
+
+  .we-policy-content h2 {
+    font-size: 21px;
+  }
+
+  .we-policy-content h3 {
+    font-size: 18px;
+  }
+}

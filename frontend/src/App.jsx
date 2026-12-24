@@ -95,6 +95,7 @@ import CourseEnquiries from "./pages/admin/enquiries/CourseEnquiries";
 import WebsitePage from "./pages/public/WebsitePage";
 import CourseDetailsPage from "./pages/public/CourseDetailsPage";
 import PublicCoursesPage from "./pages/public/PublicCoursesPage";
+import WebsitePolicyPage from "./pages/public/WebsitePolicyPage";
 
 
 
@@ -378,6 +379,29 @@ const App = () => {
         path="/website"
         element={<WebsitePage />}
       />
+
+      {/* Public Institute Policies */}
+      <Route
+        path="/website/privacy-policy"
+        element={
+          <WebsitePolicyPage policyType="privacy-policy" />
+        }
+      />
+
+      <Route
+        path="/website/terms-and-conditions"
+        element={
+          <WebsitePolicyPage policyType="terms-and-conditions" />
+        }
+      />
+
+      <Route
+        path="/website/refund-policy"
+        element={
+          <WebsitePolicyPage policyType="refund-policy" />
+        }
+      />
+
 
       {/* Public All Courses */}
       <Route
