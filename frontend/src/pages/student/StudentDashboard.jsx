@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FiActivity,
@@ -27,27 +27,10 @@ import studentPortalService from "../../services/studentPortalService";
 import "./StudentDashboard.css";
 
 /* ==========================================================
-   SETTINGS (easy to change later)
+   SETTINGS
    ========================================================== */
 
-// The API currently returns: student, summary, attendance,
-// admissions, upcomingExams. The sections below are NEW and need
-// extra fields from the API. Until the backend sends them, sample
-// data is shown (with a "Sample data" tag). Set this to false to
-// hide those sections' sample data and show empty states instead.
-const SHOW_DEMO_SECTIONS = true;
-
-const MIN_ATTENDANCE = 75; // required attendance percentage
-
-/*
-  Fields the backend can add later (all optional arrays):
-
-  data.todaySchedule  : [{ id, subject, startTime, endTime, room, faculty }]
-  data.assignments    : [{ id, title, course, dueAt, submitted }]
-  data.announcements  : [{ id, title, message, date, type }]   // type: info | important | event
-  data.recentResults  : [{ id, exam, course, obtained, total, date }]
-  data.recentPayments : [{ id, receiptNo, amount, date, mode }]
-*/
+const DEFAULT_MIN_ATTENDANCE = 75; // fallback if backend does not send minAttendance
 
 const QUICK_LINKS = [
   { label: "My Courses", icon: FiBookOpen, target: "sd-courses" },
@@ -120,41 +103,6 @@ const getInitials = (name) =>
     .map((part) => part.charAt(0).toUpperCase())
     .join("") || "S";
 
-const isoFromToday = (days, hour = 10) => {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  date.setHours(hour, 0, 0, 0);
-
-  return date.toISOString();
-};
-
-const buildDemoData = () => ({
-  todaySchedule: [
-    { id: "s1", subject: "Mathematics", startTime: "09:00 AM", endTime: "10:00 AM", room: "Room 101", faculty: "Faculty name" },
-    { id: "s2", subject: "Physics", startTime: "10:15 AM", endTime: "11:15 AM", room: "Room 204", faculty: "Faculty name" },
-    { id: "s3", subject: "English", startTime: "12:00 PM", endTime: "01:00 PM", room: "Room 102", faculty: "Faculty name" },
-  ],
-  assignments: [
-    { id: "a1", title: "Chapter 4 practice set", course: "Mathematics", dueAt: isoFromToday(1, 17), submitted: false },
-    { id: "a2", title: "Lab report", course: "Physics", dueAt: isoFromToday(3, 17), submitted: false },
-    { id: "a3", title: "Essay writing", course: "English", dueAt: isoFromToday(6, 17), submitted: false },
-  ],
-  announcements: [
-    { id: "n1", title: "Holiday notice", message: "The institute will remain closed on the upcoming public holiday.", date: isoFromToday(-1), type: "important" },
-    { id: "n2", title: "Parent-teacher meeting", message: "Meeting scheduled this week. Please check the notice board.", date: isoFromToday(-3), type: "event" },
-    { id: "n3", title: "New study material", message: "Updated notes have been shared for your course.", date: isoFromToday(-5), type: "info" },
-  ],
-  recentResults: [
-    { id: "r1", exam: "Unit Test 1", course: "Mathematics", obtained: 42, total: 50, date: isoFromToday(-12) },
-    { id: "r2", exam: "Unit Test 1", course: "Physics", obtained: 31, total: 50, date: isoFromToday(-12) },
-    { id: "r3", exam: "Monthly Test", course: "English", obtained: 22, total: 50, date: isoFromToday(-20) },
-  ],
-  recentPayments: [
-    { id: "p1", receiptNo: "RCPT-0001", amount: 5000, date: isoFromToday(-15), mode: "UPI" },
-    { id: "p2", receiptNo: "RCPT-0002", amount: 5000, date: isoFromToday(-45), mode: "Cash" },
-  ],
-});
-
 /* ==========================================================
    SMALL UI PIECES
    ========================================================== */
@@ -180,7 +128,7 @@ function Avatar({ src, name }) {
   );
 }
 
-function Card({ id, title, subtitle, icon: Icon, action, demo, children }) {
+function Card({ id, title, subtitle, icon: Icon, action, children }) {
   return (
     <section className="sd-card" id={id}>
       <header className="sd-card__header">
@@ -189,10 +137,7 @@ function Card({ id, title, subtitle, icon: Icon, action, demo, children }) {
         </span>
 
         <div className="sd-card__heading">
-          <h2>
-            {title}
-            {demo && <em className="sd-demo">Sample data</em>}
-          </h2>
+          <h2>{title}</h2>
           {subtitle && <p>{subtitle}</p>}
         </div>
 
@@ -264,28 +209,45 @@ const StudentDashboard = () => {
 
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const requestIdRef = useRef(0);
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true);
+  const loadDashboard = useCallback(async ({ isRefresh = false } = {}) => {
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+
+    if (isRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     setError("");
 
     try {
       const response = await studentPortalService.getDashboard();
+      if (requestId !== requestIdRef.current) return;
       setDashboard(response?.data || null);
     } catch (err) {
+      if (requestId !== requestIdRef.current) return;
       setDashboard(null);
       setError(
         err?.response?.data?.message ||
           "Unable to load your dashboard. Please try again."
       );
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     loadDashboard();
+    return () => {
+      requestIdRef.current += 1;
+    };
   }, [loadDashboard]);
 
   const data = dashboard || {};
@@ -293,22 +255,6 @@ const StudentDashboard = () => {
   const summary = data.summary || {};
   const attendance = data.attendance || {};
   const admissions = Array.isArray(data.admissions) ? data.admissions : [];
-
-  const demo = useMemo(() => buildDemoData(), []);
-
-  // Real data from the API if present, otherwise sample data (if enabled).
-  const getSection = useCallback(
-    (key) => {
-      if (Array.isArray(data[key])) {
-        return { items: data[key], isDemo: false };
-      }
-
-      return SHOW_DEMO_SECTIONS
-        ? { items: demo[key] || [], isDemo: true }
-        : { items: [], isDemo: false };
-    },
-    [data, demo]
-  );
 
   const exams = useMemo(() => {
     const list = Array.isArray(data.upcomingExams) ? data.upcomingExams : [];
@@ -318,31 +264,59 @@ const StudentDashboard = () => {
     );
   }, [data.upcomingExams]);
 
-  const schedule = getSection("todaySchedule");
-  const assignments = getSection("assignments");
-  const announcements = getSection("announcements");
-  const results = getSection("recentResults");
-  const payments = getSection("recentPayments");
+  const scheduleItems = Array.isArray(data.todaySchedule)
+    ? data.todaySchedule
+    : [];
+  const assignmentsList = Array.isArray(data.assignments)
+    ? data.assignments
+    : [];
+  const announcementsList = Array.isArray(data.announcements)
+    ? data.announcements
+    : [];
+  const resultsList = Array.isArray(data.recentResults)
+    ? data.recentResults
+    : [];
+  const paymentsList = Array.isArray(data.recentPayments)
+    ? data.recentPayments
+    : [];
 
   // Pending assignments, nearest deadline first
-  const pendingAssignments = assignments.items
+  const pendingAssignments = assignmentsList
     .filter((item) => !item.submitted)
     .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
 
-  const attendanceTotal = ["Present", "Absent", "Leave", "Late"].reduce(
+  const pendingAssignmentsCount = Number(
+    summary.pendingAssignmentsCount ?? pendingAssignments.length
+  );
+
+  const upcomingExamCount = Number(summary.upcomingExamCount ?? exams.length);
+
+  const minAttendance = Number(summary.minAttendance ?? DEFAULT_MIN_ATTENDANCE);
+
+  const computedAttendanceTotal = ["Present", "Absent", "Leave", "Late"].reduce(
     (total, key) => total + Number(attendance[key] || 0),
     0
   );
 
+  const attendanceTotal = Number(
+    summary.attendanceTotal ?? computedAttendanceTotal
+  );
+
+  // Matches backend getMyAttendance: Late counts as attended; Leave does not.
+  const attendedCount =
+    Number(attendance.Present || 0) + Number(attendance.Late || 0);
+
   const attendancePercentage =
-    attendanceTotal > 0
-      ? Math.round((Number(attendance.Present || 0) / attendanceTotal) * 100)
+    summary.attendancePercentage !== undefined
+      ? Number(summary.attendancePercentage)
+      : attendanceTotal > 0
+      ? Math.round((attendedCount / attendanceTotal) * 100)
       : 0;
 
   const attendanceTone =
-    attendancePercentage >= MIN_ATTENDANCE
+    attendancePercentage >= minAttendance
       ? "good"
-      : attendancePercentage >= MIN_ATTENDANCE - 15
+      : attendancePercentage >= minAttendance - 15
       ? "warn"
       : "bad";
 
@@ -441,7 +415,11 @@ const StudentDashboard = () => {
           </p>
         )}
 
-        <button type="button" className="sd-btn sd-btn--primary" onClick={loadDashboard}>
+        <button
+          type="button"
+          className="sd-btn sd-btn--primary"
+          onClick={() => loadDashboard()}
+        >
           <FiRefreshCw /> Try again
         </button>
       </div>
@@ -531,10 +509,12 @@ const StudentDashboard = () => {
             <button
               type="button"
               className="sd-btn sd-btn--glass"
-              onClick={loadDashboard}
+              onClick={() => loadDashboard({ isRefresh: true })}
+              disabled={refreshing}
               aria-label="Refresh dashboard"
             >
-              <FiRefreshCw aria-hidden="true" /> Refresh
+              <FiRefreshCw aria-hidden="true" />{" "}
+              {refreshing ? "Refreshing..." : "Refresh"}
             </button>
           </div>
 
@@ -582,9 +562,9 @@ const StudentDashboard = () => {
           <strong>{attendanceTotal ? `${attendancePercentage}%` : "—"}</strong>
           <em>
             {attendanceTotal
-              ? attendancePercentage >= MIN_ATTENDANCE
-                ? `Meets the ${MIN_ATTENDANCE}% requirement`
-                : `Below the ${MIN_ATTENDANCE}% requirement`
+              ? attendancePercentage >= minAttendance
+                ? `Meets the ${minAttendance}% requirement`
+                : `Below the ${minAttendance}% requirement`
               : "No attendance recorded yet"}
           </em>
         </article>
@@ -599,15 +579,15 @@ const StudentDashboard = () => {
         <article className="sd-stat sd-stat--amber">
           <span className="sd-stat__icon"><FiCalendar /></span>
           <small>Upcoming exams</small>
-          <strong>{exams.length}</strong>
+          <strong>{upcomingExamCount}</strong>
           <em>{exams.length ? `Next: ${relativeDays(nextExamDays)}` : "Nothing scheduled"}</em>
         </article>
 
         <article className="sd-stat sd-stat--purple">
           <span className="sd-stat__icon"><FiEdit3 /></span>
           <small>Assignments due</small>
-          <strong>{pendingAssignments.length}</strong>
-          <em>{pendingAssignments.length ? "Not submitted yet" : "All caught up"}</em>
+          <strong>{pendingAssignmentsCount}</strong>
+          <em>{pendingAssignmentsCount ? "Not submitted yet" : "All caught up"}</em>
         </article>
       </section>
 
@@ -617,19 +597,18 @@ const StudentDashboard = () => {
         <div className="sd-col">
           <Card
             title="Today's Schedule"
-            subtitle="Your classes for today."
+            subtitle="Your classes scheduled for today."
             icon={FiClock}
-            demo={schedule.isDemo}
           >
-            {schedule.items.length === 0 ? (
+            {scheduleItems.length === 0 ? (
               <EmptyState
                 icon={FiClock}
                 title="No classes today"
-                text="Your timetable for today will appear here."
+                text="Your scheduled classes for today will appear here."
               />
             ) : (
               <ol className="sd-timeline">
-                {schedule.items.map((item, index) => (
+                {scheduleItems.map((item, index) => (
                   <li key={item.id || index}>
                     <div className="sd-timeline__time">
                       <strong>{item.startTime || "—"}</strong>
@@ -637,9 +616,11 @@ const StudentDashboard = () => {
                     </div>
 
                     <div className="sd-timeline__body">
-                      <strong>{item.subject}</strong>
+                      <strong>{item.title || item.subject}</strong>
                       <small>
-                        {[item.room, item.faculty].filter(Boolean).join(" • ")}
+                        {[item.course, item.batch || item.room, item.faculty, item.status]
+                          .filter(Boolean)
+                          .join(" • ")}
                       </small>
                     </div>
                   </li>
@@ -764,11 +745,10 @@ const StudentDashboard = () => {
 
           <Card
             title="Recent Results"
-            subtitle="Your latest exam performance."
+            subtitle="Your latest published exam performance."
             icon={FiTrendingUp}
-            demo={results.isDemo}
           >
-            {results.items.length === 0 ? (
+            {resultsList.length === 0 ? (
               <EmptyState
                 icon={FiTrendingUp}
                 title="No results yet"
@@ -776,17 +756,27 @@ const StudentDashboard = () => {
               />
             ) : (
               <ul className="sd-results">
-                {results.items.slice(0, 4).map((item, index) => {
-                  const total = Number(item.total) || 0;
-                  const obtained = Number(item.obtained) || 0;
-                  const percent = total > 0 ? Math.round((obtained / total) * 100) : 0;
+                {resultsList.slice(0, 4).map((item, index) => {
+                  const total = Number(item.totalMarks ?? item.total) || 0;
+                  const obtained = Number(item.obtainedMarks ?? item.obtained) || 0;
+                  const percent =
+                    item.percentage !== undefined && item.percentage !== null
+                      ? Math.round(Number(item.percentage))
+                      : total > 0
+                      ? Math.round((obtained / total) * 100)
+                      : 0;
                   const tone = percent >= 75 ? "good" : percent >= 50 ? "warn" : "bad";
+                  const resultLabel =
+                    item.exam ||
+                    (item.grade ? `Grade ${item.grade}` : "") ||
+                    item.passStatus ||
+                    "Published result";
 
                   return (
                     <li key={item.id || index}>
                       <div
                         className={`sd-mini-ring sd-mini-ring--${tone}`}
-                        style={{ "--sd-value": `${percent}%` }}
+                        style={{ "--sd-value": `${Math.min(100, Math.max(0, percent))}%` }}
                         role="img"
                         aria-label={`Score ${percent}%`}
                       >
@@ -796,7 +786,7 @@ const StudentDashboard = () => {
                       <div className="sd-results__info">
                         <strong>{item.course || "Course"}</strong>
                         <small>
-                          {item.exam || "Exam"} • {formatDate(item.date, "—")}
+                          {resultLabel} • {formatDate(item.publishedAt || item.date, "—")}
                         </small>
                       </div>
 
@@ -859,10 +849,10 @@ const StudentDashboard = () => {
 
             {attendanceTotal > 0 && (
               <p className={`sd-callout sd-callout--${attendanceTone}`}>
-                {attendancePercentage >= MIN_ATTENDANCE ? <FiCheckCircle /> : <FiAlertCircle />}
-                {attendancePercentage >= MIN_ATTENDANCE
-                  ? `Great job! You are above the ${MIN_ATTENDANCE}% requirement.`
-                  : `Your attendance is below ${MIN_ATTENDANCE}%. Please attend regularly.`}
+                {attendancePercentage >= minAttendance ? <FiCheckCircle /> : <FiAlertCircle />}
+                {attendancePercentage >= minAttendance
+                  ? `Great job! You are above the ${minAttendance}% requirement.`
+                  : `Your attendance is below ${minAttendance}%. Please attend regularly.`}
               </p>
             )}
           </Card>
@@ -905,17 +895,14 @@ const StudentDashboard = () => {
             </div>
 
             <div className="sd-subhead">
-              <h3>
-                Recent payments
-                {payments.isDemo && <em className="sd-demo">Sample data</em>}
-              </h3>
+              <h3>Recent payments</h3>
             </div>
 
-            {payments.items.length === 0 ? (
+            {paymentsList.length === 0 ? (
               <p className="sd-wallet__empty">No payments recorded yet.</p>
             ) : (
               <ul className="sd-payments">
-                {payments.items.slice(0, 3).map((item, index) => (
+                {paymentsList.slice(0, 3).map((item, index) => (
                   <li key={item.id || index}>
                     <span className="sd-payments__icon">
                       <FiFileText />
@@ -924,7 +911,9 @@ const StudentDashboard = () => {
                     <div>
                       <strong>{formatCurrency(item.amount)}</strong>
                       <small>
-                        {item.receiptNo || "Receipt"} • {item.mode || "—"}
+                        {[item.receiptNo || "Receipt", item.mode, item.status]
+                          .filter(Boolean)
+                          .join(" • ")}
                       </small>
                     </div>
 
@@ -943,7 +932,6 @@ const StudentDashboard = () => {
             title="Assignments Due"
             subtitle="Work that needs your attention."
             icon={FiEdit3}
-            demo={assignments.isDemo}
             action={
               <button
                 type="button"
@@ -969,7 +957,7 @@ const StudentDashboard = () => {
                     <li key={item.id || index}>
                       <div>
                         <strong>{item.title}</strong>
-                        <small>{item.course || "Course"}</small>
+                        <small>{[item.course, item.subject].filter(Boolean).join(" • ") || "Course"}</small>
                       </div>
 
                       <span
@@ -990,9 +978,8 @@ const StudentDashboard = () => {
             title="Announcements"
             subtitle="Latest updates from your institute."
             icon={FiBell}
-            demo={announcements.isDemo}
           >
-            {announcements.items.length === 0 ? (
+            {announcementsList.length === 0 ? (
               <EmptyState
                 icon={FiBell}
                 title="No announcements"
@@ -1000,13 +987,17 @@ const StudentDashboard = () => {
               />
             ) : (
               <ul className="sd-notices">
-                {announcements.items.slice(0, 4).map((item, index) => (
+                {announcementsList.slice(0, 4).map((item, index) => (
                   <li key={item.id || index} className={`sd-notice sd-notice--${item.type || "info"}`}>
                     <span className="sd-notice__bar" aria-hidden="true" />
 
                     <div>
                       <strong>{item.title}</strong>
-                      <p>{item.message}</p>
+                      {item.message ? (
+                        <p>{item.message}</p>
+                      ) : item.source === "alert_notice" ? (
+                        <p>Active institute notice.</p>
+                      ) : null}
                       <small>{formatDate(item.date, "")}</small>
                     </div>
                   </li>

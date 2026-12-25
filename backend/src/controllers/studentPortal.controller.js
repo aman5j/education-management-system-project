@@ -8,6 +8,50 @@ import Payment from "../models/Payment.js";
 import Attendance from "../models/Attendance.js";
 import HallTicket from "../models/HallTicket.js";
 import ExamResult from "../models/ExamResult.js";
+import Assignment from "../models/Assignment.js";
+import AssignmentSubmission from "../models/AssignmentSubmission.js";
+import AlertNotice from "../models/AlertNotice.js";
+import Notification from "../models/Notification.js";
+import { listStudentLiveClassesService } from "../services/liveClass/liveClass.service.js";
+
+const IST_TIME_ZONE = "Asia/Kolkata";
+const IST_OFFSET = "+05:30";
+const DEFAULT_MIN_ATTENDANCE = 75;
+
+const getIndiaTodayBoundaries = (now = new Date()) => {
+  const todayStr = new Intl.DateTimeFormat("en-CA", {
+    timeZone: IST_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+
+  return {
+    todayStr,
+    todayUtcMidnight: new Date(`${todayStr}T00:00:00.000Z`),
+    startOfToday: new Date(`${todayStr}T00:00:00.000${IST_OFFSET}`),
+    endOfToday: new Date(`${todayStr}T23:59:59.999${IST_OFFSET}`),
+  };
+};
+
+const formatIndiaTime = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+
+  return date.toLocaleTimeString("en-IN", {
+    timeZone: IST_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+};
+
+const mapNotificationTypeToTone = (type) => {
+  if (type === "exam_scheduled" || type === "exam_result") return "event";
+  if (type === "payment_pending") return "important";
+  return "info";
+};
 
 const fail = (res, status, message) =>
   res.status(status).json({
@@ -132,16 +176,32 @@ export const getStudentDashboard = async (req, res, next) => {
     }
 
     const studentId = student._id;
+    const now = new Date();
+    const { todayUtcMidnight, startOfToday, endOfToday } =
+      getIndiaTodayBoundaries(now);
 
     const [
       admissions,
       attendanceCounts,
       upcomingTickets,
+      upcomingExamCount,
       publishedResults,
+      recentPaymentsDocs,
+      paymentStatusAgg,
+      activeAlertNotices,
+      recentNotifications,
     ] = await Promise.all([
       StudentAdmission.find({ student_id: studentId, instituteId })
-        .populate({ path: "course_id", select: "courseTitle courseType courseImage", match: { instituteId } })
-        .populate({ path: "batch_id", select: "batch_name status", match: { instituteId } })
+        .populate({
+          path: "course_id",
+          select: "courseTitle courseType courseImage",
+          match: { instituteId },
+        })
+        .populate({
+          path: "batch_id",
+          select: "batch_name status",
+          match: { instituteId },
+        })
         .sort({ admission_date: -1 })
         .lean(),
 
@@ -159,25 +219,211 @@ export const getStudentDashboard = async (req, res, next) => {
         student_id: studentId,
         instituteId,
         status: "Active",
-        examDate: { $gte: new Date() },
+        examDate: { $gte: todayUtcMidnight },
       })
-      .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
-        .populate({ path: "exam_id", select: "totalQuestions totalMarks", match: { instituteId } })
-        .sort({ examDate: 1 })
+        .populate({
+          path: "course_id",
+          select: "courseTitle",
+          match: { instituteId },
+        })
+        .populate({
+          path: "exam_id",
+          select: "totalQuestions totalMarks",
+          match: { instituteId },
+        })
+        .sort({ examDate: 1, startTime: 1 })
         .limit(5)
         .lean(),
+
+      HallTicket.countDocuments({
+        student_id: studentId,
+        instituteId,
+        status: "Active",
+        examDate: { $gte: todayUtcMidnight },
+      }),
 
       ExamResult.find({
         student_id: studentId,
         instituteId,
         resultStatus: "Published",
       })
-      .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
-        .populate({ path: "exam_id", select: "totalQuestions totalMarks", match: { instituteId } })
+        .populate({
+          path: "course_id",
+          select: "courseTitle",
+          match: { instituteId },
+        })
+        .populate({
+          path: "exam_id",
+          select: "totalQuestions totalMarks",
+          match: { instituteId },
+        })
         .sort({ publishedAt: -1, updatedAt: -1 })
         .limit(5)
         .lean(),
+
+      Payment.find({ student_id: studentId, instituteId })
+        .populate({
+          path: "admission_id",
+          select: "course_id",
+          populate: {
+            path: "course_id",
+            select: "courseTitle",
+            match: { instituteId },
+          },
+          match: { instituteId },
+        })
+        .sort({ payment_date: -1, createdAt: -1 })
+        .limit(5)
+        .lean(),
+
+      Payment.aggregate([
+        { $match: { student_id: studentId, instituteId } },
+        {
+          $group: {
+            _id: "$status",
+            total: { $sum: "$amount" },
+          },
+        },
+      ]),
+
+      AlertNotice.find({
+        instituteId,
+        status: "Active",
+        audience: "all",
+        startAt: { $lte: now },
+        $or: [{ endAt: null }, { endAt: { $gte: now } }],
+      })
+        .sort({ startAt: -1, createdAt: -1 })
+        .limit(5)
+        .select("title image startAt endAt createdAt")
+        .lean(),
+
+      Notification.find({
+        instituteId,
+        recipient: req.user._id,
+      })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .select("title message type isRead link createdAt")
+        .lean(),
     ]);
+
+    const activeAdmissions = admissions.filter(
+      (admission) => admission.status === "Active"
+    );
+
+    const activeCourseIds = [
+      ...new Set(
+        activeAdmissions
+          .map((admission) => admission.course_id?._id || admission.course_id)
+          .filter(Boolean)
+          .map(String)
+      ),
+    ];
+
+    const [assignmentCandidates, liveClassesResult] = await Promise.all([
+      activeCourseIds.length
+        ? Assignment.find({
+            instituteId,
+            course_id: { $in: activeCourseIds },
+            status: "Published",
+          })
+            .populate({
+              path: "course_id",
+              select: "courseTitle",
+              match: { instituteId },
+            })
+            .populate({
+              path: "subject_id",
+              select: "subjectName",
+              match: { instituteId },
+            })
+            .sort({ dueAt: 1 })
+            .lean()
+        : Promise.resolve([]),
+
+      activeAdmissions.length
+        ? listStudentLiveClassesService({
+            instituteId,
+            user: req.user,
+            query: {
+              dateFrom: startOfToday.toISOString(),
+              dateTo: endOfToday.toISOString(),
+              limit: 20,
+            },
+          }).catch((error) => {
+            if (error?.code === "ACTIVE_ADMISSION_REQUIRED") {
+              return { liveClasses: [] };
+            }
+            throw error;
+          })
+        : Promise.resolve({ liveClasses: [] }),
+    ]);
+
+    const eligibleAssignments = assignmentCandidates.filter((assignment) => {
+      const assignmentCourseId = String(
+        assignment.course_id?._id || assignment.course_id || ""
+      );
+      if (!assignmentCourseId) return false;
+
+      return activeAdmissions.some((admission) => {
+        const admissionCourseId = String(
+          admission.course_id?._id || admission.course_id || ""
+        );
+        if (admissionCourseId !== assignmentCourseId) return false;
+
+        const batchIds = Array.isArray(assignment.batch_ids)
+          ? assignment.batch_ids
+          : [];
+        if (!batchIds.length) return true;
+
+        const admissionBatchId = String(
+          admission.batch_id?._id || admission.batch_id || ""
+        );
+        return batchIds.some(
+          (batchId) => String(batchId?._id || batchId) === admissionBatchId
+        );
+      });
+    });
+
+    const assignmentTrackers = eligibleAssignments.length
+      ? await AssignmentSubmission.find({
+          instituteId,
+          student_id: studentId,
+          assignment_id: {
+            $in: eligibleAssignments.map((assignment) => assignment._id),
+          },
+        })
+          .select("assignment_id status lastSubmittedAt isLate")
+          .lean()
+      : [];
+
+    const trackerMap = new Map(
+      assignmentTrackers.map((tracker) => [
+        String(tracker.assignment_id),
+        tracker,
+      ])
+    );
+
+    const pendingAssignments = eligibleAssignments
+      .map((assignment) => {
+        const tracker = trackerMap.get(String(assignment._id)) || null;
+        const status = tracker?.status || "Pending";
+        const submitted = status !== "Pending";
+
+        return {
+          id: String(assignment._id),
+          title: assignment.title || "Untitled assignment",
+          course: assignment.course_id?.courseTitle || "Course unavailable",
+          subject: assignment.subject_id?.subjectName || "",
+          dueAt: assignment.dueAt || null,
+          submitted,
+          status,
+          isPastDue: assignment.dueAt ? now > new Date(assignment.dueAt) : false,
+          totalMarks: Number(assignment.total_marks || 0),
+        };
+      })
+      .filter((item) => !item.submitted);
 
     const attendance = {
       Present: 0,
@@ -191,6 +437,25 @@ export const getStudentDashboard = async (req, res, next) => {
         attendance[item._id] = item.count;
       }
     }
+
+    const attendanceTotal = Object.values(attendance).reduce(
+      (sum, count) => sum + count,
+      0
+    );
+    // Align with getMyAttendance: Late counts as attended; Leave does not.
+    const attendedRecords = attendance.Present + attendance.Late;
+    const attendancePercentage = attendanceTotal
+      ? Math.round((attendedRecords / attendanceTotal) * 100)
+      : 0;
+
+    const paymentTotals = paymentStatusAgg.reduce(
+      (acc, entry) => {
+        if (entry._id === "Verified") acc.verifiedPayments = Number(entry.total || 0);
+        if (entry._id === "Pending") acc.pendingPayments = Number(entry.total || 0);
+        return acc;
+      },
+      { verifiedPayments: 0, pendingPayments: 0 }
+    );
 
     const summary = admissions.reduce(
       (result, admission) => {
@@ -214,12 +479,77 @@ export const getStudentDashboard = async (req, res, next) => {
         totalFees: 0,
         totalPaid: 0,
         outstandingFees: 0,
+        verifiedPayments: paymentTotals.verifiedPayments,
+        pendingPayments: paymentTotals.pendingPayments,
+        upcomingExamCount,
+        pendingAssignmentsCount: pendingAssignments.length,
+        attendanceTotal,
+        attendancePercentage,
+        minAttendance: DEFAULT_MIN_ATTENDANCE,
       }
     );
 
-    for (const key of ["totalFees", "totalPaid", "outstandingFees"]) {
+    for (const key of [
+      "totalFees",
+      "totalPaid",
+      "outstandingFees",
+      "verifiedPayments",
+      "pendingPayments",
+    ]) {
       summary[key] = Number(summary[key].toFixed(2));
     }
+
+    const todaySchedule = (
+      Array.isArray(liveClassesResult?.liveClasses)
+        ? liveClassesResult.liveClasses
+        : []
+    ).map((liveClass) => ({
+      id: liveClass.id,
+      title: liveClass.title || "Scheduled class",
+      subject:
+        liveClass.subject?.name ||
+        liveClass.title ||
+        liveClass.course?.title ||
+        "Class",
+      course: liveClass.course?.title || "",
+      batch: liveClass.batch?.name || "",
+      faculty: liveClass.faculty?.name || "",
+      room: liveClass.batch?.name || "",
+      startTime: formatIndiaTime(liveClass.scheduledStartAt),
+      endTime: formatIndiaTime(liveClass.scheduledEndAt),
+      scheduledStartAt: liveClass.scheduledStartAt || null,
+      scheduledEndAt: liveClass.scheduledEndAt || null,
+      status: liveClass.status || "Scheduled",
+      meetingPlatform: liveClass.meetingPlatform || "",
+      canJoin: Boolean(liveClass.canJoin),
+      source: "live_class",
+    }));
+
+    const announcements = [
+      ...activeAlertNotices.map((notice) => ({
+        id: `notice-${String(notice._id)}`,
+        title: notice.title || "Notice",
+        message: "",
+        date: notice.startAt || notice.createdAt || null,
+        endAt: notice.endAt || null,
+        type: "important",
+        image: notice.image || "",
+        source: "alert_notice",
+      })),
+      ...recentNotifications.map((notification) => ({
+        id: `notification-${String(notification._id)}`,
+        title: notification.title || "Update",
+        message: notification.message || "",
+        date: notification.createdAt || null,
+        endAt: null,
+        type: mapNotificationTypeToTone(notification.type),
+        isRead: Boolean(notification.isRead),
+        link: notification.link || "",
+        source: "notification",
+      })),
+    ]
+      .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
+      .slice(0, 6);
 
     return res.status(200).json({
       success: true,
@@ -250,6 +580,7 @@ export const getStudentDashboard = async (req, res, next) => {
           id: String(admission._id),
           course: admission.course_id?.courseTitle || "Course unavailable",
           courseType: admission.course_id?.courseType || "",
+          courseImage: admission.course_id?.courseImage || "",
           batch: admission.batch_id?.batch_name || "Batch unavailable",
           admissionDate: admission.admission_date || null,
           status: admission.status || "",
@@ -261,6 +592,7 @@ export const getStudentDashboard = async (req, res, next) => {
               Number(admission.paid_amount || 0)
           ),
         })),
+        todaySchedule,
         upcomingExams: upcomingTickets.map((ticket) => ({
           id: String(ticket._id),
           hallTicketNo: ticket.hallTicketNo || "",
@@ -283,6 +615,19 @@ export const getStudentDashboard = async (req, res, next) => {
           passStatus: result.passStatus,
           publishedAt: result.publishedAt || null,
         })),
+        assignments: pendingAssignments.slice(0, 10),
+        recentPayments: recentPaymentsDocs.map((payment) => ({
+          id: String(payment._id),
+          receiptNo: payment.receipt_no || "",
+          amount: Number(Number(payment.amount || 0).toFixed(2)),
+          date: payment.payment_date || null,
+          mode: payment.payment_mode || "",
+          status: payment.status || "Pending",
+          course:
+            payment.admission_id?.course_id?.courseTitle ||
+            "Course unavailable",
+        })),
+        announcements,
       },
     });
   } catch (error) {
