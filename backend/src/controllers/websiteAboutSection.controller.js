@@ -460,25 +460,14 @@ export const updateWebsiteAboutSection = async (
             version,
           });
         }
-        } catch (error) {
-            const validationMessages = [
-            "must be text",
-            "cannot exceed",
-            "is incomplete",
-            "is invalid",
-            "not found. Please upload",
-            ];
-
-            if (
-            validationMessages.some((message) =>
-                error.message?.includes(message)
-            )
-            ) {
-            return sendError(res, 400, error.message);
-            }
-
-            next(error);
-        }
+      } catch (cleanupError) {
+        // Cleanup failure must not turn a successful settings
+        // update into a failed response.
+        console.error(
+          "About Section image cleanup failed:",
+          cleanupError
+        );
+      }
     }
 
     return res.status(200).json({
@@ -491,7 +480,8 @@ export const updateWebsiteAboutSection = async (
       error.message?.includes("must be text") ||
       error.message?.includes("cannot exceed") ||
       error.message?.includes("is incomplete") ||
-      error.message?.includes("is invalid")
+      error.message?.includes("is invalid") ||
+      error.message?.includes("not found. Please upload")
     ) {
       return sendError(res, 400, error.message);
     }
