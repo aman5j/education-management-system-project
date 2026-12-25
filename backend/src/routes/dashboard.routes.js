@@ -5,6 +5,7 @@ import {
   getRecentAdmissions,
   getFeeSummary,
   getPendingActions,
+  getDashboardOverview,
 } from "../controllers/dashboard.controller.js";
 
 import {
@@ -38,6 +39,11 @@ router.get(
 router.get(
   "/pending-actions",
   getPendingActions
+);
+
+router.get(
+  "/overview",
+  getDashboardOverview
 );
 
 export default router;

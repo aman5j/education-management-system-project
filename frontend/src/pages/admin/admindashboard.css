@@ -194,3 +194,79 @@
 @media (prefers-reduced-motion: reduce) {
   .dbskel-box { animation: none; }
 }
+
+/* Dynamic states & minimal interactive helpers */
+.db-empty-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 92px;
+  padding: 16px 12px;
+  border-radius: 12px;
+  background: #f9fafb;
+  color: #667085;
+  text-align: center;
+}
+.db-empty-panel strong { color: #344054; font-size: 13.5px; }
+.db-empty-panel span { font-size: 12px; }
+
+.db-notif-btn { position: relative; }
+.db-notif-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: #f04438;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+}
+
+.db-spin { animation: db-spin 0.8s linear infinite; }
+@keyframes db-spin { to { transform: rotate(360deg); } }
+
+.db-practice-meta { margin-top: 12px; }
+
+.db-page .db-action-button {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.db-page .db-action-button:disabled { cursor: default; }
+
+.db-page .db-activity-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.db-page .db-activity-row > i { display: grid; flex-shrink: 0; place-items: center; width: 34px; height: 34px; border-radius: 10px; }
+.db-page .db-activity-row > span { flex: 1; min-width: 0; }
+.db-page .db-activity-row > small { color: #98a2b3; font-size: 12px; white-space: nowrap; }
+.db-page .db-activity-row:hover > span { color: #4338ca; }
+
+.pr-urgent { background: #fee4e2; color: #912018; }
+.st-cancelled { background: #f2f4f7; color: #475467; }
+
+@media (max-width: 640px) {
+  .db-page .db-activity-row { flex-wrap: wrap; }
+  .db-page .db-activity-row > small { width: 100%; padding-left: 46px; }
+}

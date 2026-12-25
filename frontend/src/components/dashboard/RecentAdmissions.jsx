@@ -1,15 +1,7 @@
-import {
-  FiArrowRight,
-  FiUser,
-} from "react-icons/fi";
+import { FiArrowRight, FiUser } from "react-icons/fi";
+import { useNavigate } from "react-router-dom";
 
-import {
-  useNavigate,
-} from "react-router-dom";
-
-const RecentAdmissions = ({
-  admissions = [],
-}) => {
+const RecentAdmissions = ({ admissions = [] }) => {
   const navigate = useNavigate();
 
   return (
@@ -17,15 +9,12 @@ const RecentAdmissions = ({
       <div className="panel-header">
         <div>
           <h3>Recent Admissions</h3>
-
-         
         </div>
 
         <button
+          type="button"
           className="panel-link-button"
-          onClick={() =>
-            navigate("/admin/admissions")
-          }
+          onClick={() => navigate("/admin/admissions")}
         >
           View all
           <FiArrowRight />
@@ -39,46 +28,30 @@ const RecentAdmissions = ({
               <FiUser />
             </div>
 
-            <strong>
-              No admissions yet
-            </strong>
+            <strong>No admissions yet</strong>
 
-            <span>
-              Recent student admissions will
-              appear here.
-            </span>
+            <span>Recent student admissions will appear here.</span>
           </div>
         ) : (
-          admissions.map(
-            (admission) => (
-              <div
-                className="admission-row"
-                key={admission.id}
-              >
-                <div className="admission-avatar">
-                  {admission.studentName
-                    ?.charAt(0)
-                    ?.toUpperCase()}
-                </div>
+          admissions.map((admission) => (
+            <div className="admission-row" key={admission.id}>
+              <div className="admission-avatar">
+                {(admission.studentName || "S").charAt(0).toUpperCase()}
+              </div>
 
-                <div className="admission-info">
-                  <strong>
-                    {
-                      admission.studentName
-                    }
-                  </strong>
+              <div className="admission-info">
+                <strong>{admission.studentName || "Unnamed student"}</strong>
 
-                  <span>
-                    {admission.email}
-                  </span>
-                </div>
-
-                <span className="status-badge status-badge-success">
-                  {admission.status}
+                <span>
+                  {admission.courseName || admission.email || admission.rollNo || "—"}
                 </span>
               </div>
-            )
-          )
+
+              <span className="status-badge status-badge-success">
+                {admission.status || "Active"}
+              </span>
+            </div>
+          ))
         )}
       </div>
     </section>

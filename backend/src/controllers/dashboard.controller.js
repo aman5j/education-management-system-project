@@ -6,6 +6,7 @@ import Course from "../models/Course.js";
 import Payment from "../models/Payment.js";
 import Expense from "../models/Expense.js";
 import InstituteSettings from "../models/InstituteSettings.js";
+import { buildDashboardOverview } from "../services/dashboardOverview.service.js";
 
 const getStartOfDay = () => {
   const date = new Date();
@@ -582,5 +583,41 @@ export const getPendingActions = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+};
+
+// ==========================================
+// DASHBOARD OVERVIEW (READ-ONLY AGGREGATION)
+// ==========================================
+
+export const getDashboardOverview = async (req, res, next) => {
+  try {
+    const instituteId = req.institute?.instituteId;
+
+    if (!instituteId) {
+      return res.status(400).json({
+        success: false,
+        message: "Institute context is required.",
+      });
+    }
+
+    const data = await buildDashboardOverview({
+      instituteId,
+      userId: req.user?._id || null,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    if (error?.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    return next(error);
   }
 };

@@ -1,18 +1,26 @@
-import {
-  FiArrowRight,
-  FiCheckCircle,
-} from "react-icons/fi";
+import { FiArrowRight, FiCheckCircle } from "react-icons/fi";
+import { useNavigate } from "react-router-dom";
 
-const PendingActions = ({
-  actions = [],
-}) => {
+const ACTION_ROUTE_MAP = {
+  fees: "/admin/reports/pending-fees",
+  payments: "/admin/payments",
+};
+
+const PendingActions = ({ actions = [] }) => {
+  const navigate = useNavigate();
+
+  const handleActionClick = (action) => {
+    const target = action?.path || ACTION_ROUTE_MAP[action?.type];
+    if (target) {
+      navigate(target);
+    }
+  };
+
   return (
     <section className="dashboard-panel">
       <div className="panel-header">
         <div>
           <h3>Pending Actions</h3>
-
-         
         </div>
       </div>
 
@@ -23,40 +31,37 @@ const PendingActions = ({
               <FiCheckCircle />
             </div>
 
-            <strong>
-              Nothing pending
-            </strong>
+            <strong>Nothing pending</strong>
 
-            <span>
-              Pending tasks will appear here.
-            </span>
+            <span>Pending tasks will appear here.</span>
           </div>
         ) : (
-          actions.map((action) => (
-            <div
-              className="pending-action-row"
-              key={action.id}
-            >
-              <div className="pending-action-icon">
-                {action.count}
-              </div>
+          actions.map((action) => {
+            const target = action?.path || ACTION_ROUTE_MAP[action?.type];
 
-              <div className="pending-action-content">
-                <strong>
-                  {action.title}
-                </strong>
+            return (
+              <button
+                type="button"
+                className="pending-action-row db-action-button"
+                key={action.id}
+                onClick={() => handleActionClick(action)}
+                disabled={!target}
+              >
+                <div className="pending-action-icon">{action.count}</div>
 
-                <span>
-                  {action.count} item
-                  {action.count === 1
-                    ? ""
-                    : "s"} pending
-                </span>
-              </div>
+                <div className="pending-action-content">
+                  <strong>{action.title}</strong>
 
-              <FiArrowRight />
-            </div>
-          ))
+                  <span>
+                    {action.count} item
+                    {action.count === 1 ? "" : "s"} pending
+                  </span>
+                </div>
+
+                <FiArrowRight />
+              </button>
+            );
+          })
         )}
       </div>
     </section>
