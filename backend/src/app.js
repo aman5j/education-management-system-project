@@ -118,6 +118,7 @@ import websiteContactRoutes from "./routes/websiteContact.routes.js";
 import courseEnquiryRoutes from "./routes/courseEnquiry.routes.js";
 import websiteFooterRoutes from "./routes/websiteFooter.routes.js";
 import websitePolicyRoutes from "./routes/websitePolicy.routes.js";
+import websiteAboutSectionRoutes from "./routes/websiteAboutSection.routes.js";
 
 
 // import receiptUploadRoutes from
@@ -699,6 +700,11 @@ app.use(
 app.use(
   "/api/website-editor",
   websitePolicyRoutes
+);
+
+app.use(
+  "/api/website-editor",
+  websiteAboutSectionRoutes
 );
 
 

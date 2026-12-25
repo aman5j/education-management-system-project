@@ -6,6 +6,7 @@ import WebsitePartnerSettings from "../models/WebsitePartnerSettings.js";
 import WebsitePlacementSettings from "../models/WebsitePlacementSettings.js";
 import WebsiteTeamSettings from "../models/WebsiteTeamSettings.js";
 import WebsiteTestimonialSettings from "../models/WebsiteTestimonialSettings.js";
+import WebsiteAboutSectionSettings from "../models/WebsiteAboutSectionSettings.js";
 
 const imageReferenceQueries = [
   [WebsiteBannerSettings, "slides.imageVersion"],
@@ -16,6 +17,8 @@ const imageReferenceQueries = [
   [WebsitePlacementSettings, "stories.imageVersion"],
   [WebsiteTeamSettings, "members.imageVersion"],
   [WebsiteTestimonialSettings, "testimonials.imageVersion"],
+  [WebsiteAboutSectionSettings, "primaryImageVersion"],
+  [WebsiteAboutSectionSettings, "secondaryImageVersion"],
 ];
 
 export const isWebsiteEditorImageReferenced = async (instituteId, version) => {
