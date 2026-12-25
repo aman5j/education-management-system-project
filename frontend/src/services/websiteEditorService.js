@@ -719,6 +719,58 @@ async getPublicCourseById(courseId) {
     };
   },
 
+
+
+  // Phase 24: About Section
+  async getAboutSectionSettings() {
+    const response = await api.get(
+      "/website-editor/about-section",
+      { silent: true }
+    );
+
+    return response.data?.data?.settings || null;
+  },
+
+  async updateAboutSectionSettings(payload) {
+    const response = await api.put(
+      "/website-editor/about-section",
+      payload,
+      { silent: true }
+    );
+
+    return response.data?.data?.settings || payload;
+  },
+
+  async uploadAboutSectionImage(imageKey, file) {
+    if (!["primary", "secondary"].includes(imageKey)) {
+      throw new Error("Invalid About Section image type.");
+    }
+
+    const formData = new FormData();
+    formData.append("image", file);
+
+    const response = await api.post(
+      `/website-editor/about-section/images/${imageKey}`,
+      formData,
+      {
+        headers: { "Content-Type": undefined },
+        silent: true,
+      }
+    );
+
+    return response.data?.data || {};
+  },
+
+  async getPublicAboutSectionSettings() {
+    const response = await api.get(
+      "/website-editor/public/about-section",
+      { silent: true }
+    );
+
+    return response.data?.data?.settings || null;
+  },
+
+
 };
 
 export default websiteEditorService;

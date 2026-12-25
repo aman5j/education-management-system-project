@@ -30,6 +30,7 @@ import {
 import websiteEditorService from "../../../services/websiteEditorService";
 import instituteSettingsService from "../../../services/instituteSettingsService";
 import contactUsService from "../../../services/contactUsService";
+import AboutSectionControls from "./components/AboutSectionControls";
 
 import SiteSettingsControls from "./components/SiteSettingsControls";
 import WebsitePoliciesControls from "./components/WebsitePoliciesControls";
@@ -104,6 +105,25 @@ const initialInstitute = {
 const initialMenu = { items: [] };
 const initialBanner = { slides: [] };
 const initialCategoryHighlights = { items: [] };
+const initialAboutSection = {
+  isVisible: true,
+  eyebrow: "ABOUT US",
+  title: "",
+  description: "",
+  tabs: [
+    { key: "mission", label: "Mission", contentHtml: "" },
+    { key: "vision", label: "Vision", contentHtml: "" },
+    { key: "core-values", label: "Core Values", contentHtml: "" },
+  ],
+  primaryImageUrl: "",
+  primaryImageVersion: "",
+  secondaryImageUrl: "",
+  secondaryImageVersion: "",
+  secondaryImageDescription: "",
+  experienceValue: 0,
+  experienceSuffix: "+",
+  experienceLabel: "Years of Experience",
+};
 const initialCourseCategories = { selectedCategoryIds: [] };
 const initialTrendingCourses = { selectedCourseIds: [] };
 const initialStudyResources = { items: [] };
@@ -198,6 +218,14 @@ const editorSections = [
   { id: "banner", label: "Banner", phase: 4, icon: FiImage, group: "Top of page", desc: "Homepage slider images" },
 
   { id: "categories", label: "Category Highlights", phase: 5, icon: FiGrid, group: "Courses", desc: "Highlight cards shown under the banner" },
+  {
+    id: "about",
+    label: "About Section",
+    phase: 24,
+    icon: FiUsers,
+    group: "Courses",
+    desc: "Manage your institute About Section and three tabs",
+  },
   { id: "coursescategory", label: "Course Categories", phase: 6, icon: FiImage, group: "Courses", desc: "Choose which course categories appear" },
   { id: "courses", label: "Trending Courses", phase: 7, icon: FiBookOpen, group: "Courses", desc: "Pick the courses shown as trending" },
   { id: "resources", label: "Study Resources", phase: 8, icon: FiLayers, group: "Courses", desc: "Study material cards with buttons" },
@@ -282,6 +310,9 @@ const WebsiteEditor = () => {
   const [savedCategoryHighlights, setSavedCategoryHighlights] = useState(
     initialCategoryHighlights
   );
+
+  const [aboutSection, setAboutSection] = useState(initialAboutSection);
+  const [savedAboutSection, setSavedAboutSection] = useState(initialAboutSection);
 
   const [availableCourseCategories, setAvailableCourseCategories] =
     useState([]);
@@ -378,6 +409,7 @@ const WebsiteEditor = () => {
     !sameData(menu, savedMenu) ||
     !sameData(courseCategories, savedCourseCategories) ||
     !sameData(categoryHighlights, savedCategoryHighlights) ||
+    !sameData(aboutSection, savedAboutSection) ||
     !sameData(trendingCourses, savedTrendingCourses) ||
     !sameData(studyResources, savedStudyResources) ||
     !sameData(certificateSection, savedCertificateSection) ||
@@ -416,6 +448,7 @@ const WebsiteEditor = () => {
         testimonialData,
         contactData,
         footerData,
+        aboutSectionData,
       ] = await Promise.all([
         websiteEditorService.getHeaderSettings(),
         instituteSettingsService.getSettings(),
@@ -434,6 +467,7 @@ const WebsiteEditor = () => {
         websiteEditorService.getTestimonialSettings(),
         contactUsService.getContactSettings(),
         websiteEditorService.getFooterSettings(),
+        websiteEditorService.getAboutSectionSettings(),
       ]);
 
       const nextHeader = { ...initialHeader, ...(headerData || {}) };
@@ -614,6 +648,17 @@ const WebsiteEditor = () => {
       };
       setFooterSettings(nextFooterSettings);
       setSavedFooterSettings(nextFooterSettings);
+
+      const nextAboutSection = {
+        ...initialAboutSection,
+        ...(aboutSectionData || {}),
+        tabs: Array.isArray(aboutSectionData?.tabs)
+          ? aboutSectionData.tabs
+          : initialAboutSection.tabs,
+      };
+
+      setAboutSection(nextAboutSection);
+      setSavedAboutSection(nextAboutSection);
     } catch (error) {
       notification.error(
         getApiErrorMessage(error) ||
@@ -647,6 +692,24 @@ const WebsiteEditor = () => {
 
   const uploadCategoryHighlightIcon = async (file) =>
     websiteEditorService.uploadCategoryHighlightIcon(file);
+
+  const uploadAboutSectionImage = async (imageKey, file) => {
+    try {
+      const uploaded =
+        await websiteEditorService.uploadAboutSectionImage(
+          imageKey,
+          file
+        );
+
+      return uploaded;
+    } catch (error) {
+      notification.error(
+        getApiErrorMessage(error) ||
+          "Unable to upload About Section image."
+      );
+      throw error;
+    }
+  };
 
   const updateCourseCategories = (selectedCategoryIds) =>
     setCourseCategories({ selectedCategoryIds });
@@ -1372,6 +1435,7 @@ const WebsiteEditor = () => {
         savedTestimonialData,
         savedContactUsData,
         savedFooterData,
+        savedAboutSectionData,
       ] = await Promise.all([
         websiteEditorService.updateHeaderSettings(header),
         instituteSettingsService.updateSettings(institutePayload),
@@ -1391,6 +1455,7 @@ const WebsiteEditor = () => {
         websiteEditorService.updateTestimonialSettings(testimonials),
         contactUsService.updateContactSettings(contactUs),
         websiteEditorService.updateFooterSettings(footerSettings),
+        websiteEditorService.updateAboutSectionSettings(aboutSection),
       ]);
 
       const nextHeader = {
@@ -1550,6 +1615,17 @@ const WebsiteEditor = () => {
       setFooterSettings(nextFooterSettings);
       setSavedFooterSettings(nextFooterSettings);
 
+      const nextAboutSection = {
+        ...initialAboutSection,
+        ...(savedAboutSectionData || aboutSection),
+        tabs: Array.isArray(savedAboutSectionData?.tabs)
+          ? savedAboutSectionData.tabs
+          : aboutSection.tabs,
+      };
+
+      setAboutSection(nextAboutSection);
+      setSavedAboutSection(nextAboutSection);
+
       notification.success("Website editor settings saved successfully.");
     } catch (error) {
       notification.error(
@@ -1647,6 +1723,14 @@ const WebsiteEditor = () => {
             items={categoryHighlights.items}
             onChange={updateCategoryHighlights}
             onUploadIcon={uploadCategoryHighlightIcon}
+          />
+        );
+      case "about":
+        return (
+          <AboutSectionControls
+            settings={aboutSection}
+            onChange={setAboutSection}
+            onUploadImage={uploadAboutSectionImage}
           />
         );
       case "coursescategory":
