@@ -1,0 +1,179 @@
+
+.we-about-section {
+  width: 100%;
+  padding: 64px 5%;
+  background: #fff;
+}
+
+.we-about-container {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: 48px;
+}
+
+.we-about-primary-image {
+  width: 100%;
+  min-height: 400px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #f1f5f9;
+}
+
+.we-about-primary-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 400px;
+  object-fit: cover;
+}
+
+.we-about-image-placeholder {
+  min-height: 400px;
+  display: grid;
+  place-items: center;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.we-about-eyebrow {
+  display: inline-block;
+  margin-bottom: 12px;
+  color: #f15a24;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+
+.we-about-content h2 {
+  margin: 0 0 16px;
+  color: #142b45;
+  font-size: clamp(28px, 3vw, 42px);
+  line-height: 1.2;
+  font-weight: 800;
+}
+
+.we-about-description {
+  margin: 0 0 22px;
+  color: #64748b;
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.we-about-tab-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.we-about-tab-buttons button {
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: #64748b;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.we-about-tab-buttons button.active {
+  color: #f15a24;
+  border-bottom-color: #f15a24;
+}
+
+.we-about-tab-content {
+  min-height: 90px;
+  padding: 18px 0;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.we-about-tab-content p {
+  margin: 0 0 10px;
+}
+
+.we-about-tab-content ul,
+.we-about-tab-content ol {
+  padding-left: 22px;
+}
+
+.we-about-support {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 12px;
+}
+
+.we-about-support img {
+  width: 112px;
+  height: 90px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+.we-about-experience {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.we-about-experience strong {
+  color: #f15a24;
+  font-size: 32px;
+  line-height: 1;
+}
+
+.we-about-experience span,
+.we-about-image-description {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.we-about-image-description {
+  margin-top: 10px;
+  line-height: 1.6;
+}
+
+@media (max-width: 768px) {
+  .we-about-section {
+    padding: 42px 5%;
+  }
+
+  .we-about-container {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+
+  .we-about-primary-image,
+  .we-about-primary-image img {
+    min-height: 280px;
+  }
+
+  .we-about-content h2 {
+    font-size: 30px;
+  }
+}
+
+@media (max-width: 480px) {
+  .we-about-tab-buttons {
+    gap: 4px;
+  }
+
+  .we-about-tab-buttons button {
+    padding: 10px 8px;
+    font-size: 12px;
+  }
+
+  .we-about-support img {
+    width: 90px;
+    height: 76px;
+  }
+}

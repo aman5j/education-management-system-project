@@ -21,6 +21,7 @@ import TestimonialsSection from "./TestimonialsSection";
 import ContactUsSection from "./ContactUsSection";
 import "../ContactUs.phase16.css";
 import WebsiteFooterSection from "./WebsiteFooterSection";
+import AboutSectionPreview from "./AboutSectionPreview";
 
 
 export default function WebsitePreview({
@@ -30,6 +31,7 @@ export default function WebsitePreview({
   menu,
   banner = [],
   categoryHighlights = [],
+  aboutSection = null,
   courseCategories = [],
   trendingCourses = [],
   studyResources = [],
@@ -161,8 +163,11 @@ const visibleCourseCategories = Array.isArray(courseCategories)
         </section>
       )}
 
-        {/* Phase 6: Course Categories */}
-    {/* !!!!! INSERTION START: PHASE 6 POPULAR COURSE CATEGORIES !!!!! */}
+      {/* Phase 24: About Section */}
+      <AboutSectionPreview settings={aboutSection} />
+
+      {/* Phase 6: Course Categories */}
+      {/* !!!!! INSERTION START: PHASE 6 POPULAR COURSE CATEGORIES !!!!! */}
       {visibleCourseCategories.length > 0 && (
         <section
           className="we-preview-course-categories"

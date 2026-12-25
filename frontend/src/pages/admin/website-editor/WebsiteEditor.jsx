@@ -2067,6 +2067,15 @@ const WebsiteEditor = () => {
                 ...item,
                 iconUrl: item.iconUrl ? getAssetUrl(item.iconUrl) : "",
               }))}
+              aboutSection={{
+                ...aboutSection,
+                primaryImageUrl: aboutSection.primaryImageUrl
+                  ? getAssetUrl(aboutSection.primaryImageUrl)
+                  : "",
+                secondaryImageUrl: aboutSection.secondaryImageUrl
+                  ? getAssetUrl(aboutSection.secondaryImageUrl)
+                  : "",
+              }}
               courseCategories={availableCourseCategories
                 .filter(
                   (category) =>

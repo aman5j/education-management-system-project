@@ -61,6 +61,7 @@ export default function WebsitePage() {
   const [banner, setBanner] = useState([]);
 
   const [categoryHighlights, setCategoryHighlights] = useState([]);
+  const [aboutSection, setAboutSection] = useState(null);
   const [courseCategories, setCourseCategories] = useState([]);
   const [trendingCourses, setTrendingCourses] = useState([]);
 
@@ -90,6 +91,7 @@ export default function WebsitePage() {
           bannerData,
           brandingData,
           categoryHighlightData,
+          aboutSectionData,
           courseCategoryData,
           trendingCourseData,
           studyResourceData,
@@ -110,6 +112,7 @@ export default function WebsitePage() {
           instituteSettingsService.getPublicBranding(),
 
           websiteEditorService.getCategoryHighlights(),
+          websiteEditorService.getPublicAboutSectionSettings(),
           websiteEditorService.getPublicCourseCategories(),
           websiteEditorService.getPublicTrendingCourses(),
 
@@ -170,6 +173,19 @@ export default function WebsitePage() {
             ...item,
             iconUrl: asset(item.iconUrl),
           }))
+        );
+
+        setAboutSection(
+          aboutSectionData
+            ? {
+                ...aboutSectionData,
+                primaryImageUrl: asset(aboutSectionData.primaryImageUrl),
+                secondaryImageUrl: asset(aboutSectionData.secondaryImageUrl),
+                tabs: Array.isArray(aboutSectionData.tabs)
+                  ? aboutSectionData.tabs
+                  : [],
+              }
+            : null
         );
 
         setCourseCategories(
@@ -346,6 +362,7 @@ export default function WebsitePage() {
         menu={menu}
         banner={banner}
         categoryHighlights={categoryHighlights}
+        aboutSection={aboutSection}
         courseCategories={courseCategories}
         trendingCourses={trendingCourses}
         studyResources={studyResources}
