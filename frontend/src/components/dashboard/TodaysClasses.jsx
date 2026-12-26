@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { FiArrowRight, FiCalendar, FiClock, FiVideo } from "react-icons/fi";
 import { useNavigate } from "react-router-dom";
 
@@ -97,4 +98,4 @@ const TodaysClasses = ({ classes = [], error = "" }) => {
   );
 };
 
-export default TodaysClasses;
+export default memo(TodaysClasses);

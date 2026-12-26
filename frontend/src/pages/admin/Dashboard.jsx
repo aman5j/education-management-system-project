@@ -17,16 +17,16 @@ import {
   FiLifeBuoy,
   FiPieChart,
   FiRefreshCw,
-  FiSearch,
   FiTrendingUp,
   FiUserPlus,
   FiUsers,
   FiVideo,
-  FiX,
 } from "react-icons/fi";
 import { useNavigate } from "react-router-dom";
 
 import dashboardService from "../../services/dashboardService";
+import DashboardHeroClock from "../../components/dashboard/DashboardHeroClock";
+import DashboardStudentSearch from "../../components/dashboard/DashboardStudentSearch";
 import FeeCollection from "../../components/dashboard/FeeCollection";
 import RecentAdmissions from "../../components/dashboard/RecentAdmissions";
 import TodaysClasses from "../../components/dashboard/TodaysClasses";
@@ -64,31 +64,6 @@ const compact = (value) => {
   if (n >= 100000) return `₹${(n / 100000).toFixed(1)}L`;
   if (n >= 1000) return `₹${(n / 1000).toFixed(1)}K`;
   return `₹${Math.trunc(n)}`;
-};
-
-const formatDateTime = (date = new Date()) =>
-  new Intl.DateTimeFormat("en-IN", {
-    timeZone: IST_TIME_ZONE,
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  }).format(date);
-
-const getGreeting = (date = new Date()) => {
-  const hour = Number(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: IST_TIME_ZONE,
-      hour: "numeric",
-      hour12: false,
-    }).format(date)
-  );
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  return "Good evening";
 };
 
 const formatExamScheduleDate = (dateStr, startTime, endTime) => {
@@ -129,10 +104,6 @@ const formatRelativeTime = (value) => {
     month: "short",
   }).format(date);
 };
-
-const getFullName = (student) =>
-  [student?.firstName, student?.surname].filter(Boolean).join(" ") ||
-  "Unnamed student";
 
 const statusClassName = (status = "") =>
   String(status).toLowerCase().replace(/\s+/g, "-");
@@ -207,7 +178,6 @@ const getErrorMessage = (reason, fallback) =>
 const Dashboard = () => {
   const navigate = useNavigate();
 
-  const [now, setNow] = useState(() => new Date());
   const [summary, setSummary] = useState(null);
   const [admissions, setAdmissions] = useState([]);
   const [feeData, setFeeData] = useState([]);
@@ -219,22 +189,7 @@ const Dashboard = () => {
   const [error, setError] = useState("");
   const [overviewError, setOverviewError] = useState("");
 
-  const [studentSearch, setStudentSearch] = useState("");
-  const [studentResults, setStudentResults] = useState([]);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
-
-  const searchBox = useRef(null);
   const requestIdRef = useRef(0);
-
-  // Keep date/time and greeting current in IST.
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setNow(new Date());
-    }, 30000);
-    return () => clearInterval(interval);
-  }, []);
 
   const loadDashboard = useCallback(async ({ isRefresh = false } = {}) => {
     const requestId = ++requestIdRef.current;
@@ -333,75 +288,6 @@ const Dashboard = () => {
       requestIdRef.current += 1;
     };
   }, [loadDashboard]);
-
-  // Search the existing students API while the admin types.
-  useEffect(() => {
-    const query = studentSearch.trim();
-    const controller = new AbortController();
-    let cancelled = false;
-
-    setSearchError("");
-
-    if (query.length < 2) {
-      setStudentResults([]);
-      setSearchLoading(false);
-      return () => {
-        cancelled = true;
-        controller.abort();
-      };
-    }
-
-    setSearchLoading(true);
-
-    const timer = setTimeout(async () => {
-      try {
-        const response = await dashboardService.searchStudents(query, {
-          signal: controller.signal,
-        });
-
-        if (cancelled) return;
-
-        const rows = response.data?.data?.students;
-        setStudentResults(Array.isArray(rows) ? rows : []);
-      } catch (requestError) {
-        if (
-          cancelled ||
-          requestError?.code === "ERR_CANCELED" ||
-          requestError?.name === "CanceledError"
-        ) {
-          return;
-        }
-
-        setStudentResults([]);
-        setSearchError(
-          getErrorMessage(
-            requestError,
-            "Unable to search students. Please try again."
-          )
-        );
-      } finally {
-        if (!cancelled) setSearchLoading(false);
-      }
-    }, 300);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [studentSearch]);
-
-  // Close the result list when clicking outside the search box.
-  useEffect(() => {
-    const onDown = (event) => {
-      if (searchBox.current && !searchBox.current.contains(event.target)) {
-        setSearchOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, []);
 
   const summaryAvailable = summary !== null;
   const collected = Number(summary?.feesCollected) || 0;
@@ -601,24 +487,6 @@ const Dashboard = () => {
     { label: "New Assignment", icon: FiClipboard, path: "/admin/assignments" },
   ];
 
-  const openStudentDetails = (student) => {
-    if (!student?._id) {
-      setSearchError("Unable to open this student. Student ID is missing.");
-      return;
-    }
-
-    setSearchOpen(false);
-    setSearchError("");
-    navigate(`/admin/students/${student._id}/details`);
-  };
-
-  const clearStudentSearch = () => {
-    setStudentSearch("");
-    setStudentResults([]);
-    setSearchError("");
-    setSearchOpen(false);
-  };
-
   const unreadNotifications = Number(overview?.notifications?.unreadCount) || 0;
   const attentionItems = overview?.attention || [];
   const feeStatusItems = overview?.feeStatus?.items || [];
@@ -733,12 +601,7 @@ const Dashboard = () => {
           {/* ---------- HERO ---------- */}
           <header className="db-hero">
             <div className="db-hero-text">
-              <span className="db-date">
-                <FiCalendar /> {formatDateTime(now)}
-              </span>
-              <h1>
-                {getGreeting(now)}, {summary?.instituteName || "Your Institute"} 👋
-              </h1>
+              <DashboardHeroClock instituteName={summary?.instituteName} />
               <p>
                 Students, fees, exams and staff - your whole institute at a glance.
               </p>
@@ -798,88 +661,7 @@ const Dashboard = () => {
           {/* ---------- SEARCH + ATTENTION ---------- */}
           <section className="db-grid db-g-3-2">
             <Panel title="Find Student" hint="Search by name, roll number, mobile or email">
-              <div className="db-search" ref={searchBox}>
-                <div className="db-search-box">
-                  <FiSearch />
-                  <input
-                    type="search"
-                    placeholder="Start typing a student's name..."
-                    value={studentSearch}
-                    autoComplete="off"
-                    aria-label="Search students"
-                    onFocus={() => setSearchOpen(true)}
-                    onChange={(event) => {
-                      setStudentSearch(event.target.value);
-                      setSearchOpen(true);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") setSearchOpen(false);
-
-                      if (event.key === "Enter" && studentResults.length > 0) {
-                        event.preventDefault();
-                        openStudentDetails(studentResults[0]);
-                      }
-                    }}
-                  />
-                  {studentSearch && (
-                    <button
-                      type="button"
-                      aria-label="Clear student search"
-                      title="Clear search"
-                      onClick={clearStudentSearch}
-                    >
-                      <FiX />
-                    </button>
-                  )}
-                </div>
-
-                {searchOpen && studentSearch.trim().length >= 2 && (
-                  <div className="db-results" role="listbox" aria-label="Matching students">
-                    {searchLoading ? (
-                      <div className="db-result-msg">Searching students...</div>
-                    ) : searchError ? (
-                      <div className="db-result-msg db-error" role="alert">
-                        {searchError}
-                      </div>
-                    ) : studentResults.length === 0 ? (
-                      <div className="db-result-msg">No matching students found.</div>
-                    ) : (
-                      studentResults.map((student) => (
-                        <button
-                          key={student._id}
-                          type="button"
-                          role="option"
-                          aria-selected="false"
-                          className="db-result"
-                          onClick={() => openStudentDetails(student)}
-                        >
-                          <i>{(student.firstName || "S").charAt(0).toUpperCase()}</i>
-                          <span>
-                            <strong>{getFullName(student)}</strong>
-                            <small>
-                              {student.rollNo || "No roll number"}
-                              {student.mobile ? ` · ${student.mobile}` : ""}
-                            </small>
-                          </span>
-                          <em className={student.status === "active" ? "is-active" : ""}>
-                            {student.status || ""}
-                          </em>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-
-                {searchError && !searchOpen && (
-                  <p className="db-hint db-error" role="alert">
-                    {searchError}
-                  </p>
-                )}
-
-                {studentSearch.trim().length > 0 && studentSearch.trim().length < 2 && (
-                  <p className="db-hint">Enter at least 2 characters to search.</p>
-                )}
-              </div>
+              <DashboardStudentSearch />
             </Panel>
 
             <Panel title="Needs your attention" hint="Things waiting for an admin">

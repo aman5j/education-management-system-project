@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -121,4 +122,4 @@ const FeeCollection = ({
   );
 };
 
-export default FeeCollection;
+export default memo(FeeCollection);

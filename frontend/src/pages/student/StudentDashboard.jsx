@@ -267,9 +267,6 @@ const StudentDashboard = () => {
   const scheduleItems = Array.isArray(data.todaySchedule)
     ? data.todaySchedule
     : [];
-  const assignmentsList = Array.isArray(data.assignments)
-    ? data.assignments
-    : [];
   const announcementsList = Array.isArray(data.announcements)
     ? data.announcements
     : [];
@@ -281,9 +278,13 @@ const StudentDashboard = () => {
     : [];
 
   // Pending assignments, nearest deadline first
-  const pendingAssignments = assignmentsList
-    .filter((item) => !item.submitted)
-    .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
+  const pendingAssignments = useMemo(() => {
+    const list = Array.isArray(data.assignments) ? data.assignments : [];
+
+    return list
+      .filter((item) => !item.submitted)
+      .sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
+  }, [data.assignments]);
 
   const pendingAssignmentsCount = Number(
     summary.pendingAssignmentsCount ?? pendingAssignments.length

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { FiArrowRight, FiUser } from "react-icons/fi";
 import { useNavigate } from "react-router-dom";
 
@@ -58,4 +59,4 @@ const RecentAdmissions = ({ admissions = [] }) => {
   );
 };
 
-export default RecentAdmissions;
+export default memo(RecentAdmissions);

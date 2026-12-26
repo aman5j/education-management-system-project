@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { FiArrowRight, FiCheckCircle } from "react-icons/fi";
 import { useNavigate } from "react-router-dom";
 
@@ -68,4 +69,4 @@ const PendingActions = ({ actions = [] }) => {
   );
 };
 
-export default PendingActions;
+export default memo(PendingActions);
