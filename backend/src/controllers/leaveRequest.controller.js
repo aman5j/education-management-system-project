@@ -439,55 +439,96 @@ export const reviewLeaveRequest = async (req, res, next) => {
       }
 
       // Existing Absent records become Leave.
-      // Missing dates get a new Leave record.
-      for (const date of dates) {
-        const existing = existingRecords.find(
-          (record) =>
-            record.attendance_date.toISOString().slice(0, 10) ===
-            date.toISOString().slice(0, 10)
-        );
+      // Missing dates get a new Leave record via one bulkWrite call.
+      const existingDateSet = new Set(
+        existingRecords.map((record) =>
+          record.attendance_date.toISOString().slice(0, 10)
+        )
+      );
 
-        if (existing) {
-          await Attendance.updateOne(
-            {
-              student_id: request.student_id,
-              instituteId,
-              attendance_date: date,
-              status: "Absent",
+      const bulkOps = [];
+      const insertDatesByIndex = new Map();
+
+      dates.forEach((date) => {
+        const key = date.toISOString().slice(0, 10);
+
+        if (existingDateSet.has(key)) {
+          bulkOps.push({
+            updateOne: {
+              filter: {
+                student_id: request.student_id,
+                instituteId,
+                attendance_date: date,
+                status: "Absent",
+              },
+              update: {
+                $set: {
+                  status: "Leave",
+                  remarks: "Approved leave request",
+                  marked_by: req.user._id,
+                  course_id: request.course_id,
+                  batch_id: request.batch_id,
+                },
+              },
             },
-            {
-              $set: {
+          });
+        } else {
+          insertDatesByIndex.set(bulkOps.length, date);
+          bulkOps.push({
+            insertOne: {
+              document: {
+                instituteId,
+                student_id: request.student_id,
+                course_id: request.course_id,
+                batch_id: request.batch_id,
+                attendance_date: date,
                 status: "Leave",
                 remarks: "Approved leave request",
                 marked_by: req.user._id,
-                course_id: request.course_id,
-                batch_id: request.batch_id,
               },
-            }
+            },
+          });
+        }
+      });
+
+      if (bulkOps.length > 0) {
+        try {
+          await Attendance.bulkWrite(bulkOps, { ordered: false });
+        } catch (error) {
+          const writeErrors = Array.isArray(error?.writeErrors)
+            ? error.writeErrors
+            : [];
+
+          if (!writeErrors.length) {
+            throw error;
+          }
+
+          const nonDuplicateError = writeErrors.find(
+            (writeError) => writeError.code !== 11000
           );
-        } else {
-          try {
-            await Attendance.create({
-              instituteId,
-              student_id: request.student_id,
-              course_id: request.course_id,
-              batch_id: request.batch_id,
-              attendance_date: date,
-              status: "Leave",
-              remarks: "Approved leave request",
-              marked_by: req.user._id,
-            });
-          } catch (error) {
-            // A concurrent attendance entry may have won the unique index.
-            if (error.code !== 11000) throw error;
+          if (nonDuplicateError) {
+            throw error;
+          }
 
-            const latest = await Attendance.findOne({
+          // Re-check only the dates where a concurrent attendance entry won the unique index.
+          const duplicateDates = writeErrors
+            .map((writeError) => insertDatesByIndex.get(writeError.index))
+            .filter(Boolean);
+
+          if (duplicateDates.length > 0) {
+            const latestRecords = await Attendance.find({
               student_id: request.student_id,
               instituteId,
-              attendance_date: date,
-            }).select("status");
+              attendance_date: { $in: duplicateDates },
+            })
+              .select("status")
+              .lean();
 
-            if (latest && ["Present", "Late"].includes(latest.status)) {
+            const raceConflict = latestRecords.find((record) =>
+              ["Present", "Late"].includes(record.status)
+            );
+
+            if (raceConflict) {
               return fail(
                 res,
                 409,

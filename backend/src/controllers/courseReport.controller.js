@@ -1,6 +1,7 @@
 
 import mongoose from "mongoose";
 import Course from "../models/Course.js";
+import Student from "../models/Student.js";
 import StudentAdmission from "../models/StudentAdmission.js";
 import Category from "../models/Category.js";
 
@@ -215,106 +216,111 @@ export const getCourseReport = async (req, res, next) => {
     }
 
     const courseIds = courses.map((course) => course._id);
+    const instituteObjectId = new mongoose.Types.ObjectId(String(instituteId));
 
-    // Only admissions belonging to this institute and these courses.
-    const admissions = await StudentAdmission.find({
-      instituteId,
-      course_id: { $in: courseIds },
-    })
-      .populate({
-        path: "student_id",
-        select: "_id rollNo firstName surname mobile email status",
-        match: { instituteId },
-      })
-      .populate({
-        path: "course_id",
-        select: "_id courseTitle courseType courseCategory",
-        match: { instituteId },
-      })
-      .populate({
-        path: "batch_id",
-        select: "_id batch_name status",
-        match: { instituteId },
-      })
-      .sort({ admission_date: -1 })
-      .lean();
+    // Aggregate admissions in MongoDB (removes redundant course_id and unused batch_id populates).
+    const [admissionAgg] = await StudentAdmission.aggregate([
+      {
+        $match: {
+          instituteId: instituteObjectId,
+          course_id: { $in: courseIds },
+        },
+      },
+      {
+        $lookup: {
+          from: Student.collection.name,
+          let: { studentId: "$student_id" },
+          pipeline: [
+            {
+              $match: {
+                $expr: { $eq: ["$_id", "$$studentId"] },
+                instituteId: instituteObjectId,
+              },
+            },
+            { $project: { _id: 1 } },
+          ],
+          as: "_student",
+        },
+      },
+      {
+        $addFields: {
+          _finalAmount: { $ifNull: ["$final_amount", 0] },
+          _paidAmount: { $ifNull: ["$paid_amount", 0] },
+          _scopedStudentId: { $arrayElemAt: ["$_student._id", 0] },
+        },
+      },
+      {
+        $addFields: {
+          _remainingAmount: {
+            $max: [0, { $subtract: ["$_finalAmount", "$_paidAmount"] }],
+          },
+        },
+      },
+      {
+        $facet: {
+          byCourse: [
+            {
+              $group: {
+                _id: "$course_id",
+                studentIds: { $addToSet: "$_scopedStudentId" },
+                totalAdmissions: { $sum: 1 },
+                activeAdmissions: {
+                  $sum: { $cond: [{ $eq: ["$status", "Active"] }, 1, 0] },
+                },
+                completedAdmissions: {
+                  $sum: { $cond: [{ $eq: ["$status", "Completed"] }, 1, 0] },
+                },
+                droppedAdmissions: {
+                  $sum: { $cond: [{ $eq: ["$status", "Dropped"] }, 1, 0] },
+                },
+                totalCourseFees: { $sum: "$_finalAmount" },
+                totalPaidAmount: { $sum: "$_paidAmount" },
+                totalRemainingAmount: { $sum: "$_remainingAmount" },
+              },
+            },
+          ],
+          uniqueStudents: [
+            {
+              $group: {
+                _id: null,
+                studentIds: { $addToSet: "$_scopedStudentId" },
+              },
+            },
+          ],
+        },
+      },
+    ]);
 
-    const groupedCourses = new Map();
-
-    courses.forEach((course) => {
-      groupedCourses.set(String(course._id), {
-        course,
-        studentIds: new Set(),
-        totalAdmissions: 0,
-        activeAdmissions: 0,
-        completedAdmissions: 0,
-        droppedAdmissions: 0,
-        totalCourseFees: 0,
-        totalPaidAmount: 0,
-        totalRemainingAmount: 0,
-      });
-    });
-
-    admissions.forEach((admission) => {
-      const courseId = admission.course_id?._id;
-
-      if (!courseId) return;
-
-      const report = groupedCourses.get(String(courseId));
-      if (!report) return;
-
-      if (admission.student_id?._id) {
-        report.studentIds.add(String(admission.student_id._id));
-      }
-
-      report.totalAdmissions += 1;
-
-      if (admission.status === "Active") {
-        report.activeAdmissions += 1;
-      }
-
-      if (admission.status === "Completed") {
-        report.completedAdmissions += 1;
-      }
-
-      if (admission.status === "Dropped") {
-        report.droppedAdmissions += 1;
-      }
-
-      const finalAmount = Number(admission.final_amount || 0);
-      const paidAmount = Number(admission.paid_amount || 0);
-
-      report.totalCourseFees += finalAmount;
-      report.totalPaidAmount += paidAmount;
-      report.totalRemainingAmount += Math.max(
-        0,
-        finalAmount - paidAmount
-      );
-    });
-
-    const reportCourses = Array.from(groupedCourses.values()).map(
-      (item) => ({
-        course: item.course,
-        totalStudents: item.studentIds.size,
-        totalAdmissions: item.totalAdmissions,
-        activeAdmissions: item.activeAdmissions,
-        completedAdmissions: item.completedAdmissions,
-        droppedAdmissions: item.droppedAdmissions,
-        totalCourseFees: Number(item.totalCourseFees.toFixed(2)),
-        totalPaidAmount: Number(item.totalPaidAmount.toFixed(2)),
-        totalRemainingAmount: Number(
-          item.totalRemainingAmount.toFixed(2)
-        ),
-      })
+    const courseStatsMap = new Map(
+      (admissionAgg?.byCourse || []).map((row) => [String(row._id), row])
     );
 
-    const uniqueStudents = new Set();
+    const reportCourses = courses.map((course) => {
+      const item = courseStatsMap.get(String(course._id));
+      const studentCount = Array.isArray(item?.studentIds)
+        ? item.studentIds.filter(Boolean).length
+        : 0;
 
-    admissions.forEach((admission) => {
-      if (admission.student_id?._id) {
-        uniqueStudents.add(String(admission.student_id._id));
-      }
+      return {
+        course,
+        totalStudents: studentCount,
+        totalAdmissions: item?.totalAdmissions || 0,
+        activeAdmissions: item?.activeAdmissions || 0,
+        completedAdmissions: item?.completedAdmissions || 0,
+        droppedAdmissions: item?.droppedAdmissions || 0,
+        totalCourseFees: Number((item?.totalCourseFees || 0).toFixed(2)),
+        totalPaidAmount: Number((item?.totalPaidAmount || 0).toFixed(2)),
+        totalRemainingAmount: Number(
+          (item?.totalRemainingAmount || 0).toFixed(2)
+        ),
+      };
     });
+
+    const totalUniqueStudents = Array.isArray(
+      admissionAgg?.uniqueStudents?.[0]?.studentIds
+    )
+      ? admissionAgg.uniqueStudents[0].studentIds.filter(Boolean).length
+      : 0;
 
     const summary = reportCourses.reduce(
       (result, item) => {
@@ -331,7 +337,7 @@ export const getCourseReport = async (req, res, next) => {
       },
       {
         ...emptySummary(),
-        totalStudents: uniqueStudents.size,
+        totalStudents: totalUniqueStudents,
       }
     );
 

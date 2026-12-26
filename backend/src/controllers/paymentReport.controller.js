@@ -33,9 +33,187 @@ const getEmptyPaymentModeSummary = () => [
   { mode: "Bank Transfer", amount: 0 },
 ];
 
+const getInstituteObjectId = (req) => {
+  const rawInstituteId = req.institute?.instituteId;
+
+  if (!rawInstituteId || !mongoose.isValidObjectId(String(rawInstituteId))) {
+    return null;
+  }
+
+  return new mongoose.Types.ObjectId(String(rawInstituteId));
+};
+
+const requireInstituteObjectId = (req, res) => {
+  const instituteId = getInstituteObjectId(req);
+
+  if (!instituteId) {
+    res.status(403).json({
+      success: false,
+      message: "Institute context is missing or invalid.",
+    });
+    return null;
+  }
+
+  return instituteId;
+};
+
+const getPaymentReportPageStages = ({ instituteId, skip, limit }) => [
+  { $sort: { payment_date: -1, createdAt: -1 } },
+  { $skip: skip },
+  { $limit: limit },
+  {
+    $lookup: {
+      from: Student.collection.name,
+      let: { studentId: "$student_id" },
+      pipeline: [
+        {
+          $match: {
+            $expr: { $eq: ["$_id", "$$studentId"] },
+            instituteId,
+          },
+        },
+        {
+          $project: {
+            _id: 1,
+            rollNo: 1,
+            firstName: 1,
+            surname: 1,
+          },
+        },
+      ],
+      as: "student",
+    },
+  },
+  {
+    $unwind: {
+      path: "$student",
+      preserveNullAndEmptyArrays: true,
+    },
+  },
+  {
+    $lookup: {
+      from: StudentAdmission.collection.name,
+      let: { admissionId: "$admission_id" },
+      pipeline: [
+        {
+          $match: {
+            $expr: { $eq: ["$_id", "$$admissionId"] },
+            instituteId,
+          },
+        },
+        {
+          $project: {
+            _id: 1,
+            course_id: 1,
+            batch_id: 1,
+            course_type: 1,
+          },
+        },
+        {
+          $lookup: {
+            from: Course.collection.name,
+            let: { courseId: "$course_id" },
+            pipeline: [
+              {
+                $match: {
+                  $expr: { $eq: ["$_id", "$$courseId"] },
+                  instituteId,
+                },
+              },
+              {
+                $project: {
+                  _id: 1,
+                  courseTitle: 1,
+                },
+              },
+            ],
+            as: "course",
+          },
+        },
+        {
+          $unwind: {
+            path: "$course",
+            preserveNullAndEmptyArrays: true,
+          },
+        },
+        {
+          $lookup: {
+            from: Batch.collection.name,
+            let: { batchId: "$batch_id" },
+            pipeline: [
+              {
+                $match: {
+                  $expr: { $eq: ["$_id", "$$batchId"] },
+                  instituteId,
+                },
+              },
+              {
+                $project: {
+                  _id: 1,
+                  batch_name: 1,
+                },
+              },
+            ],
+            as: "batch",
+          },
+        },
+        {
+          $unwind: {
+            path: "$batch",
+            preserveNullAndEmptyArrays: true,
+          },
+        },
+      ],
+      as: "admission",
+    },
+  },
+  {
+    $unwind: {
+      path: "$admission",
+      preserveNullAndEmptyArrays: true,
+    },
+  },
+  {
+    $project: {
+      _id: 1,
+      receipt_no: 1,
+      payment_date: 1,
+      payment_mode: 1,
+      amount: 1,
+      status: 1,
+      notes: 1,
+      student: 1,
+      admission: 1,
+    },
+  },
+];
+
+const formatPaymentRow = (payment) => ({
+  _id: payment._id,
+  receipt_no: payment.receipt_no,
+  payment_date: payment.payment_date,
+  payment_mode: payment.payment_mode,
+  amount: Number(payment.amount || 0),
+  status: payment.status,
+  notes: payment.notes || "",
+  student: {
+    _id: payment.student?._id,
+    rollNo: payment.student?.rollNo || "",
+    name: [payment.student?.firstName, payment.student?.surname]
+      .filter(Boolean)
+      .join(" "),
+  },
+  course:
+    payment.admission?.course?.courseTitle ||
+    payment.admission?.course_type ||
+    "",
+  batch: payment.admission?.batch?.batch_name || "",
+});
+
 export const getPaymentReportFilters = async (req, res) => {
   try {
-    const instituteId = req.institute?.instituteId;
+    const instituteId = requireInstituteObjectId(req, res);
+    if (!instituteId) return;
     const [courses, batches, students] = await Promise.all([
       Course.find({ instituteId })
         .select("_id courseTitle courseType status")
@@ -78,7 +256,8 @@ export const getPaymentReportFilters = async (req, res) => {
 
 export const getPaymentReport = async (req, res) => {
   try {
-    const instituteId = req.institute?.instituteId;
+    const instituteId = requireInstituteObjectId(req, res);
+    if (!instituteId) return;
     const {
       date_from = "",
       date_to = "",
@@ -245,78 +424,89 @@ export const getPaymentReport = async (req, res) => {
       };
     }
 
-    // Load all filtered payments before calculating summaries.
-    const payments = await Payment.find(match)
-      .populate({
-        path: "student_id",
-        select: "rollNo firstName surname mobile email",
-        match: { instituteId },
-      })
-      .populate({
-        path: "admission_id",
-        select:
-          "course_id batch_id course_type course_fee discount_type discount_value gst_amount final_amount paid_amount admission_fee admission_date status",
-        populate: [
-          {
-            path: "course_id",
-            select: "courseTitle courseType",
-            match: { instituteId },
-          },
-          {
-            path: "batch_id",
-            select: "batch_name status",
-            match: { instituteId },
-          },
-        ],
-        match: { instituteId },
-      })
-      .sort({
-        payment_date: -1,
-        createdAt: -1,
-      })
-      .lean();
+    const initialSkip = (page - 1) * limit;
 
-    // Existing summary calculations — unchanged.
-    const totalTransactions = payments.length;
+    // Aggregate summaries and paginate rows directly in MongoDB.
+    const [result] = await Payment.aggregate([
+      { $match: match },
+      {
+        $addFields: {
+          _amount: { $ifNull: ["$amount", 0] },
+        },
+      },
+      {
+        $facet: {
+          summary: [
+            {
+              $lookup: {
+                from: Student.collection.name,
+                let: { studentId: "$student_id" },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: { $eq: ["$_id", "$$studentId"] },
+                      instituteId,
+                    },
+                  },
+                  { $project: { _id: 1 } },
+                ],
+                as: "_scopedStudent",
+              },
+            },
+            {
+              $group: {
+                _id: null,
+                studentIds: {
+                  $addToSet: {
+                    $arrayElemAt: ["$_scopedStudent._id", 0],
+                  },
+                },
+                totalTransactions: { $sum: 1 },
+                totalCollected: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "Verified"] }, "$_amount", 0],
+                  },
+                },
+                pendingAmount: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "Pending"] }, "$_amount", 0],
+                  },
+                },
+                overdueAmount: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "Overdue"] }, "$_amount", 0],
+                  },
+                },
+                failedAmount: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "Failed"] }, "$_amount", 0],
+                  },
+                },
+              },
+            },
+          ],
+          paymentModeSummary: [
+            { $match: { status: "Verified" } },
+            {
+              $group: {
+                _id: "$payment_mode",
+                amount: { $sum: "$_amount" },
+              },
+            },
+          ],
+          rows: getPaymentReportPageStages({
+            instituteId,
+            skip: initialSkip,
+            limit,
+          }),
+        },
+      },
+    ]);
 
-    const totalCollected = payments
-      .filter((payment) => payment.status === "Verified")
-      .reduce(
-        (total, payment) =>
-          total + Number(payment.amount || 0),
-        0
-      );
-
-    const pendingAmount = payments
-      .filter((payment) => payment.status === "Pending")
-      .reduce(
-        (total, payment) =>
-          total + Number(payment.amount || 0),
-        0
-      );
-
-    const overdueAmount = payments
-      .filter((payment) => payment.status === "Overdue")
-      .reduce(
-        (total, payment) =>
-          total + Number(payment.amount || 0),
-        0
-      );
-
-    const failedAmount = payments
-      .filter((payment) => payment.status === "Failed")
-      .reduce(
-        (total, payment) =>
-          total + Number(payment.amount || 0),
-        0
-      );
-
-    const uniqueStudents = new Set(
-      payments
-        .map((payment) => payment.student_id?._id)
-        .filter(Boolean)
-        .map((id) => String(id))
-    );
+    const aggSummary = result?.summary?.[0];
+    const uniqueStudentCount = Array.isArray(aggSummary?.studentIds)
+      ? aggSummary.studentIds.filter(Boolean).length
+      : 0;
 
     const paymentModeSummary = {
       Cash: 0,
@@ -325,62 +515,19 @@ export const getPaymentReport = async (req, res) => {
       "Bank Transfer": 0,
     };
 
-    payments.forEach((payment) => {
-      if (payment.status !== "Verified") {
-        return;
-      }
-
-      const mode = payment.payment_mode;
-
-      if (
-        Object.prototype.hasOwnProperty.call(
-          paymentModeSummary,
-          mode
-        )
-      ) {
-        paymentModeSummary[mode] += Number(
-          payment.amount || 0
-        );
+    (result?.paymentModeSummary || []).forEach((item) => {
+      if (Object.prototype.hasOwnProperty.call(paymentModeSummary, item._id)) {
+        paymentModeSummary[item._id] = Number(item.amount || 0);
       }
     });
 
-    const transactions = payments.map((payment) => ({
-      _id: payment._id,
-      receipt_no: payment.receipt_no,
-      payment_date: payment.payment_date,
-      payment_mode: payment.payment_mode,
-      amount: Number(payment.amount || 0),
-      status: payment.status,
-      notes: payment.notes || "",
-
-      student: {
-        _id: payment.student_id?._id,
-        rollNo: payment.student_id?.rollNo || "",
-        name: [
-          payment.student_id?.firstName,
-          payment.student_id?.surname,
-        ]
-          .filter(Boolean)
-          .join(" "),
-      },
-
-      course:
-        payment.admission_id?.course_id?.courseTitle ||
-        payment.admission_id?.course_type ||
-        "",
-
-      batch:
-        payment.admission_id?.batch_id?.batch_name ||
-        "",
-    }));
-
     const summary = {
-      totalStudents: uniqueStudents.size,
-      totalTransactions,
-      totalFeesCollected: Number(totalCollected.toFixed(2)),
-      pendingPayments: Number(pendingAmount.toFixed(2)),
-      overduePayments: Number(overdueAmount.toFixed(2)),
-      failedPayments: Number(failedAmount.toFixed(2)),
+      totalStudents: uniqueStudentCount,
+      totalTransactions: aggSummary?.totalTransactions || 0,
+      totalFeesCollected: Number((aggSummary?.totalCollected || 0).toFixed(2)),
+      pendingPayments: Number((aggSummary?.pendingAmount || 0).toFixed(2)),
+      overduePayments: Number((aggSummary?.overdueAmount || 0).toFixed(2)),
+      failedPayments: Number((aggSummary?.failedAmount || 0).toFixed(2)),
     };
 
     const formattedPaymentModeSummary = Object.entries(
@@ -390,21 +537,31 @@ export const getPaymentReport = async (req, res) => {
       amount: Number(amount.toFixed(2)),
     }));
 
-    // Pagination happens after the complete summary is calculated.
-    const total = transactions.length;
+    const total = summary.totalTransactions;
     const totalPages = Math.ceil(total / limit);
     const safePage = totalPages > 0 ? Math.min(page, totalPages) : 1;
     const startIndex = (safePage - 1) * limit;
+
+    let rawRows = result?.rows || [];
+    if (totalPages > 0 && page > totalPages) {
+      rawRows = await Payment.aggregate([
+        { $match: match },
+        ...getPaymentReportPageStages({
+          instituteId,
+          skip: startIndex,
+          limit,
+        }),
+      ]);
+    }
+
+    const transactions = rawRows.map(formatPaymentRow);
 
     return res.status(200).json({
       success: true,
       data: {
         summary,
         paymentModeSummary: formattedPaymentModeSummary,
-        transactions: transactions.slice(
-          startIndex,
-          startIndex + limit
-        ),
+        transactions,
         pagination: {
           page: safePage,
           limit,

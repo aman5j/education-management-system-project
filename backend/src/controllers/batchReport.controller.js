@@ -1,6 +1,7 @@
 
 import mongoose from "mongoose";
 import Batch from "../models/Batch.js";
+import Student from "../models/Student.js";
 import StudentAdmission from "../models/StudentAdmission.js";
 import Course from "../models/Course.js";
 
@@ -208,97 +209,115 @@ export const getBatchReport = async (req, res, next) => {
     }
 
     const batchIds = safeBatches.map((batch) => batch._id);
+    const instituteObjectId = new mongoose.Types.ObjectId(String(instituteId));
 
-    // Only admissions belonging to this institute and selected batches.
-    const admissions = await StudentAdmission.find({
-      instituteId,
-      batch_id: { $in: batchIds },
-    })
-      .populate({
-        path: "student_id",
-        select: "_id rollNo firstName surname mobile email status",
-        match: { instituteId },
-      })
-      .populate({
-        path: "course_id",
-        select: "_id courseTitle courseType courseCategory",
-        match: { instituteId },
-      })
-      .populate({
-        path: "batch_id",
-        select: "_id batch_name status",
-        match: { instituteId },
-      })
-      .lean();
+    // Aggregate admissions in MongoDB (no unbounded document hydration or redundant populates).
+    const [admissionAgg] = await StudentAdmission.aggregate([
+      {
+        $match: {
+          instituteId: instituteObjectId,
+          batch_id: { $in: batchIds },
+        },
+      },
+      {
+        $lookup: {
+          from: Student.collection.name,
+          let: { studentId: "$student_id" },
+          pipeline: [
+            {
+              $match: {
+                $expr: { $eq: ["$_id", "$$studentId"] },
+                instituteId: instituteObjectId,
+              },
+            },
+            { $project: { _id: 1 } },
+          ],
+          as: "_student",
+        },
+      },
+      { $match: { "_student.0": { $exists: true } } },
+      {
+        $lookup: {
+          from: Course.collection.name,
+          let: { courseId: "$course_id" },
+          pipeline: [
+            {
+              $match: {
+                $expr: { $eq: ["$_id", "$$courseId"] },
+                instituteId: instituteObjectId,
+              },
+            },
+            { $project: { _id: 1 } },
+          ],
+          as: "_course",
+        },
+      },
+      { $match: { "_course.0": { $exists: true } } },
+      {
+        $addFields: {
+          _finalAmount: { $ifNull: ["$final_amount", 0] },
+          _paidAmount: { $ifNull: ["$paid_amount", 0] },
+        },
+      },
+      {
+        $addFields: {
+          _remainingAmount: {
+            $max: [0, { $subtract: ["$_finalAmount", "$_paidAmount"] }],
+          },
+        },
+      },
+      {
+        $facet: {
+          byBatch: [
+            {
+              $group: {
+                _id: "$batch_id",
+                studentIds: { $addToSet: "$student_id" },
+                totalAdmissions: { $sum: 1 },
+                activeAdmissions: {
+                  $sum: { $cond: [{ $eq: ["$status", "Active"] }, 1, 0] },
+                },
+                completedAdmissions: {
+                  $sum: { $cond: [{ $eq: ["$status", "Completed"] }, 1, 0] },
+                },
+                droppedAdmissions: {
+                  $sum: { $cond: [{ $eq: ["$status", "Dropped"] }, 1, 0] },
+                },
+                totalCourseFees: { $sum: "$_finalAmount" },
+                totalPaidAmount: { $sum: "$_paidAmount" },
+                totalRemainingAmount: { $sum: "$_remainingAmount" },
+              },
+            },
+          ],
+          uniqueStudents: [
+            {
+              $group: {
+                _id: null,
+                studentIds: { $addToSet: "$student_id" },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                count: { $size: "$studentIds" },
+              },
+            },
+          ],
+        },
+      },
+    ]);
 
-    const grouped = new Map();
+    const batchStatsMap = new Map(
+      (admissionAgg?.byBatch || []).map((row) => [String(row._id), row])
+    );
 
-    safeBatches.forEach((batch) => {
-      grouped.set(String(batch._id), {
-        batch,
-        studentIds: new Set(),
-        totalAdmissions: 0,
-        activeAdmissions: 0,
-        completedAdmissions: 0,
-        droppedAdmissions: 0,
-        totalCourseFees: 0,
-        totalPaidAmount: 0,
-        totalRemainingAmount: 0,
-      });
-    });
-
-    admissions.forEach((admission) => {
-      const batchId = admission.batch_id?._id;
-
-      if (!batchId) return;
-
-      // Require all linked records to belong to this institute.
-      if (!admission.student_id || !admission.course_id) return;
-
-      const report = grouped.get(String(batchId));
-      if (!report) return;
-
-      report.studentIds.add(String(admission.student_id._id));
-
-      report.totalAdmissions += 1;
-
-      if (admission.status === "Active") {
-        report.activeAdmissions += 1;
-      }
-
-      if (admission.status === "Completed") {
-        report.completedAdmissions += 1;
-      }
-
-      if (admission.status === "Dropped") {
-        report.droppedAdmissions += 1;
-      }
-
-      const finalAmount = Number(admission.final_amount || 0);
-      const paidAmount = Number(admission.paid_amount || 0);
-
-      report.totalCourseFees += finalAmount;
-      report.totalPaidAmount += paidAmount;
-      report.totalRemainingAmount += Math.max(
-        0,
-        finalAmount - paidAmount
-      );
-    });
-
-    const reportBatches = Array.from(grouped.values()).map((item) => {
-      const batch = item.batch;
+    const reportBatches = safeBatches.map((batch) => {
+      const item = batchStatsMap.get(String(batch._id));
       const maxSeats = Number(batch.max_seats || 0);
-      const availableSeats = Math.max(
-        Number(batch.available_seats || 0),
-        0
-      );
+      const availableSeats = Math.max(Number(batch.available_seats || 0), 0);
 
       // Preserve the existing database-based seat occupancy calculation.
-      const occupiedSeats = Math.max(
-        maxSeats - availableSeats,
-        0
-      );
-
+      const occupiedSeats = Math.max(maxSeats - availableSeats, 0);
       const occupancyPercentage =
         maxSeats > 0
           ? Number(((occupiedSeats / maxSeats) * 100).toFixed(2))
@@ -306,34 +325,26 @@ export const getBatchReport = async (req, res, next) => {
 
       return {
         batch,
-        totalStudents: item.studentIds.size,
-        totalAdmissions: item.totalAdmissions,
-        activeAdmissions: item.activeAdmissions,
-        completedAdmissions: item.completedAdmissions,
-        droppedAdmissions: item.droppedAdmissions,
+        totalStudents: Array.isArray(item?.studentIds)
+          ? item.studentIds.length
+          : 0,
+        totalAdmissions: item?.totalAdmissions || 0,
+        activeAdmissions: item?.activeAdmissions || 0,
+        completedAdmissions: item?.completedAdmissions || 0,
+        droppedAdmissions: item?.droppedAdmissions || 0,
         maxSeats,
         occupiedSeats,
         availableSeats,
         occupancyPercentage,
-        totalCourseFees: Number(item.totalCourseFees.toFixed(2)),
-        totalPaidAmount: Number(item.totalPaidAmount.toFixed(2)),
+        totalCourseFees: Number((item?.totalCourseFees || 0).toFixed(2)),
+        totalPaidAmount: Number((item?.totalPaidAmount || 0).toFixed(2)),
         totalRemainingAmount: Number(
-          item.totalRemainingAmount.toFixed(2)
+          (item?.totalRemainingAmount || 0).toFixed(2)
         ),
       };
     });
 
-    const uniqueStudents = new Set();
-
-    admissions.forEach((admission) => {
-      if (
-        admission.student_id?._id &&
-        admission.course_id?._id &&
-        admission.batch_id?._id
-      ) {
-        uniqueStudents.add(String(admission.student_id._id));
-      }
-    });
+    const totalUniqueStudents = admissionAgg?.uniqueStudents?.[0]?.count || 0;
 
     const summary = reportBatches.reduce(
       (result, item) => {
@@ -353,7 +364,7 @@ export const getBatchReport = async (req, res, next) => {
       },
       {
         ...emptySummary(),
-        totalStudents: uniqueStudents.size,
+        totalStudents: totalUniqueStudents,
       }
     );
 

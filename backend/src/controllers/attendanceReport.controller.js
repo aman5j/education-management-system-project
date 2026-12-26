@@ -38,7 +38,11 @@ const sendError = (res, status, message) =>
 
 export const getAttendanceReport = async (req, res, next) => {
   try {
-    const instituteId = req.institute?.instituteId;
+    const rawInstituteId = req.institute?.instituteId;
+    if (!rawInstituteId || !mongoose.isValidObjectId(String(rawInstituteId))) {
+      return sendError(res, 403, "Institute context is missing or invalid.");
+    }
+    const instituteId = new mongoose.Types.ObjectId(String(rawInstituteId));
     const {
       from,
       to,
@@ -179,263 +183,274 @@ export const getAttendanceReport = async (req, res, next) => {
 
     const skip = (page - 1) * limit;
 
-    const [
-      totals,
-      statusBreakdown,
-      studentBreakdown,
-      courseBreakdown,
-      batchBreakdown,
-      records,
-      total,
-    ] = await Promise.all([
+    // Consolidate 5 overlapping Attendance aggregations + countDocuments into 1 $facet pipeline.
+    const [[aggResult], records] = await Promise.all([
       Attendance.aggregate([
         { $match: filter },
         {
-          $group: {
-            _id: null,
-            totalRecords: { $sum: 1 },
-            present: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "Present"] }, 1, 0],
-              },
-            },
-            absent: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "Absent"] }, 1, 0],
-              },
-            },
-            leave: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "Leave"] }, 1, 0],
-              },
-            },
-            late: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "Late"] }, 1, 0],
-              },
-            },
-          },
-        },
-        { $project: { _id: 0 } },
-      ]),
-
-      Attendance.aggregate([
-        { $match: filter },
-        {
-          $group: {
-            _id: "$status",
-            count: { $sum: 1 },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ]),
-
-      Attendance.aggregate([
-        { $match: filter },
-        {
-          $group: {
-            _id: "$student_id",
-            totalRecords: { $sum: 1 },
-            present: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "Present"] }, 1, 0],
-              },
-            },
-            absent: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "Absent"] }, 1, 0],
-              },
-            },
-            leave: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "Leave"] }, 1, 0],
-              },
-            },
-            late: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "Late"] }, 1, 0],
-              },
-            },
-          },
-        },
-        {
-          $addFields: {
-            attendancePercentage: {
-              $round: [
-                {
-                  $multiply: [
-                    {
-                      $divide: [
-                        "$present",
-                        { $max: ["$totalRecords", 1] },
-                      ],
+          $facet: {
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  totalRecords: { $sum: 1 },
+                  present: {
+                    $sum: {
+                      $cond: [{ $eq: ["$status", "Present"] }, 1, 0],
                     },
-                    100,
-                  ],
-                },
-                2,
-              ],
-            },
-          },
-        },
-        { $sort: { attendancePercentage: 1 } },
-        {
-          $lookup: {
-            from: "students",
-            localField: "_id",
-            foreignField: "_id",
-            pipeline: [{ $match: { instituteId } }],
-            as: "student",
-          },
-        },
-        {
-          $unwind: {
-            path: "$student",
-            preserveNullAndEmptyArrays: true,
-          },
-        },
-        {
-          $project: {
-            _id: 0,
-            studentId: "$_id",
-            rollNo: "$student.rollNo",
-            firstName: "$student.firstName",
-            surname: "$student.surname",
-            profileImage: "$student.profileImage",
-            totalRecords: 1,
-            present: 1,
-            absent: 1,
-            leave: 1,
-            late: 1,
-            attendancePercentage: 1,
-          },
-        },
-      ]),
-
-      Attendance.aggregate([
-        { $match: filter },
-        {
-          $group: {
-            _id: "$course_id",
-            totalRecords: { $sum: 1 },
-            present: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "Present"] }, 1, 0],
-              },
-            },
-          },
-        },
-        {
-          $lookup: {
-            from: "courses",
-            localField: "_id",
-            foreignField: "_id",
-            pipeline: [{ $match: { instituteId } }],
-            as: "course",
-          },
-        },
-        {
-          $unwind: {
-            path: "$course",
-            preserveNullAndEmptyArrays: true,
-          },
-        },
-        {
-          $project: {
-            _id: 0,
-            courseId: "$_id",
-            courseTitle: "$course.courseTitle",
-            totalRecords: 1,
-            present: 1,
-            attendancePercentage: {
-              $round: [
-                {
-                  $multiply: [
-                    {
-                      $divide: [
-                        "$present",
-                        { $max: ["$totalRecords", 1] },
-                      ],
+                  },
+                  absent: {
+                    $sum: {
+                      $cond: [{ $eq: ["$status", "Absent"] }, 1, 0],
                     },
-                    100,
-                  ],
-                },
-                2,
-              ],
-            },
-          },
-        },
-        { $sort: { attendancePercentage: 1 } },
-      ]),
-
-      Attendance.aggregate([
-        { $match: filter },
-        {
-          $group: {
-            _id: "$batch_id",
-            totalRecords: { $sum: 1 },
-            present: {
-              $sum: {
-                $cond: [{ $eq: ["$status", "Present"] }, 1, 0],
-              },
-            },
-          },
-        },
-        {
-          $lookup: {
-            from: "batches",
-            localField: "_id",
-            foreignField: "_id",
-            pipeline: [{ $match: { instituteId } }],
-            as: "batch",
-          },
-        },
-        {
-          $unwind: {
-            path: "$batch",
-            preserveNullAndEmptyArrays: true,
-          },
-        },
-        {
-          $project: {
-            _id: 0,
-            batchId: "$_id",
-            batchName: "$batch.batch_name",
-            totalRecords: 1,
-            present: 1,
-            attendancePercentage: {
-              $round: [
-                {
-                  $multiply: [
-                    {
-                      $divide: [
-                        "$present",
-                        { $max: ["$totalRecords", 1] },
-                      ],
+                  },
+                  leave: {
+                    $sum: {
+                      $cond: [{ $eq: ["$status", "Leave"] }, 1, 0],
                     },
-                    100,
-                  ],
+                  },
+                  late: {
+                    $sum: {
+                      $cond: [{ $eq: ["$status", "Late"] }, 1, 0],
+                    },
+                  },
                 },
-                2,
-              ],
-            },
+              },
+              { $project: { _id: 0 } },
+            ],
+            statusBreakdown: [
+              {
+                $group: {
+                  _id: "$status",
+                  count: { $sum: 1 },
+                },
+              },
+              { $sort: { _id: 1 } },
+            ],
+            studentBreakdown: [
+              {
+                $group: {
+                  _id: "$student_id",
+                  totalRecords: { $sum: 1 },
+                  present: {
+                    $sum: {
+                      $cond: [{ $eq: ["$status", "Present"] }, 1, 0],
+                    },
+                  },
+                  absent: {
+                    $sum: {
+                      $cond: [{ $eq: ["$status", "Absent"] }, 1, 0],
+                    },
+                  },
+                  leave: {
+                    $sum: {
+                      $cond: [{ $eq: ["$status", "Leave"] }, 1, 0],
+                    },
+                  },
+                  late: {
+                    $sum: {
+                      $cond: [{ $eq: ["$status", "Late"] }, 1, 0],
+                    },
+                  },
+                },
+              },
+              {
+                $addFields: {
+                  attendancePercentage: {
+                    $round: [
+                      {
+                        $multiply: [
+                          {
+                            $divide: [
+                              "$present",
+                              { $max: ["$totalRecords", 1] },
+                            ],
+                          },
+                          100,
+                        ],
+                      },
+                      2,
+                    ],
+                  },
+                },
+              },
+              { $sort: { attendancePercentage: 1 } },
+              {
+                $lookup: {
+                  from: "students",
+                  localField: "_id",
+                  foreignField: "_id",
+                  pipeline: [{ $match: { instituteId } }],
+                  as: "student",
+                },
+              },
+              {
+                $unwind: {
+                  path: "$student",
+                  preserveNullAndEmptyArrays: true,
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  studentId: "$_id",
+                  rollNo: "$student.rollNo",
+                  firstName: "$student.firstName",
+                  surname: "$student.surname",
+                  profileImage: "$student.profileImage",
+                  totalRecords: 1,
+                  present: 1,
+                  absent: 1,
+                  leave: 1,
+                  late: 1,
+                  attendancePercentage: 1,
+                },
+              },
+            ],
+            courseBreakdown: [
+              {
+                $group: {
+                  _id: "$course_id",
+                  totalRecords: { $sum: 1 },
+                  present: {
+                    $sum: {
+                      $cond: [{ $eq: ["$status", "Present"] }, 1, 0],
+                    },
+                  },
+                },
+              },
+              {
+                $lookup: {
+                  from: "courses",
+                  localField: "_id",
+                  foreignField: "_id",
+                  pipeline: [{ $match: { instituteId } }],
+                  as: "course",
+                },
+              },
+              {
+                $unwind: {
+                  path: "$course",
+                  preserveNullAndEmptyArrays: true,
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  courseId: "$_id",
+                  courseTitle: "$course.courseTitle",
+                  totalRecords: 1,
+                  present: 1,
+                  attendancePercentage: {
+                    $round: [
+                      {
+                        $multiply: [
+                          {
+                            $divide: [
+                              "$present",
+                              { $max: ["$totalRecords", 1] },
+                            ],
+                          },
+                          100,
+                        ],
+                      },
+                      2,
+                    ],
+                  },
+                },
+              },
+              { $sort: { attendancePercentage: 1 } },
+            ],
+            batchBreakdown: [
+              {
+                $group: {
+                  _id: "$batch_id",
+                  totalRecords: { $sum: 1 },
+                  present: {
+                    $sum: {
+                      $cond: [{ $eq: ["$status", "Present"] }, 1, 0],
+                    },
+                  },
+                },
+              },
+              {
+                $lookup: {
+                  from: "batches",
+                  localField: "_id",
+                  foreignField: "_id",
+                  pipeline: [{ $match: { instituteId } }],
+                  as: "batch",
+                },
+              },
+              {
+                $unwind: {
+                  path: "$batch",
+                  preserveNullAndEmptyArrays: true,
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  batchId: "$_id",
+                  batchName: "$batch.batch_name",
+                  totalRecords: 1,
+                  present: 1,
+                  attendancePercentage: {
+                    $round: [
+                      {
+                        $multiply: [
+                          {
+                            $divide: [
+                              "$present",
+                              { $max: ["$totalRecords", 1] },
+                            ],
+                          },
+                          100,
+                        ],
+                      },
+                      2,
+                    ],
+                  },
+                },
+              },
+              { $sort: { attendancePercentage: 1 } },
+            ],
           },
         },
-        { $sort: { attendancePercentage: 1 } },
       ]),
 
       Attendance.find(filter)
-        .populate({ path: "student_id", select: "rollNo firstName surname profileImage", match: { instituteId } })
-        .populate({ path: "course_id", select: "courseTitle", match: { instituteId } })
-        .populate({ path: "batch_id", select: "batch_name", match: { instituteId } })
-        .populate({ path: "marked_by", select: "name email", match: { instituteId } })
+        .populate({
+          path: "student_id",
+          select: "rollNo firstName surname profileImage",
+          match: { instituteId },
+        })
+        .populate({
+          path: "course_id",
+          select: "courseTitle",
+          match: { instituteId },
+        })
+        .populate({
+          path: "batch_id",
+          select: "batch_name",
+          match: { instituteId },
+        })
+        .populate({
+          path: "marked_by",
+          select: "name email",
+          match: { instituteId },
+        })
         .sort({ attendance_date: -1, createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
-
-      Attendance.countDocuments(filter),
     ]);
+
+    const totals = aggResult?.totals || [];
+    const statusBreakdown = aggResult?.statusBreakdown || [];
+    const studentBreakdown = aggResult?.studentBreakdown || [];
+    const courseBreakdown = aggResult?.courseBreakdown || [];
+    const batchBreakdown = aggResult?.batchBreakdown || [];
 
     const summary = totals[0] || {
       totalRecords: 0,
@@ -444,6 +459,7 @@ export const getAttendanceReport = async (req, res, next) => {
       leave: 0,
       late: 0,
     };
+    const total = summary.totalRecords || 0;
 
     summary.attendancePercentage =
       summary.totalRecords > 0
