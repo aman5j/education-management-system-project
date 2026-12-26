@@ -58,61 +58,74 @@ export const getDashboardSummary = async (req, res, next) => {
     const nextYearStart = getNextYearStart();
 
     const [
-      totalStudents,
-      activeStudents,
-      newStudentsThisMonth,
+      studentStatsAgg,
       activeCourses,
-      totalAdmissions,
-      newAdmissionsThisMonth,
+      admissionStatsAgg,
       verifiedPayments,
-      pendingFees,
-      totalExpenses,
-      thisMonthExpenses,
-      totalUsers,
-      activeUsers,
-      suspendedUsers,
-      todayNewUsers,
+      expenseStatsAgg,
+      userStatsAgg,
       instituteSettings,
     ] = await Promise.all([
-      // Total Students
-      Student.countDocuments({
-        instituteId,
-      }),
-
-      // Active Students
-      Student.countDocuments({
-        instituteId,
-        status: "active",
-      }),
-
-      // New Students This Month
-      Student.countDocuments({
-        instituteId,
-        createdAt: {
-          $gte: startOfMonth,
+      // 1. Student counts (consolidated from 3 countDocuments -> 1 $facet)
+      Student.aggregate([
+        { $match: { instituteId } },
+        {
+          $facet: {
+            total: [{ $count: "count" }],
+            active: [{ $match: { status: "active" } }, { $count: "count" }],
+            newThisMonth: [
+              { $match: { createdAt: { $gte: startOfMonth } } },
+              { $count: "count" },
+            ],
+          },
         },
-      }),
+      ]),
 
-      // Published Courses
+      // 2. Published Courses
       Course.countDocuments({
         instituteId,
         status: "Published",
       }),
 
-      // Total Admissions
-      StudentAdmission.countDocuments({
-        instituteId,
-      }),
-
-      // New Admissions This Month
-      StudentAdmission.countDocuments({
-        instituteId,
-        admission_date: {
-          $gte: startOfMonth,
+      // 3. Admission counts + pending fee balance (consolidated from 3 queries -> 1 $facet)
+      StudentAdmission.aggregate([
+        { $match: { instituteId } },
+        {
+          $facet: {
+            total: [{ $count: "count" }],
+            newThisMonth: [
+              { $match: { admission_date: { $gte: startOfMonth } } },
+              { $count: "count" },
+            ],
+            pendingFees: [
+              { $match: { status: { $ne: "Dropped" } } },
+              {
+                $project: {
+                  remaining: {
+                    $max: [
+                      0,
+                      {
+                        $subtract: [
+                          { $ifNull: ["$final_amount", 0] },
+                          { $ifNull: ["$paid_amount", 0] },
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+              {
+                $group: {
+                  _id: null,
+                  total: { $sum: "$remaining" },
+                },
+              },
+            ],
+          },
         },
-      }),
+      ]),
 
-      // Verified Payments This Year
+      // 4. Verified Payments This Year
       Payment.aggregate([
         {
           $match: {
@@ -134,114 +147,69 @@ export const getDashboardSummary = async (req, res, next) => {
         },
       ]),
 
-      // Pending Fee Balance
-      StudentAdmission.aggregate([
+      // 5. Paid Expenses: year + month (consolidated from 2 aggregates -> 1 $facet)
+      Expense.aggregate([
         {
           $match: {
             instituteId,
-            status: {
-              $ne: "Dropped",
-            },
+            status: "Paid",
           },
         },
         {
-          $project: {
-            remaining: {
-              $max: [
-                0,
-                {
-                  $subtract: [
-                    {
-                      $ifNull: ["$final_amount", 0],
-                    },
-                    {
-                      $ifNull: ["$paid_amount", 0],
-                    },
-                  ],
+          $facet: {
+            yearTotal: [
+              {
+                $match: {
+                  expenseDate: {
+                    $gte: startOfYear,
+                    $lt: nextYearStart,
+                  },
                 },
-              ],
-            },
-          },
-        },
-        {
-          $group: {
-            _id: null,
-            total: {
-              $sum: "$remaining",
-            },
-          },
-        },
-      ]),
-
-      // Total Expenses This Year
-      Expense.aggregate([
-        {
-          $match: {
-            instituteId,
-            status: "Paid",
-            expenseDate: {
-              $gte: startOfYear,
-              $lt: nextYearStart,
-            },
-          },
-        },
-        {
-          $group: {
-            _id: null,
-            total: {
-              $sum: "$amount",
-            },
+              },
+              {
+                $group: {
+                  _id: null,
+                  total: { $sum: "$amount" },
+                },
+              },
+            ],
+            monthTotal: [
+              {
+                $match: {
+                  expenseDate: { $gte: startOfMonth },
+                },
+              },
+              {
+                $group: {
+                  _id: null,
+                  total: { $sum: "$amount" },
+                },
+              },
+            ],
           },
         },
       ]),
 
-      // Expenses This Month
-      Expense.aggregate([
+      // 6. User counts (consolidated from 4 countDocuments -> 1 $facet)
+      User.aggregate([
+        { $match: { instituteId } },
         {
-          $match: {
-            instituteId,
-            status: "Paid",
-            expenseDate: {
-              $gte: startOfMonth,
-            },
-          },
-        },
-        {
-          $group: {
-            _id: null,
-            total: {
-              $sum: "$amount",
-            },
+          $facet: {
+            total: [{ $count: "count" }],
+            active: [{ $match: { status: "active" } }, { $count: "count" }],
+            suspended: [
+              { $match: { status: "suspended" } },
+              { $count: "count" },
+            ],
+            todayNew: [
+              { $match: { createdAt: { $gte: startOfDay } } },
+              { $count: "count" },
+            ],
           },
         },
       ]),
 
-      // Total Users
-      User.countDocuments({
-        instituteId,
-      }),
-
-      // Active Users
-      User.countDocuments({
-        instituteId,
-        status: "active",
-      }),
-
-      // Suspended Users
-      User.countDocuments({
-        instituteId,
-        status: "suspended",
-      }),
-
-      // New Users Today
-      User.countDocuments({
-        instituteId,
-        createdAt: {
-          $gte: startOfDay,
-        },
-      }),
-
-      // Institute Settings
+      // 7. Institute Settings
       InstituteSettings.findOne({
         key: "default",
         instituteId,
@@ -249,6 +217,27 @@ export const getDashboardSummary = async (req, res, next) => {
         .select("instituteName")
         .lean(),
     ]);
+
+    const studentFacet = studentStatsAgg[0] || {};
+    const totalStudents = studentFacet.total?.[0]?.count || 0;
+    const activeStudents = studentFacet.active?.[0]?.count || 0;
+    const newStudentsThisMonth = studentFacet.newThisMonth?.[0]?.count || 0;
+
+    const admissionFacet = admissionStatsAgg[0] || {};
+    const totalAdmissions = admissionFacet.total?.[0]?.count || 0;
+    const newAdmissionsThisMonth =
+      admissionFacet.newThisMonth?.[0]?.count || 0;
+    const pendingFees = admissionFacet.pendingFees || [];
+
+    const expenseFacet = expenseStatsAgg[0] || {};
+    const totalExpenses = expenseFacet.yearTotal || [];
+    const thisMonthExpenses = expenseFacet.monthTotal || [];
+
+    const userFacet = userStatsAgg[0] || {};
+    const totalUsers = userFacet.total?.[0]?.count || 0;
+    const activeUsers = userFacet.active?.[0]?.count || 0;
+    const suspendedUsers = userFacet.suspended?.[0]?.count || 0;
+    const todayNewUsers = userFacet.todayNew?.[0]?.count || 0;
 
     return res.status(200).json({
       success: true,
@@ -318,19 +307,22 @@ export const getRecentAdmissions = async (req, res, next) => {
     const admissions = await StudentAdmission.find({
       instituteId,
     })
+      .select("student_id course_id status admission_date createdAt")
       .sort({
         admission_date: -1,
         createdAt: -1,
       })
       .limit(5)
-      .populate(
-        "student_id",
-        "rollNo firstName surname mobile email"
-      )
-      .populate(
-        "course_id",
-        "courseTitle"
-      )
+      .populate({
+        path: "student_id",
+        select: "rollNo firstName surname mobile email",
+        match: { instituteId },
+      })
+      .populate({
+        path: "course_id",
+        select: "courseTitle",
+        match: { instituteId },
+      })
       .lean();
 
     const data = admissions.map((admission) => {

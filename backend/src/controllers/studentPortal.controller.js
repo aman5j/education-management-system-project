@@ -192,6 +192,7 @@ export const getStudentDashboard = async (req, res, next) => {
       recentNotifications,
     ] = await Promise.all([
       StudentAdmission.find({ student_id: studentId, instituteId })
+        .select("_id course_id batch_id status admission_date final_amount paid_amount")
         .populate({
           path: "course_id",
           select: "courseTitle courseType courseImage",
@@ -262,6 +263,7 @@ export const getStudentDashboard = async (req, res, next) => {
         .lean(),
 
       Payment.find({ student_id: studentId, instituteId })
+        .select("_id receipt_no amount payment_date payment_mode status admission_id createdAt")
         .populate({
           path: "admission_id",
           select: "course_id",
@@ -328,6 +330,7 @@ export const getStudentDashboard = async (req, res, next) => {
             course_id: { $in: activeCourseIds },
             status: "Published",
           })
+            .select("_id title course_id subject_id batch_ids dueAt total_marks")
             .populate({
               path: "course_id",
               select: "courseTitle",

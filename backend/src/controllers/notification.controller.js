@@ -2,6 +2,23 @@ import mongoose from "mongoose";
 
 import Notification from "../models/Notification.js";
 
+const requireInstituteId = (req, res) => {
+  const instituteId = req.institute?.instituteId;
+
+  if (!instituteId || !mongoose.isValidObjectId(String(instituteId))) {
+    res.status(403).json({
+      success: false,
+      message: "Institute context is missing or invalid.",
+    });
+    return null;
+  }
+
+  return instituteId;
+};
+
+const NOTIFICATION_LIST_PROJECTION =
+  "_id title message type isRead link metadata createdAt updatedAt";
+
 /*
 |--------------------------------------------------------------------------
 | GET /api/notifications
@@ -11,6 +28,9 @@ import Notification from "../models/Notification.js";
 export const getNotifications =
   async (req, res) => {
     try {
+      const instituteId = requireInstituteId(req, res);
+      if (!instituteId) return;
+
       const {
         page = 1,
         limit = 10,
@@ -30,12 +50,14 @@ export const getNotifications =
         50
       );
 
+      const isUnreadOnly = unreadOnly === "true";
+
       const query = {
         recipient: req.user._id,
-        instituteId: req.institute?.instituteId,
+        instituteId,
       };
 
-      if (unreadOnly === "true") {
+      if (isUnreadOnly) {
         query.isRead = false;
       }
 
@@ -46,9 +68,10 @@ export const getNotifications =
       const [
         notifications,
         total,
-        unreadCount,
+        unreadCountResult,
       ] = await Promise.all([
         Notification.find(query)
+          .select(NOTIFICATION_LIST_PROJECTION)
           .sort({
             createdAt: -1,
           })
@@ -60,13 +83,17 @@ export const getNotifications =
           query
         ),
 
-        Notification.countDocuments({
-          recipient:
-            req.user._id,
-          instituteId: req.institute?.instituteId,
-          isRead: false,
-        }),
+        // Avoid duplicate countDocuments when unreadOnly=true (same filter as query).
+        isUnreadOnly
+          ? Promise.resolve(null)
+          : Notification.countDocuments({
+              recipient: req.user._id,
+              instituteId,
+              isRead: false,
+            }),
       ]);
+
+      const unreadCount = isUnreadOnly ? total : unreadCountResult;
 
       return res.status(200).json({
         success: true,
@@ -107,10 +134,13 @@ export const getNotifications =
 export const getUnreadCount =
   async (req, res) => {
     try {
+      const instituteId = requireInstituteId(req, res);
+      if (!instituteId) return;
+
       const count =
         await Notification.countDocuments({
           recipient: req.user._id,
-          instituteId: req.institute?.instituteId,
+          instituteId,
           isRead: false,
         });
 
@@ -143,6 +173,9 @@ export const getUnreadCount =
 export const markNotificationAsRead =
   async (req, res) => {
     try {
+      const instituteId = requireInstituteId(req, res);
+      if (!instituteId) return;
+
       const { id } = req.params;
 
       if (
@@ -211,10 +244,13 @@ export const markNotificationAsRead =
 export const markAllNotificationsAsRead =
   async (req, res) => {
     try {
+      const instituteId = requireInstituteId(req, res);
+      if (!instituteId) return;
+
       await Notification.updateMany(
         {
           recipient: req.user._id,
-          instituteId: req.institute?.instituteId,
+          instituteId,
           isRead: false,
         },
         {
@@ -252,6 +288,9 @@ export const markAllNotificationsAsRead =
 export const deleteNotification =
   async (req, res) => {
     try {
+      const instituteId = requireInstituteId(req, res);
+      if (!instituteId) return;
+
       const { id } = req.params;
 
       if (
