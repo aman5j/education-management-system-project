@@ -1,10 +1,28 @@
 
 import api from "./api";
 import { getAuthSessionEpoch } from "./authSessionEpoch";
+import {
+  PUBLIC_BRANDING_CACHE_TTL_MS,
+  buildScopeKey,
+  cloneValue,
+  createPublicBrandingCache,
+} from "./publicBrandingCache";
 
 const SETTINGS_CACHE_TTL_MS = 60 * 1000;
 const settingsCache = new Map();
 const inFlightSettings = new Map();
+
+const getSettingsScopeKey = () =>
+  buildScopeKey({
+    origin:
+      typeof window !== "undefined" ? window.location.origin : "default",
+    authEpoch: getAuthSessionEpoch(),
+  });
+
+const publicBrandingCache = createPublicBrandingCache({
+  ttlMs: PUBLIC_BRANDING_CACHE_TTL_MS,
+  getScopeKey: getSettingsScopeKey,
+});
 
 const settingsChannel =
   typeof BroadcastChannel !== "undefined"
@@ -14,6 +32,7 @@ const settingsChannel =
 const clearSettingsCache = () => {
   settingsCache.clear();
   inFlightSettings.clear();
+  publicBrandingCache.clear();
 };
 
 if (settingsChannel) {
@@ -29,19 +48,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("ems:session-expired", clearSettingsCache);
 }
 
-const getSettingsScopeKey = () => {
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "default";
-  return `${origin}:epoch-${getAuthSessionEpoch()}`;
-};
-
-const cloneSettings = (value) => {
-  if (value === null || typeof value !== "object") return value;
-  if (typeof structuredClone === "function") {
-    return structuredClone(value);
-  }
-  return JSON.parse(JSON.stringify(value));
-};
+const cloneSettings = cloneValue;
 
 const invalidateSettingsCache = () => {
   clearSettingsCache();
@@ -54,12 +61,14 @@ const instituteSettingsService = {
   },
 
   async getPublicBranding() {
-    const response = await api.get(
-      "/institute-settings/public-branding",
-      { silent: true }
-    );
+    return publicBrandingCache.getOrFetch(async () => {
+      const response = await api.get(
+        "/institute-settings/public-branding",
+        { silent: true }
+      );
 
-    return response.data?.data?.branding || { logoUrl: "" };
+      return response.data?.data?.branding || { logoUrl: "" };
+    });
   },
 
   async getSettings() {

@@ -1,11 +1,16 @@
 import api from "./api";
 
 const dashboardService = {
-  getSummary: () => api.get("/dashboard/summary"),
-  getRecentAdmissions: () => api.get("/dashboard/recent-admissions"),
-  getFeeSummary: () => api.get("/dashboard/fee-summary"),
-  getPendingActions: () => api.get("/dashboard/pending-actions"),
-  getOverview: () => api.get("/dashboard/overview"),
+  getSummary: ({ signal } = {}) =>
+    api.get("/dashboard/summary", { signal }),
+  getRecentAdmissions: ({ signal } = {}) =>
+    api.get("/dashboard/recent-admissions", { signal }),
+  getFeeSummary: ({ signal } = {}) =>
+    api.get("/dashboard/fee-summary", { signal }),
+  getPendingActions: ({ signal } = {}) =>
+    api.get("/dashboard/pending-actions", { signal }),
+  getOverview: ({ signal } = {}) =>
+    api.get("/dashboard/overview", { signal }),
   searchStudents: (search, { signal } = {}) =>
     api.get("/students", {
       params: {

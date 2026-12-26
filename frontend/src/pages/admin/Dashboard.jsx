@@ -190,8 +190,12 @@ const Dashboard = () => {
   const [overviewError, setOverviewError] = useState("");
 
   const requestIdRef = useRef(0);
+  const abortControllerRef = useRef(null);
 
   const loadDashboard = useCallback(async ({ isRefresh = false } = {}) => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     const requestId = ++requestIdRef.current;
 
     if (isRefresh) {
@@ -203,14 +207,14 @@ const Dashboard = () => {
     setOverviewError("");
 
     const results = await Promise.allSettled([
-      dashboardService.getSummary(),
-      dashboardService.getRecentAdmissions(),
-      dashboardService.getFeeSummary(),
-      dashboardService.getPendingActions(),
-      dashboardService.getOverview(),
+      dashboardService.getSummary({ signal: controller.signal }),
+      dashboardService.getRecentAdmissions({ signal: controller.signal }),
+      dashboardService.getFeeSummary({ signal: controller.signal }),
+      dashboardService.getPendingActions({ signal: controller.signal }),
+      dashboardService.getOverview({ signal: controller.signal }),
     ]);
 
-    if (requestId !== requestIdRef.current) return;
+    if (requestId !== requestIdRef.current || controller.signal.aborted) return;
 
     const [
       summaryResult,
@@ -286,6 +290,7 @@ const Dashboard = () => {
     loadDashboard();
     return () => {
       requestIdRef.current += 1;
+      abortControllerRef.current?.abort();
     };
   }, [loadDashboard]);
 
