@@ -18,6 +18,13 @@ import {
   parsePlatformSubdomain,
 } from "../utils/instituteDomain.js";
 
+// Only fetch fields consumed by validateAvailability() and createInstituteContext().
+// Authorization/domain results are intentionally NOT cached in memory because
+// institute status, domain verification, routing, SSL, provisioning, and deletion
+// changes must take effect immediately across all server instances.
+const INSTITUTE_CONTEXT_PROJECTION =
+  "_id name slug domain domainVerificationStatus domainRoutingStatus domainSslStatus status provisioningStatus";
+
 export const createInstituteContext = (institute) => ({
   _id: institute._id,
   instituteId: institute._id,
@@ -180,7 +187,9 @@ export const resolveHostInstitute = async (req) => {
       };
     }
 
-    const institute = await Institute.findOne({ slug: subdomain.slug }).lean();
+    const institute = await Institute.findOne({ slug: subdomain.slug })
+      .select(INSTITUTE_CONTEXT_PROJECTION)
+      .lean();
     const availabilityError = validateAvailability(institute);
 
     if (availabilityError) {
@@ -217,7 +226,9 @@ export const resolveHostInstitute = async (req) => {
 
   const institute = await Institute.findOne({
     domain: normalizedDomain,
-  }).lean();
+  })
+    .select(INSTITUTE_CONTEXT_PROJECTION)
+    .lean();
 
   if (!institute || institute.domainVerificationStatus !== "verified") {
     return {
@@ -315,7 +326,9 @@ export const resolveInstitute = async (req, res, next) => {
 
     if (selectedInstitute) {
       if (mongoose.Types.ObjectId.isValid(selectedInstitute)) {
-        institute = await Institute.findById(selectedInstitute).lean();
+        institute = await Institute.findById(selectedInstitute)
+          .select(INSTITUTE_CONTEXT_PROJECTION)
+          .lean();
       } else {
         const selectedDomain = normalizeHostname(selectedInstitute);
         if (selectedDomain) {
@@ -324,7 +337,9 @@ export const resolveInstitute = async (req, res, next) => {
             domainVerificationStatus: "verified",
             domainRoutingStatus: "verified",
             domainSslStatus: "active",
-          }).lean();
+          })
+            .select(INSTITUTE_CONTEXT_PROJECTION)
+            .lean();
         }
       }
 
@@ -367,7 +382,9 @@ export const resolveInstitute = async (req, res, next) => {
         });
       }
 
-      institute = await Institute.findById(developmentInstituteId).lean();
+      institute = await Institute.findById(developmentInstituteId)
+        .select(INSTITUTE_CONTEXT_PROJECTION)
+        .lean();
       const availabilityError = validateAvailability(institute);
       if (availabilityError) {
         return res.status(availabilityError.status).json({

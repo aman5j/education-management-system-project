@@ -778,13 +778,10 @@ app.use((error, req, res, next) => {
   }
 
   if (error.code === 11000) {
-    console.error("\n========== DUPLICATE KEY DIAGNOSTIC ==========");
-    console.error("Collection:", error?.message);
-    console.error("Index:", error?.message?.match(/index: ([^\s]+)/)?.[1]);
-    console.error("Key Pattern:", error?.keyPattern);
-    console.error("Key Value:", error?.keyValue);
-    console.error("Full Error:", error);
-    console.error("==============================================\n");
+    console.error("Duplicate key error:", {
+      index: error?.message?.match(/index: ([^\s]+)/)?.[1] || "unknown",
+      keyPattern: error?.keyPattern || null,
+    });
 
     return res.status(409).json({
       success: false,
@@ -792,17 +789,16 @@ app.use((error, req, res, next) => {
     });
   }
 
-  if (error.code === 11000) {
-    return res.status(409).json({
-      success: false,
-      message: "A record with the same unique value already exists.",
-    });
-  }
+  const statusCode = error.statusCode || 500;
+  const isServerError = statusCode >= 500;
+  const safeMessage =
+    isServerError && process.env.NODE_ENV === "production"
+      ? "Internal server error."
+      : error.message || "Internal server error.";
 
-  return res.status(error.statusCode || 500).json({
+  return res.status(statusCode).json({
     success: false,
-    message:
-      error.message || "Internal server error.",
+    message: safeMessage,
   });
 });
 
