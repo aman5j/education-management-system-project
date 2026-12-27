@@ -11,6 +11,7 @@ import { PlatformAuthProvider } from "./context/PlatformAuthContext";
 
 import "./index.css";
 import "./App.css";
+import "./styles/shared-ui.css";
 import "./styles/platform/platform.css";
 
 ReactDOM.createRoot(
