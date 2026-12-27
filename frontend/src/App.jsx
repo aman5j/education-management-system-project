@@ -1290,6 +1290,11 @@ const App = () => {
           element={<StudentExams />}
         />
 
+        <Route
+          path="*"
+          element={<Navigate to="dashboard" replace />}
+        />
+
       </Route>
 
       {/* Unauthorized access */}
