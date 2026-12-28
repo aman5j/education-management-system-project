@@ -1,0 +1,35 @@
+/*
+ * EMS Phase 6 — Centralized Cross-Route Shared CSS Dependencies
+ *
+ * This entry imports ONLY verified existing stylesheets whose selectors are
+ * actively reused across different lazy-loaded routes without being imported
+ * directly by those consumer routes.
+ *
+ * No existing stylesheet contents are copied, modified, or duplicated here.
+ * Existing global imports (index.css, App.css, shared-ui.css, platform.css)
+ * remain intact in main.jsx and are NOT repeated here.
+ */
+
+@import "./AdmissionManagement.css";
+@import "../pages/admin/students/StudentManagement.css";
+@import "../pages/student/StudentHelpdesk.css";
+@import "../pages/admin/leave/LeaveRequests.css";
+@import "../pages/student/StudentApplyLeave.css";
+@import "./StudentReports.css";
+@import "./AttendanceReports.css";
+@import "./AdmissionReports.css";
+@import "./BatchReports.css";
+@import "./PendingFeeReports.css";
+@import "../components/common/Pagination.css";
+@import "../components/payments/PaymentForm.css";
+@import "./CategoryManagement.css";
+@import "../pages/admin/courses/CourseManagement.css";
+@import "./AdminProfile.css";
+@import "../pages/admin/certificates/Certificates.css";
+@import "../pages/admin/liveClasses/LiveClassDrawer.css";
+@import "../pages/admin/liveClasses/LiveClassFormModal.css";
+@import "./UpdateMarks.css";
+@import "./SubjectManagement.css";
+@import "./ExamSchedule.css";
+@import "../pages/student/StudentCourses.css";
+@import "../pages/admin/admindashboard.css";

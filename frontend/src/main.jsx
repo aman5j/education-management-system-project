@@ -13,6 +13,7 @@ import "./index.css";
 import "./App.css";
 import "./styles/shared-ui.css";
 import "./styles/platform/platform.css";
+import "./styles/ems-shared-route-dependencies.css";
 
 ReactDOM.createRoot(
   document.getElementById("root")

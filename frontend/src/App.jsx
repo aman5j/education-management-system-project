@@ -6,7 +6,7 @@ import {
   useLocation,
 } from "react-router-dom";
 
-import { useEffect, useRef } from "react";
+import { Suspense, lazy, useEffect, useRef } from "react";
 import { useAuth } from "./context/AuthContext";
 import {
   extractGoogleDriveCallback,
@@ -17,197 +17,177 @@ import notification from "./utils/notification";
 import Login from "./pages/auth/Login";
 import ForgotPassword from "./pages/auth/ForgotPassword";
 import ResetPassword from "./pages/auth/ResetPassword";
-
-import Dashboard from "./pages/admin/Dashboard";
-// Remove:
-// import RoleHome from "./pages/dashboard/RoleHome";
-
-//superadmin routes 
-import PlatformDomains from "./pages/platform/PlatformDomains";
-
-
-// Add:
-//  student routes  
-import StudentLayout from "./layout/StudentLayout";
-import StudentDashboard from "./pages/student/StudentDashboard";
-import StudentCourses from "./pages/student/StudentCourses";
-import StudentCourseDetails from "./pages/student/StudentCourseDetails";
-import StudentAttendance from "./pages/student/StudentAttendance";
-import StudentFees from "./pages/student/StudentFees";
-import StudentExams from "./pages/student/StudentExams";
-import StudentCertificates from "./pages/student/StudentCertificates";
-
-//public routes
-import PublicDocumentVerificationPage from "./pages/public/PublicDocumentVerificationPage";
-import VerifyCertificate from "./pages/public/VerifyCertificate";
-import VerifyDocument from "./pages/public/VerifyDocument";
-
-
-import StudentAdmissionDetails from "./pages/student/StudentAdmissionDetails";
-import StudentDocuments from "./pages/student/StudentDocuments";
-import StudentProfile from "./pages/student/StudentProfile";
-
-import StudentApplyLeave from "./pages/student/StudentApplyLeave";
-import LeaveRequests from "./pages/admin/leave/LeaveRequests";
-
-import StudentHelpdesk from "./pages/student/StudentHelpdesk";
-import AdminSupport from "./pages/admin/support/AdminSupport";
-
-import NotesManagement from "./pages/admin/notes/NotesManagement";
-import LiveClasses from "./pages/admin/liveClasses/LiveClasses";
-import StudentLiveClasses from "./pages/student/StudentLiveClasses";
-import StudentNotes from "./pages/student/StudentNotes";
-
-
-
-import PracticeZone from "./pages/admin/practice/PracticeZone";
-import PracticeAttempts from "./pages/admin/practice/PracticeAttempts";
-import StudentPracticeZone from "./pages/student/StudentPracticeZone";
-import StudentPracticeResults from "./pages/student/StudentPracticeResults";
-import AssignmentManagement from "./pages/admin/assignments/AssignmentManagement";
-import AssignmentSubmissions from "./pages/admin/assignments/AssignmentSubmissions";
-import AssignmentEvaluation from "./pages/admin/assignments/AssignmentEvaluation";
-
-
-import StudentAssignments from "./pages/student/StudentAssignments";
-import StudentAssignmentDetails from "./pages/student/StudentAssignmentDetails";
-
-
-import StaffDashboard from "./pages/staff/StaffDashboard";
-import StaffLiveClasses from "./pages/staff/StaffLiveClasses";
-import StaffProfile from "./pages/staff/StaffProfile";
-
-import Students from "./pages/admin/students/Students";
-import AddStudent from "./pages/admin/students/AddStudent";
-import EditStudent from "./pages/admin/students/EditStudent";
-import StudentDetails from "./pages/admin/students/StudentDetails";
-
-
-import AlertNoticeManagement from "./pages/admin/alertNotices/AlertNoticeManagement";
-
-// WEBSITE Editor Routes
-import WebsiteEditor from "./pages/admin/website-editor/WebsiteEditor";
-import WebsitePreviewPage from "./pages/admin/website-editor/components/WebsitePreviewPage";
-import StudyResourcesPage from "./pages/public/StudyResourcesPage";
-import CertificateSectionPage from "./pages/public/CertificateSectionPage";
-// import ContactUsPage from "./pages/public/ContactUsPage";
-import CourseEnquiries from "./pages/admin/enquiries/CourseEnquiries";
-import WebsitePage from "./pages/public/WebsitePage";
-import CourseDetailsPage from "./pages/public/CourseDetailsPage";
-import PublicCoursesPage from "./pages/public/PublicCoursesPage";
-import WebsitePolicyPage from "./pages/public/WebsitePolicyPage";
-
-
-
-// ==========================================
-// EMS PLATFORM - SUPER ADMIN
-// ==========================================
 import PlatformLogin from "./pages/platform/PlatformLogin";
-import PlatformDashboard from "./pages/platform/PlatformDashboard";
-import PlatformInstitutes from "./pages/platform/PlatformInstitutes";
 
+// Eager shared layouts, guards, and infrastructure
+import AdminLayout from "./layout/AdminLayout";
+import StudentLayout from "./layout/StudentLayout";
 import PlatformLayout from "./layout/PlatformLayout";
 import PlatformProtectedRoute from "./components/platform/PlatformProtectedRoute";
-
-
-import Admissions from "./pages/admin/admissions/Admissions";
-import AddAdmission from "./pages/admin/admissions/AddAdmission";
-import EditAdmission from "./pages/admin/admissions/EditAdmission";
-import ViewAdmission from "./pages/admin/admissions/ViewAdmission";
-
-import Courses from "./pages/admin/courses/Courses";
-import AddCourse from "./pages/admin/courses/AddCourse";
-import EditCourse from "./pages/admin/courses/EditCourse";
-import ViewCourse from "./pages/admin/courses/ViewCourse";
-
-import Categories from "./pages/admin/categories/Categories";
-import AddCategory from "./pages/admin/categories/AddCategory";
-import EditCategory from "./pages/admin/categories/EditCategory";
-import ViewCategory from "./pages/admin/categories/ViewCategory";
-
-import Batches from "./pages/admin/batches/Batches";
-import AddBatch from "./pages/admin/batches/AddBatch";
-import EditBatch from "./pages/admin/batches/EditBatch";
-import ViewBatch from "./pages/admin/batches/ViewBatch";
-
-import Payments from "./pages/admin/payments/Payments";
-import AddPayment from "./pages/admin/payments/AddPayment";
-import EditPayment from "./pages/admin/payments/EditPayment";
-import ViewPayment from "./pages/admin/payments/ViewPayment";
-import StudentPaymentHistory from "./pages/admin/payments/StudentPaymentHistory";
-
-import Reports from "./pages/admin/reports/Reports";
-import PaymentReports from "./pages/admin/reports/PaymentReports";
-import StudentReports from "./pages/admin/reports/StudentReports";
-import AdmissionReports from "./pages/admin/reports/AdmissionReports";
-import CourseReports from "./pages/admin/reports/CourseReports";
-import BatchReports from "./pages/admin/reports/BatchReports";
-import FeeReports from "./pages/admin/reports/FeeReports";
-import PendingFeeReports from "./pages/admin/reports/PendingFeeReports";
-import ExpenseReports from "./pages/admin/reports/ExpenseReports";
-import AttendanceReports from "./pages/admin/reports/AttendanceReports";
-
-
-import Notifications from "./pages/admin/notifications/Notifications";
-
-import SubjectManagement from "./pages/admin/subjects/SubjectManagement";
-import AddSubject from "./pages/admin/subjects/AddSubject";
-import EditSubject from "./pages/admin/subjects/EditSubject";
-import ViewSubject from "./pages/admin/subjects/ViewSubject";
-import SubjectQuestionBank from "./pages/admin/subjects/SubjectQuestionBank";
-
-
-import Attendance from "./pages/admin/attendance/Attendance";
-
-import ExamSchedule from "./pages/admin/exams/ExamSchedule";
-import HallTicketManagement from "./pages/admin/students/HallTicketManagement";
-import VerifyHallTicket from "./pages/public/VerifyHallTicket";
-
-import ExamAnswerSheet from "./pages/admin/exams/ExamAnswerSheet";
-
-import Certificates from "./pages/admin/certificates/Certificates";
-import CertificateDesigns from "./pages/admin/certificate-designs/CertificateDesigns";
-import CertificateDesignEditor from "./pages/admin/certificate-designs/CertificateDesignEditor";
-import DocumentStudio from "./pages/admin/document-studio/DocumentStudio";
-import DocumentDesignEditor from "./pages/admin/document-studio/DocumentDesignEditor";
-
-
-// !!!!!!!!_REMOVE_START_!!!!!!!!
-// import ExamResults from "./pages/admin/exams/ExamResults";
-// import ExamResultReview from "./pages/admin/exams/ExamResultReview";
-// !!!!!!!!_REMOVE_END_!!!!!!!!
-
-import ExamAccessRequests from "./pages/admin/exams/ExamAccessRequests";
-import UpdateMarks from "./pages/admin/exams/UpdateMarks";
-
-
-import Expenses from "./pages/admin/expenses/Expenses";
-import AddExpense from "./pages/admin/expenses/AddExpense";
-import EditExpense from "./pages/admin/expenses/EditExpense";
-
-
-import Profile from "./pages/admin/Profile";
-import GoogleDriveIntegration from "./pages/admin/integrations/GoogleDriveIntegration";
-import RoleManagement from "./pages/admin/RoleManagement";
-import StaffManagement from "./pages/admin/StaffManagement";
-
 import PermissionRoute from "./components/auth/PermissionRoute";
-
-
-import VerifyReceipt from "./pages/public/VerifyReceipt";
-
 import RoleRoute from "./components/auth/RoleRoute";
 import TenantHostGuard from "./components/routing/TenantHostGuard";
-import AdminLayout from "./layout/AdminLayout";
 import { ROLES } from "./constants/roles";
 import { LECTURES_ROUTE_PERMISSIONS } from "./utils/permissions";
-import Lectures from "./pages/admin/lectures/Lectures";
-import AddLecture from "./pages/admin/lectures/AddLecture";
-import EditLecture from "./pages/admin/lectures/EditLecture";
-import ViewLecture from "./pages/admin/lectures/ViewLecture";
-import LectureReports from "./pages/admin/lectures/LectureReports";
-import StudentLectures from "./pages/student/StudentLectures";
-import StudentLecturePlayer from "./pages/student/StudentLecturePlayer";
+
+// Lazy-loaded Admin Dashboard & Platform routes
+const Dashboard = lazy(() => import("./pages/admin/Dashboard"));
+const PlatformDomains = lazy(() => import("./pages/platform/PlatformDomains"));
+const PlatformDashboard = lazy(() => import("./pages/platform/PlatformDashboard"));
+const PlatformInstitutes = lazy(() => import("./pages/platform/PlatformInstitutes"));
+
+// Lazy-loaded Student routes
+const StudentDashboard = lazy(() => import("./pages/student/StudentDashboard"));
+const StudentCourses = lazy(() => import("./pages/student/StudentCourses"));
+const StudentCourseDetails = lazy(() => import("./pages/student/StudentCourseDetails"));
+const StudentAttendance = lazy(() => import("./pages/student/StudentAttendance"));
+const StudentFees = lazy(() => import("./pages/student/StudentFees"));
+const StudentExams = lazy(() => import("./pages/student/StudentExams"));
+const StudentCertificates = lazy(() => import("./pages/student/StudentCertificates"));
+const StudentAdmissionDetails = lazy(() => import("./pages/student/StudentAdmissionDetails"));
+const StudentDocuments = lazy(() => import("./pages/student/StudentDocuments"));
+const StudentProfile = lazy(() => import("./pages/student/StudentProfile"));
+const StudentApplyLeave = lazy(() => import("./pages/student/StudentApplyLeave"));
+const StudentHelpdesk = lazy(() => import("./pages/student/StudentHelpdesk"));
+const StudentLiveClasses = lazy(() => import("./pages/student/StudentLiveClasses"));
+const StudentNotes = lazy(() => import("./pages/student/StudentNotes"));
+const StudentPracticeZone = lazy(() => import("./pages/student/StudentPracticeZone"));
+const StudentPracticeResults = lazy(() => import("./pages/student/StudentPracticeResults"));
+const StudentAssignments = lazy(() => import("./pages/student/StudentAssignments"));
+const StudentAssignmentDetails = lazy(() => import("./pages/student/StudentAssignmentDetails"));
+const StudentLectures = lazy(() => import("./pages/student/StudentLectures"));
+const StudentLecturePlayer = lazy(() => import("./pages/student/StudentLecturePlayer"));
+
+// Lazy-loaded Public routes
+const PublicDocumentVerificationPage = lazy(() => import("./pages/public/PublicDocumentVerificationPage"));
+const VerifyCertificate = lazy(() => import("./pages/public/VerifyCertificate"));
+const VerifyDocument = lazy(() => import("./pages/public/VerifyDocument"));
+const VerifyHallTicket = lazy(() => import("./pages/public/VerifyHallTicket"));
+const VerifyReceipt = lazy(() => import("./pages/public/VerifyReceipt"));
+const StudyResourcesPage = lazy(() => import("./pages/public/StudyResourcesPage"));
+const CertificateSectionPage = lazy(() => import("./pages/public/CertificateSectionPage"));
+const WebsitePage = lazy(() => import("./pages/public/WebsitePage"));
+const CourseDetailsPage = lazy(() => import("./pages/public/CourseDetailsPage"));
+const PublicCoursesPage = lazy(() => import("./pages/public/PublicCoursesPage"));
+const WebsitePolicyPage = lazy(() => import("./pages/public/WebsitePolicyPage"));
+
+// Lazy-loaded Staff routes
+const StaffDashboard = lazy(() => import("./pages/staff/StaffDashboard"));
+const StaffLiveClasses = lazy(() => import("./pages/staff/StaffLiveClasses"));
+const StaffProfile = lazy(() => import("./pages/staff/StaffProfile"));
+
+// Lazy-loaded Admin routes
+const LeaveRequests = lazy(() => import("./pages/admin/leave/LeaveRequests"));
+const AdminSupport = lazy(() => import("./pages/admin/support/AdminSupport"));
+const NotesManagement = lazy(() => import("./pages/admin/notes/NotesManagement"));
+const LiveClasses = lazy(() => import("./pages/admin/liveClasses/LiveClasses"));
+const PracticeZone = lazy(() => import("./pages/admin/practice/PracticeZone"));
+const PracticeAttempts = lazy(() => import("./pages/admin/practice/PracticeAttempts"));
+const AssignmentManagement = lazy(() => import("./pages/admin/assignments/AssignmentManagement"));
+const AssignmentSubmissions = lazy(() => import("./pages/admin/assignments/AssignmentSubmissions"));
+const AssignmentEvaluation = lazy(() => import("./pages/admin/assignments/AssignmentEvaluation"));
+
+const Students = lazy(() => import("./pages/admin/students/Students"));
+const AddStudent = lazy(() => import("./pages/admin/students/AddStudent"));
+const EditStudent = lazy(() => import("./pages/admin/students/EditStudent"));
+const StudentDetails = lazy(() => import("./pages/admin/students/StudentDetails"));
+const HallTicketManagement = lazy(() => import("./pages/admin/students/HallTicketManagement"));
+
+const AlertNoticeManagement = lazy(() => import("./pages/admin/alertNotices/AlertNoticeManagement"));
+const WebsiteEditor = lazy(() => import("./pages/admin/website-editor/WebsiteEditor"));
+const WebsitePreviewPage = lazy(() => import("./pages/admin/website-editor/components/WebsitePreviewPage"));
+const CourseEnquiries = lazy(() => import("./pages/admin/enquiries/CourseEnquiries"));
+
+const Admissions = lazy(() => import("./pages/admin/admissions/Admissions"));
+const AddAdmission = lazy(() => import("./pages/admin/admissions/AddAdmission"));
+const EditAdmission = lazy(() => import("./pages/admin/admissions/EditAdmission"));
+const ViewAdmission = lazy(() => import("./pages/admin/admissions/ViewAdmission"));
+
+const Courses = lazy(() => import("./pages/admin/courses/Courses"));
+const AddCourse = lazy(() => import("./pages/admin/courses/AddCourse"));
+const EditCourse = lazy(() => import("./pages/admin/courses/EditCourse"));
+const ViewCourse = lazy(() => import("./pages/admin/courses/ViewCourse"));
+
+const Categories = lazy(() => import("./pages/admin/categories/Categories"));
+const AddCategory = lazy(() => import("./pages/admin/categories/AddCategory"));
+const EditCategory = lazy(() => import("./pages/admin/categories/EditCategory"));
+const ViewCategory = lazy(() => import("./pages/admin/categories/ViewCategory"));
+
+const Batches = lazy(() => import("./pages/admin/batches/Batches"));
+const AddBatch = lazy(() => import("./pages/admin/batches/AddBatch"));
+const EditBatch = lazy(() => import("./pages/admin/batches/EditBatch"));
+const ViewBatch = lazy(() => import("./pages/admin/batches/ViewBatch"));
+
+const Payments = lazy(() => import("./pages/admin/payments/Payments"));
+const AddPayment = lazy(() => import("./pages/admin/payments/AddPayment"));
+const EditPayment = lazy(() => import("./pages/admin/payments/EditPayment"));
+const ViewPayment = lazy(() => import("./pages/admin/payments/ViewPayment"));
+const StudentPaymentHistory = lazy(() => import("./pages/admin/payments/StudentPaymentHistory"));
+
+const Reports = lazy(() => import("./pages/admin/reports/Reports"));
+const PaymentReports = lazy(() => import("./pages/admin/reports/PaymentReports"));
+const StudentReports = lazy(() => import("./pages/admin/reports/StudentReports"));
+const AdmissionReports = lazy(() => import("./pages/admin/reports/AdmissionReports"));
+const CourseReports = lazy(() => import("./pages/admin/reports/CourseReports"));
+const BatchReports = lazy(() => import("./pages/admin/reports/BatchReports"));
+const FeeReports = lazy(() => import("./pages/admin/reports/FeeReports"));
+const PendingFeeReports = lazy(() => import("./pages/admin/reports/PendingFeeReports"));
+const ExpenseReports = lazy(() => import("./pages/admin/reports/ExpenseReports"));
+const AttendanceReports = lazy(() => import("./pages/admin/reports/AttendanceReports"));
+
+const Notifications = lazy(() => import("./pages/admin/notifications/Notifications"));
+
+const SubjectManagement = lazy(() => import("./pages/admin/subjects/SubjectManagement"));
+const AddSubject = lazy(() => import("./pages/admin/subjects/AddSubject"));
+const EditSubject = lazy(() => import("./pages/admin/subjects/EditSubject"));
+const ViewSubject = lazy(() => import("./pages/admin/subjects/ViewSubject"));
+const SubjectQuestionBank = lazy(() => import("./pages/admin/subjects/SubjectQuestionBank"));
+
+const Attendance = lazy(() => import("./pages/admin/attendance/Attendance"));
+
+const ExamSchedule = lazy(() => import("./pages/admin/exams/ExamSchedule"));
+const ExamAnswerSheet = lazy(() => import("./pages/admin/exams/ExamAnswerSheet"));
+const ExamAccessRequests = lazy(() => import("./pages/admin/exams/ExamAccessRequests"));
+const UpdateMarks = lazy(() => import("./pages/admin/exams/UpdateMarks"));
+
+const Certificates = lazy(() => import("./pages/admin/certificates/Certificates"));
+const CertificateDesigns = lazy(() => import("./pages/admin/certificate-designs/CertificateDesigns"));
+const CertificateDesignEditor = lazy(() => import("./pages/admin/certificate-designs/CertificateDesignEditor"));
+const DocumentStudio = lazy(() => import("./pages/admin/document-studio/DocumentStudio"));
+const DocumentDesignEditor = lazy(() => import("./pages/admin/document-studio/DocumentDesignEditor"));
+
+const Expenses = lazy(() => import("./pages/admin/expenses/Expenses"));
+const AddExpense = lazy(() => import("./pages/admin/expenses/AddExpense"));
+const EditExpense = lazy(() => import("./pages/admin/expenses/EditExpense"));
+
+const Profile = lazy(() => import("./pages/admin/Profile"));
+const GoogleDriveIntegration = lazy(() => import("./pages/admin/integrations/GoogleDriveIntegration"));
+const RoleManagement = lazy(() => import("./pages/admin/RoleManagement"));
+const StaffManagement = lazy(() => import("./pages/admin/StaffManagement"));
+
+const Lectures = lazy(() => import("./pages/admin/lectures/Lectures"));
+const AddLecture = lazy(() => import("./pages/admin/lectures/AddLecture"));
+const EditLecture = lazy(() => import("./pages/admin/lectures/EditLecture"));
+const ViewLecture = lazy(() => import("./pages/admin/lectures/ViewLecture"));
+const LectureReports = lazy(() => import("./pages/admin/lectures/LectureReports"));
+
+const RouteLoadingFallback = () => (
+  <div
+    role="status"
+    aria-live="polite"
+    style={{
+      minHeight: "60vh",
+      display: "grid",
+      placeItems: "center",
+      padding: "24px",
+      color: "#64748b",
+      fontSize: "14px",
+      fontWeight: 500,
+    }}
+  >
+    Loading...
+  </div>
+);
 
 const Unauthorized = () => (
   <main
@@ -314,6 +294,7 @@ const AppRedirect = () => {
 const App = () => {
   return (
     <TenantHostGuard>
+      <Suspense fallback={<RouteLoadingFallback />}>
       <Routes>
       {/* Application entry */}
       <Route path="/" element={<AppRedirect />} />
@@ -1303,6 +1284,7 @@ const App = () => {
       {/* Unknown application route */}
       
       </Routes>
+      </Suspense>
     </TenantHostGuard>
     
   );
