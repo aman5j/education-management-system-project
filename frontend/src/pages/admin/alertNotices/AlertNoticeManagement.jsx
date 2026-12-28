@@ -595,17 +595,18 @@ return (
                   <tr key={notice._id}>
 
                     <td>
-                     
-                      <div class="student-name-cell">
-                        <div class="sf-course-thumbnail">
-                           <img
-                          src={getAssetUrl(notice.image)}
-                          alt={notice.title}
-                        />
-                          </div>
-                          <div>
-                            <strong>{notice.title}</strong></div></div>
-
+                      <div className="student-name-cell">
+                        <div className="alert-notice-thumbnail">
+                          <img
+                            className="alert-notice-thumbnail-image"
+                            src={getAssetUrl(notice.image)}
+                            alt={notice.title}
+                          />
+                        </div>
+                        <div>
+                          <strong>{notice.title}</strong>
+                        </div>
+                      </div>
                     </td>
 
                     <td>
