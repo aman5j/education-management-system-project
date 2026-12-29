@@ -39,6 +39,10 @@
   to { transform: rotate(360deg); }
 }
 
+.platform-institute-table .spin {
+  animation: platform-spin 0.9s linear infinite;
+}
+
 /* ==========================================
    LOGIN
 ========================================== */

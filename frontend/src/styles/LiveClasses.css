@@ -753,3 +753,130 @@ button{
 .lc-dot { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 99px; background: #c7cbe0; transition: width .3s ease; }
 .lc-dot.active { width: 26px; background: #4f46e5; }
 .lc-slider-nav span { font-size: 12.5px; font-weight: 600; color: #667085; }
+
+/* ===== Shared Live Classes Controls & Status Badges (Pre-separation Parity) ===== */
+.lc-filter-control {
+  display: flex;
+  flex: 1 1 155px;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #d0d5dd;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.lc-filter-control.lc-filter-search {
+  flex: 1.6 1 220px;
+}
+
+.lc-filter-control svg {
+  flex-shrink: 0;
+  color: #667085;
+}
+
+.lc-filter-control input,
+.lc-filter-control select {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #101828;
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.lc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid #d0d5dd;
+  border-radius: 9px;
+  background: #fff;
+  color: #344054;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lc-btn:hover:not(:disabled) {
+  background: #f9fafb;
+}
+
+.lc-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.lc-btn.lc-primary {
+  border-color: #4338ca;
+  background: #4338ca;
+  color: #fff;
+}
+
+.lc-btn.lc-primary:hover:not(:disabled) {
+  background: #3730a3;
+}
+
+.lc-btn.lc-danger {
+  border-color: #fecdca;
+  background: #fef3f2;
+  color: #b42318;
+}
+
+.lc-btn.lc-danger:hover:not(:disabled) {
+  background: #fee4e2;
+}
+
+.lc-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lc-status.is-draft {
+  background: #f2f4f7;
+  color: #344054;
+}
+
+.lc-status.is-scheduled {
+  background: #eef4ff;
+  color: #3538cd;
+}
+
+.lc-status.is-live {
+  background: #ecfdf3;
+  color: #027a48;
+}
+
+.lc-status.is-completed {
+  background: #f0f9ff;
+  color: #026aa2;
+}
+
+.lc-status.is-cancelled {
+  background: #fef3f2;
+  color: #b42318;
+}
+
+.lc-platform-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #d0d5dd;
+  background: #f8fafc;
+  color: #344054;
+  font-size: 11px;
+  font-weight: 600;
+}

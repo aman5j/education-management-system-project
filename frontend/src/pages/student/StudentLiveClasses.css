@@ -338,4 +338,248 @@
   .slc-meta-grid {
     grid-template-columns: 1fr;
   }
+
+  .slc-detail-modal-root {
+    padding: 10px;
+  }
+
+  .slc-detail-modal-root .lc-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================
+   STUDENT LIVE CLASSES SHARED CONTROLS &
+   SCOPED DETAIL MODAL (PRE-PHASE-6 PARITY)
+========================================= */
+
+.slc-page .lc-filter-control {
+  display: flex;
+  flex: 1 1 155px;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #d0d5dd;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.slc-page .lc-filter-control.lc-filter-search {
+  flex: 1.6 1 220px;
+}
+
+.slc-page .lc-filter-control svg {
+  flex-shrink: 0;
+  color: #667085;
+}
+
+.slc-page .lc-filter-control input,
+.slc-page .lc-filter-control select {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #101828;
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.slc-page .lc-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.slc-page .lc-status.is-draft {
+  background: #f2f4f7;
+  color: #344054;
+}
+
+.slc-page .lc-status.is-scheduled {
+  background: #eef4ff;
+  color: #3538cd;
+}
+
+.slc-page .lc-status.is-live {
+  background: #ecfdf3;
+  color: #027a48;
+}
+
+.slc-page .lc-status.is-completed {
+  background: #f0f9ff;
+  color: #026aa2;
+}
+
+.slc-page .lc-status.is-cancelled {
+  background: #fef3f2;
+  color: #b42318;
+}
+
+.slc-page .lc-platform-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #d0d5dd;
+  background: #f8fafc;
+  color: #344054;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.slc-detail-modal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(2px);
+}
+
+.slc-detail-modal-root .lc-modal {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 720px;
+  max-height: 90vh;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+  overflow: hidden;
+}
+
+.slc-detail-modal-root .lc-modal-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px;
+  border-bottom: 1px solid #e4e7ec;
+}
+
+.slc-detail-modal-root .lc-modal-head h2 {
+  margin: 0 0 4px;
+  color: #101828;
+  font-size: 19px;
+}
+
+.slc-detail-modal-root .lc-modal-head p {
+  margin: 0;
+  color: #667085;
+  font-size: 13px;
+}
+
+.slc-detail-modal-root .lc-close {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: #f2f4f7;
+  color: #344054;
+  cursor: pointer;
+}
+
+.slc-detail-modal-root .lc-close:hover {
+  background: #e4e7ec;
+}
+
+.slc-detail-modal-root .lc-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 22px;
+  overscroll-behavior: contain;
+}
+
+.slc-detail-modal-root .lc-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.slc-detail-modal-root .lc-detail-item {
+  padding: 12px;
+  border: 1px solid #e4e7ec;
+  border-radius: 10px;
+  background: #f9fafb;
+}
+
+.slc-detail-modal-root .lc-detail-item.is-full {
+  grid-column: 1 / -1;
+}
+
+.slc-detail-modal-root .lc-detail-item span {
+  display: block;
+  margin-bottom: 4px;
+  color: #667085;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.slc-detail-modal-root .lc-detail-item strong,
+.slc-detail-modal-root .lc-detail-item p {
+  margin: 0;
+  color: #101828;
+  font-size: 14px;
+  word-break: break-word;
+}
+
+.slc-detail-modal-root .lc-modal-foot {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 22px;
+  border-top: 1px solid #e4e7ec;
+  background: #f9fafb;
+}
+
+.slc-detail-modal-root .lc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid #d0d5dd;
+  border-radius: 9px;
+  background: #fff;
+  color: #344054;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.slc-detail-modal-root .lc-btn:hover:not(:disabled) {
+  background: #f9fafb;
+}
+
+.slc-detail-modal-root .lc-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.slc-detail-modal-root .lc-btn.lc-primary {
+  border-color: #4338ca;
+  background: #4338ca;
+  color: #fff;
+}
+
+.slc-detail-modal-root .lc-btn.lc-primary:hover:not(:disabled) {
+  background: #3730a3;
 }

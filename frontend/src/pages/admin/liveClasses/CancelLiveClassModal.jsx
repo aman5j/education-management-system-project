@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { FiSlash, FiX } from "react-icons/fi";
+import "./CancelLiveClassModal.css";
 
 export default function CancelLiveClassModal({
   liveClass,
@@ -34,7 +35,7 @@ export default function CancelLiveClassModal({
 
   return (
     <div
-      className="lc-backdrop"
+      className="lc-backdrop lc-cancel-modal-root"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !saving) onClose();
       }}

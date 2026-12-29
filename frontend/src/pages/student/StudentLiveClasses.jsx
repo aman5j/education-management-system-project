@@ -542,7 +542,7 @@ export default function StudentLiveClasses() {
 
       {selectedClass && (
         <div
-          className="lc-backdrop"
+          className="lc-backdrop slc-detail-modal-root"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
               setSelectedClass(null);
