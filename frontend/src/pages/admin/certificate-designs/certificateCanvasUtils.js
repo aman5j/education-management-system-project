@@ -121,10 +121,18 @@ export const serializeCanvas = (canvas) => {
 
 /** Clone saved JSON and strip anything that depends on the editor screen. */
 export const normalizeFabricJSON = (saved) => {
-  const json =
-    typeof saved === "string"
-      ? JSON.parse(saved)
-      : JSON.parse(JSON.stringify(saved));
+  let json;
+  if (typeof saved === "string") {
+    json = JSON.parse(saved);
+  } else if (typeof structuredClone === "function") {
+    try {
+      json = structuredClone(saved);
+    } catch {
+      json = JSON.parse(JSON.stringify(saved));
+    }
+  } else {
+    json = JSON.parse(JSON.stringify(saved));
+  }
 
   delete json.viewportTransform;
   delete json.zoom;
@@ -342,16 +350,87 @@ const loadImage = async (url) => {
   }
 };
 
+const MAX_CONCURRENT_IMAGE_LOADS = 6;
+
+const preloadImagesWithLimit = async (urls, loadFn) => {
+  const results = new Map();
+  if (!Array.isArray(urls) || urls.length === 0) return results;
+
+  let cursor = 0;
+  const workerCount = Math.min(MAX_CONCURRENT_IMAGE_LOADS, urls.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < urls.length) {
+      const idx = cursor;
+      cursor += 1;
+      const url = urls[idx];
+      const loaded = await loadFn(url);
+      results.set(url, { loaded, used: false });
+    }
+  });
+
+  await Promise.all(workers);
+  return results;
+};
+
 const resolveTokens = async ({
   canvas,
   tokenValues,
   apiOrigin,
   warnings,
+  officialQrDataUrl = null,
 }) => {
   const missing = new Set();
   const qrPlacements = [];
+  const objectsSnapshot = [...canvas.getObjects()];
 
-  for (const object of [...canvas.getObjects()]) {
+  // Optimization P4-1 & P4-2: Pre-resolve QR URL (reusing backend-provided QR PNG when available)
+  // and preload all unique image assets concurrently with bounded concurrency.
+  const qrSourceUrl = resolveTokenValue(tokenValues, QR_URL_TOKEN);
+  let resolvedQrDataUrl = "";
+  let qrLoadError = false;
+  const hasQrObject = objectsSnapshot.some(
+    (object) => getImageTokenForObject(object) === QR_TOKEN
+  );
+
+  if (hasQrObject) {
+    if (
+      typeof officialQrDataUrl === "string" &&
+      /^data:image\//i.test(officialQrDataUrl.trim())
+    ) {
+      resolvedQrDataUrl = officialQrDataUrl.trim();
+    } else {
+      try {
+        resolvedQrDataUrl = await buildQrDataUrl(qrSourceUrl || QR_PREVIEW_TEXT);
+      } catch {
+        qrLoadError = true;
+      }
+    }
+  }
+
+  const urlsToPreload = [];
+  const seenUrls = new Set();
+  for (const object of objectsSnapshot) {
+    const imageToken = getImageTokenForObject(object);
+    if (!imageToken) continue;
+
+    let rawPath = "";
+    if (imageToken === QR_TOKEN) {
+      rawPath = qrLoadError ? "" : resolvedQrDataUrl;
+    } else {
+      rawPath = resolveTokenValue(tokenValues, imageToken);
+    }
+    if (!rawPath) continue;
+
+    const fullUrl = getAssetUrl(rawPath, apiOrigin);
+    if (fullUrl && !seenUrls.has(fullUrl)) {
+      seenUrls.add(fullUrl);
+      urlsToPreload.push(fullUrl);
+    }
+  }
+
+  const preloadedImages = await preloadImagesWithLimit(urlsToPreload, loadImage);
+
+  for (const object of objectsSnapshot) {
     const imageToken = getImageTokenForObject(object);
 
     if (imageToken) {
@@ -359,17 +438,14 @@ const resolveTokens = async ({
       let path = "";
 
       if (imageToken === QR_TOKEN) {
-        const verificationUrl = resolveTokenValue(tokenValues, QR_URL_TOKEN);
-
-        try {
-          path = await buildQrDataUrl(verificationUrl || QR_PREVIEW_TEXT);
-        } catch {
+        if (qrLoadError || !resolvedQrDataUrl) {
           warnings.push("The verification QR code could not be created.");
           canvas.remove(object);
           continue;
         }
+        path = resolvedQrDataUrl;
 
-        if (!verificationUrl) {
+        if (!qrSourceUrl && !officialQrDataUrl) {
           warnings.push(
             "The QR code is a sample. A real verification QR is created when the certificate is issued."
           );
@@ -384,7 +460,15 @@ const resolveTokens = async ({
         continue;
       }
 
-      const image = await loadImage(getAssetUrl(path, apiOrigin));
+      const fullUrl = getAssetUrl(path, apiOrigin);
+      const cached = preloadedImages.get(fullUrl);
+      let image = null;
+      if (cached && !cached.used) {
+        cached.used = true;
+        image = cached.loaded;
+      } else {
+        image = await loadImage(fullUrl);
+      }
 
       if (!image) {
         warnings.push(
@@ -483,6 +567,7 @@ export const renderCertificate = async ({
   tokenValues = null,
   apiOrigin = "",
   retina = true,
+  officialQrDataUrl = null,
 }) => {
   const config = design?.designConfiguration;
 
@@ -527,6 +612,7 @@ export const renderCertificate = async ({
         tokenValues,
         apiOrigin,
         warnings,
+        officialQrDataUrl,
       });
       qrPlacements = resolved?.qrPlacements || [];
     }

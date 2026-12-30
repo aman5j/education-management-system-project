@@ -273,6 +273,7 @@ export const renderDocumentPreviewCanvas = async ({
   officialVerification = null,
   loadImageFn = defaultLoadImage,
   signal = null,
+  retina = true,
 }) => {
   if (!canvasElement) {
     throw new Error("Preview canvas element is required.");
@@ -334,6 +335,7 @@ export const renderDocumentPreviewCanvas = async ({
     height: size.height,
     backgroundColor,
     renderOnAddRemove: false,
+    enableRetinaScaling: Boolean(retina),
   });
 
   const warnings = [];

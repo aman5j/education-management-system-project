@@ -271,7 +271,8 @@ export const createCertificateOfficialPdfGenerator = ({
         design: renderDesign,
         tokenValues,
         apiOrigin: getApiOriginFn(),
-        retina: true,
+        retina: false,
+        officialQrDataUrl: officialVerification.qrDataUrl,
       });
 
       const blob = await createPdfBlobFn({

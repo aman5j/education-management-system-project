@@ -72,6 +72,7 @@ export const renderAndBuildOfficialPdfBlob = async ({
       tokenValues,
       verificationMode: "official",
       officialVerification,
+      retina: false,
     });
 
     const blob = await createPdfBlobFn({
