@@ -354,6 +354,7 @@ export const prepareIssuanceVerification = async ({
   issuance,
   issuedBy = null,
   skipQrImage = false,
+  preverifiedVerificationId = null,
 } = {}) => {
   const issuanceId = issuance?.id || issuance?._id;
   const documentType = issuance?.documentType;
@@ -397,6 +398,29 @@ export const prepareIssuanceVerification = async ({
   const qrDataUrl = skipQrImage
     ? null
     : await generateDocumentVerificationQrDataUrl(verificationUrl);
+
+  // Optimization E: Reuse the server-side verified DocumentVerification ID returned
+  // by findReusableIssuedDocument() on HTTP 200 reuse to skip a redundant DB lookup.
+  if (
+    skipQrImage &&
+    preverifiedVerificationId &&
+    mongoose.isValidObjectId(preverifiedVerificationId)
+  ) {
+    return {
+      verification: {
+        _id: preverifiedVerificationId,
+        instituteId,
+        documentType,
+        documentModel: expectedSourceModel,
+        documentId: sourceRecordId,
+        issuanceId,
+        status: "Active",
+      },
+      created: false,
+      verificationUrl,
+      qrDataUrl: null,
+    };
+  }
 
   const DocumentVerification = getDocumentVerificationModel();
   const existing = await DocumentVerification.findOne({

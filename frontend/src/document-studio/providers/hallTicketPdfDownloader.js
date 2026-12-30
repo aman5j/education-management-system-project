@@ -153,11 +153,19 @@ const loadAndValidateHallTicketDesignAndData = async ({
     throw new Error(INACTIVE_HALL_TICKET_ERROR);
   }
 
-  const listResponse = await getDesignsFn({
-    documentType: "hallTicket",
-    status: "Active",
-  });
+  const [listOutcome, previewOutcome] = await Promise.allSettled([
+    getDesignsFn({
+      documentType: "hallTicket",
+      status: "Active",
+    }),
+    loadHallTicketPreviewDataFn(hallTicketId),
+  ]);
 
+  if (listOutcome.status === "rejected") {
+    throw listOutcome.reason;
+  }
+
+  const listResponse = listOutcome.value;
   const candidates = extractDesignList(listResponse);
   const activeDefaultSummary =
     selectActiveDefaultHallTicketDesign(candidates);
@@ -204,7 +212,11 @@ const loadAndValidateHallTicketDesignAndData = async ({
     assertDesignSupportsOfficialQr(fullDesign);
   }
 
-  const previewData = await loadHallTicketPreviewDataFn(hallTicketId);
+  if (previewOutcome.status === "rejected") {
+    throw previewOutcome.reason;
+  }
+
+  const previewData = previewOutcome.value;
 
   const serverStatus = previewData?.summary?.status;
   if (serverStatus === "Cancelled") {

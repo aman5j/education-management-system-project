@@ -76,11 +76,19 @@ const loadAndValidateAdmissionDesignAndData = async ({
     throw new Error("Admission ID is required to download the Admission Form.");
   }
 
-  const listResponse = await getDesignsFn({
-    documentType: "admissionForm",
-    status: "Active",
-  });
+  const [listOutcome, previewOutcome] = await Promise.allSettled([
+    getDesignsFn({
+      documentType: "admissionForm",
+      status: "Active",
+    }),
+    loadAdmissionPreviewDataFn(admissionId),
+  ]);
 
+  if (listOutcome.status === "rejected") {
+    throw listOutcome.reason;
+  }
+
+  const listResponse = listOutcome.value;
   const candidates = Array.isArray(listResponse?.data)
     ? listResponse.data
     : [];
@@ -117,7 +125,11 @@ const loadAndValidateAdmissionDesignAndData = async ({
     assertDesignSupportsOfficialQr(fullDesign);
   }
 
-  const previewData = await loadAdmissionPreviewDataFn(admissionId);
+  if (previewOutcome.status === "rejected") {
+    throw previewOutcome.reason;
+  }
+
+  const previewData = previewOutcome.value;
 
   return {
     sourceRecordId: admissionId,

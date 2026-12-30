@@ -306,11 +306,6 @@ export const getCertificateDocumentStudioContext = async (
           designVersion: Number(design.version || 1),
           orientation: design.orientation,
           canvas: latestDesign.canvas,
-          layout: {
-            fabric: design.designConfiguration.fabric,
-            backgroundColor:
-              design.designConfiguration.backgroundColor || "#ffffff",
-          },
         },
         sourceSnapshot: {
           certificateNo: certificate.certificateNo,

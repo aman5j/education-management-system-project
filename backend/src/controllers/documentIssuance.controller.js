@@ -226,6 +226,9 @@ export const prepareDocumentIssuance = async (req, res, next) => {
       issuance: prepared.issuance,
       issuedBy: actorId(req),
       skipQrImage: Boolean(prepared.reusedExisting),
+      preverifiedVerificationId: prepared.reusedExisting
+        ? prepared.verificationId || null
+        : null,
     });
 
     return res.status(prepared.created ? 201 : 200).json({

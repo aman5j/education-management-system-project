@@ -269,15 +269,17 @@ test("certificate orchestrator reuses stored PDF on unchanged fingerprint and re
     },
   });
 
-  // 1. First download issues and stores PDF.
+  // 1. First download issues and stores PDF (Optimization A: reuses generated Blob instead of redundant GET).
   const first = await orchestrator.issueOfficialDocument({
     documentType: "certificate",
     recordOrId: "65f1a2b3c4d5e6f7a8b90021",
   });
   assert.equal(first.reusedExisting, false);
+  assert.equal(first.storedPdfRetrieved, false);
   assert.equal(generateCalls, 1);
   assert.equal(uploadCalls, 1);
-  assert.equal(downloads[0].blob, reusedBlob);
+  assert.equal(downloads[0].blob instanceof Blob, true);
+  assert.equal(downloads[0].blob.type, "application/pdf");
 
   // 2. Second download with unchanged fingerprint reuses stored PDF.
   const second = await orchestrator.issueOfficialDocument({
@@ -297,10 +299,12 @@ test("certificate orchestrator reuses stored PDF on unchanged fingerprint and re
     recordOrId: "65f1a2b3c4d5e6f7a8b90021",
   });
   assert.equal(third.reusedExisting, false);
+  assert.equal(third.storedPdfRetrieved, false);
   assert.equal(third.issuance.id, "iss-cert-2");
   assert.equal(generateCalls, 2);
   assert.equal(uploadCalls, 2);
-  assert.equal(downloads[2].blob, replacedBlob);
+  assert.equal(downloads[2].blob instanceof Blob, true);
+  assert.equal(downloads[2].blob.type, "application/pdf");
 });
 
 test("Certificates.jsx, officialIssuanceUiAction.js, and issueOfficialDocumentFromDocumentStudio.js wire certificate shared issuance without breaking Generate Certificate", () => {

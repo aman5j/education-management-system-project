@@ -125,11 +125,19 @@ const loadAndValidatePaymentReceiptDesignAndData = async ({
     throw new Error("Payment ID is required to download the Payment Receipt.");
   }
 
-  const listResponse = await getDesignsFn({
-    documentType: "paymentReceipt",
-    status: "Active",
-  });
+  const [listOutcome, previewOutcome] = await Promise.allSettled([
+    getDesignsFn({
+      documentType: "paymentReceipt",
+      status: "Active",
+    }),
+    loadPaymentReceiptPreviewDataFn(paymentId),
+  ]);
 
+  if (listOutcome.status === "rejected") {
+    throw listOutcome.reason;
+  }
+
+  const listResponse = listOutcome.value;
   const candidates = extractDesignList(listResponse);
   const activeDefaultSummary =
     selectActiveDefaultPaymentReceiptDesign(candidates);
@@ -176,7 +184,11 @@ const loadAndValidatePaymentReceiptDesignAndData = async ({
     assertDesignSupportsOfficialQr(fullDesign);
   }
 
-  const previewData = await loadPaymentReceiptPreviewDataFn(paymentId);
+  if (previewOutcome.status === "rejected") {
+    throw previewOutcome.reason;
+  }
+
+  const previewData = previewOutcome.value;
 
   if (
     previewData?.relations &&

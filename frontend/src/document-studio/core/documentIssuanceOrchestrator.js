@@ -285,6 +285,8 @@ export const createDocumentIssuanceOrchestrator = ({
       let warnings = [];
       let reusedExisting = false;
       let waitedForConcurrent = false;
+      let verifiedUploadBlob = null;
+      let verifiedUploadFileName = "";
 
       // Branch A: HTTP 200 Existing Reusable Issued + Stored PDF (never requires QR or PDF regeneration)
       if (
@@ -427,6 +429,26 @@ export const createDocumentIssuanceOrchestrator = ({
           );
           onProgress?.({ ...ISSUANCE_PROGRESS_STEPS.FINALIZING });
           finalizedIssuance = uploadResponse?.data || uploadResponse;
+
+          const uploadedSize = Number(finalizedIssuance?.artifact?.fileSizeBytes);
+          const sizeMatches =
+            !Number.isFinite(uploadedSize) ||
+            uploadedSize <= 0 ||
+            uploadedSize === pdfResult.blob.size;
+          if (
+            finalizedIssuance?.status === "Issued" &&
+            finalizedIssuance?.artifact?.storageStatus === "Stored" &&
+            sizeMatches
+          ) {
+            verifiedUploadBlob =
+              pdfResult.blob.type === "application/pdf"
+                ? pdfResult.blob
+                : new Blob([pdfResult.blob], { type: "application/pdf" });
+            verifiedUploadFileName =
+              finalizedIssuance?.artifact?.originalFileName ||
+              pdfResult.fileName ||
+              "issued-document.pdf";
+          }
         } catch (uploadError) {
           // Always reconcile backend issuance state before deciding how to respond.
           let reconciled = null;
@@ -493,22 +515,35 @@ export const createDocumentIssuanceOrchestrator = ({
         );
       }
 
-      onProgress?.({ ...ISSUANCE_PROGRESS_STEPS.RETRIEVING_PDF });
-      const storedPdf = await getDocumentIssuancePdfFn(issuanceId);
+      let pdfBlobToDownload;
+      let resolvedFileName;
+      let storedPdfRetrieved = false;
 
-      const safeDownloadBase = String(storedPdf.fileName || "issued-document.pdf")
-        .replace(/\.pdf$/i, "");
-      downloadPdfBlobFn(storedPdf.blob, safeDownloadBase);
+      if (verifiedUploadBlob) {
+        // Optimization A: After an unambiguous Issued + Stored upload confirmation,
+        // reuse the original verified PDF Blob instead of re-downloading it from storage.
+        pdfBlobToDownload = verifiedUploadBlob;
+        resolvedFileName = verifiedUploadFileName || "issued-document.pdf";
+      } else {
+        onProgress?.({ ...ISSUANCE_PROGRESS_STEPS.RETRIEVING_PDF });
+        const storedPdf = await getDocumentIssuancePdfFn(issuanceId);
+        pdfBlobToDownload = storedPdf.blob;
+        resolvedFileName = storedPdf.fileName || "issued-document.pdf";
+        storedPdfRetrieved = true;
+      }
+
+      const safeDownloadBase = String(resolvedFileName).replace(/\.pdf$/i, "");
+      downloadPdfBlobFn(pdfBlobToDownload, safeDownloadBase);
 
       onProgress?.({ ...ISSUANCE_PROGRESS_STEPS.COMPLETED });
 
       return {
         issuance: finalizedIssuance,
         verification,
-        fileName: storedPdf.fileName,
+        fileName: resolvedFileName,
         warnings,
         verificationPreviewOnly: false,
-        storedPdfRetrieved: true,
+        storedPdfRetrieved,
         reusedExisting,
         waitedForConcurrent,
       };

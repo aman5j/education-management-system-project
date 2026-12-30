@@ -1503,7 +1503,7 @@ export const createDocumentIssuanceService = ({
           issuanceId: candidate._id,
           status: "Active",
         })
-          .select("_id status")
+          .select("_id documentType documentId status")
           .lean(),
       ]);
 
@@ -1516,7 +1516,12 @@ export const createDocumentIssuanceService = ({
         continue;
       }
 
-      if (!activeVerification) {
+      if (
+        !activeVerification ||
+        activeVerification.status !== "Active" ||
+        activeVerification.documentType !== documentType ||
+        String(activeVerification.documentId) !== String(sourceRecordId)
+      ) {
         continue;
       }
 
@@ -1602,6 +1607,7 @@ export const createDocumentIssuanceService = ({
               reusedExisting: true,
               inProgress: false,
               reuseReason: "content_fingerprint_match",
+              verificationId: verifiedReplay.verificationId || null,
             };
           }
         }
@@ -1646,6 +1652,7 @@ export const createDocumentIssuanceService = ({
           reusedExisting: true,
           inProgress: false,
           reuseReason: "content_fingerprint_match",
+          verificationId: reusable.verificationId || null,
           context,
         };
       }
@@ -1719,6 +1726,7 @@ export const createDocumentIssuanceService = ({
             reusedExisting: true,
             inProgress: false,
             reuseReason: "content_fingerprint_match",
+            verificationId: verified.verificationId || null,
             context,
           };
         }

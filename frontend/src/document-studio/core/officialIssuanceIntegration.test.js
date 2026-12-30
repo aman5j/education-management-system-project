@@ -766,22 +766,31 @@ test("documentIssuanceOrchestrator enforces call order, downloads stored PDF, de
       onProgress: (p) => progressLog.push(p.step),
     });
     assert.equal(res.verificationPreviewOnly, false);
-    assert.equal(res.storedPdfRetrieved, true);
-    assert.equal(res.fileName, `OFFICIAL_iss-${docType}-${id}.pdf`);
+    assert.equal(res.storedPdfRetrieved, false);
+    assert.equal(res.fileName, `${docType}-draft.pdf`);
     assert.deepEqual(events, [
       `preload:${docType}`,
       `prepare:${docType}`,
       `generate:${docType}`,
       `upload:iss-${docType}-${id}`,
-      `getPdf:iss-${docType}-${id}`,
-      `download:OFFICIAL_iss-${docType}-${id}`,
+      `download:${docType}-draft`,
     ]);
   }
   assert.equal(progressLog.includes(ISSUANCE_PROGRESS_STEPS.COMPLETED.step), true);
 
-  // Verify the downloaded Blob is the exact backend-stored PDF object
-  assert.equal(downloads[0].blob, storedBytesById["iss-certificate-cert-5"]);
-  assert.equal(downloads[1].blob, storedBytesById["iss-paymentReceipt-pay-10"]);
+  // Verify the downloaded Blob is the original generated PDF object (no redundant GET after confirmed upload)
+  assert.equal(downloads[0].blob instanceof Blob, true);
+  assert.equal(downloads[0].blob.type, "application/pdf");
+  assert.equal(
+    (await downloads[0].blob.text()).includes("LOCAL_certificate"),
+    true
+  );
+  assert.equal(downloads[1].blob instanceof Blob, true);
+  assert.equal(downloads[1].blob.type, "application/pdf");
+  assert.equal(
+    (await downloads[1].blob.text()).includes("LOCAL_paymentReceipt"),
+    true
+  );
 
   // Concurrent duplicate click lock rejects second simultaneous click on same record
   let releasePrepare;
@@ -1286,7 +1295,10 @@ test("HTTP 200 reusable issuance skips PDF generation/upload/QR, handles post-st
   assert.equal(generateCalls, 1);
   assert.equal(uploadCalls, 1);
   assert.equal(downloads.length, 2);
-  assert.equal(downloads[1].blob, newStoredBlob);
+  assert.equal(downloads[1].blob instanceof Blob, true);
+  assert.equal(downloads[1].blob.type, "application/pdf");
+  assert.equal(newResult.storedPdfRetrieved, false);
+  // 3 attempts were from the prior repeat-download retry test; 0 new GET /pdf after confirmed upload
   assert.equal(downloadAttempts, 3);
 });
 

@@ -130,11 +130,19 @@ const loadAndValidateIdCardDesignAndData = async ({
     throw new Error("Admission ID is required to download the Student ID Card.");
   }
 
-  const listResponse = await getDesignsFn({
-    documentType: "studentIdCard",
-    status: "Active",
-  });
+  const [listOutcome, previewOutcome] = await Promise.allSettled([
+    getDesignsFn({
+      documentType: "studentIdCard",
+      status: "Active",
+    }),
+    loadStudentIdCardPreviewDataFn(admissionId),
+  ]);
 
+  if (listOutcome.status === "rejected") {
+    throw listOutcome.reason;
+  }
+
+  const listResponse = listOutcome.value;
   const candidates = extractDesignList(listResponse);
   const activeDefaultSummary =
     selectActiveDefaultStudentIdCardDesign(candidates);
@@ -181,7 +189,11 @@ const loadAndValidateIdCardDesignAndData = async ({
     assertDesignSupportsOfficialQr(fullDesign);
   }
 
-  const previewData = await loadStudentIdCardPreviewDataFn(admissionId);
+  if (previewOutcome.status === "rejected") {
+    throw previewOutcome.reason;
+  }
+
+  const previewData = previewOutcome.value;
 
   if (previewData?.relations && !previewData.relations.hasStudent) {
     throw new Error(
