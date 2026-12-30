@@ -769,8 +769,8 @@ test("documentIssuanceOrchestrator enforces call order, downloads stored PDF, de
     assert.equal(res.storedPdfRetrieved, false);
     assert.equal(res.fileName, `${docType}-draft.pdf`);
     assert.deepEqual(events, [
-      `preload:${docType}`,
       `prepare:${docType}`,
+      `preload:${docType}`,
       `generate:${docType}`,
       `upload:iss-${docType}-${id}`,
       `download:${docType}-draft`,
@@ -891,7 +891,6 @@ test("documentIssuanceOrchestrator enforces call order, downloads stored PDF, de
     idempotencyKey: "stable-key-123",
   });
   assert.deepEqual(retryCalls, [
-    "preload",
     "prepare:stable-key-123",
     "getPdf",
     "download",

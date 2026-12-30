@@ -258,19 +258,40 @@ export const createDocumentIssuanceOrchestrator = ({
 
       onProgress?.({ ...ISSUANCE_PROGRESS_STEPS.PREPARING });
 
-      let preloadedContext = await generator.prepareOfficialContext(recordOrId);
+      const canCheckReuseFirst =
+        reuseExisting !== false &&
+        !forceReissue &&
+        !reissueOf &&
+        !supersedesIssuanceId;
 
-      const prepareResponse = await prepareDocumentIssuanceFn({
-        documentType,
-        sourceRecordId: preloadedContext.sourceRecordId || sourceRecordId,
-        idempotencyKey: effectiveIdempotencyKey,
-        designSnapshot: preloadedContext.designSnapshot,
-        sourceSnapshot: preloadedContext.sourceSnapshot,
-        ...(reissueOf ? { reissueOf } : {}),
-        ...(supersedesIssuanceId ? { supersedesIssuanceId } : {}),
-        ...(typeof reuseExisting === "boolean" ? { reuseExisting } : {}),
-        ...(forceReissue ? { forceReissue: true } : {}),
-      });
+      let preloadedContext = null;
+      let prepareResponse;
+
+      if (canCheckReuseFirst) {
+        // Optimization P5-A: Ask backend to check authoritative reuse eligibility first.
+        // On HTTP 200 reuse or HTTP 202 in-progress, we completely skip loading frontend
+        // design lists, full design details, student/source preview data, and Fabric JSON.
+        prepareResponse = await prepareDocumentIssuanceFn({
+          documentType,
+          sourceRecordId,
+          idempotencyKey: effectiveIdempotencyKey,
+          ...(typeof reuseExisting === "boolean" ? { reuseExisting } : {}),
+        });
+      } else {
+        preloadedContext = await generator.prepareOfficialContext(recordOrId);
+
+        prepareResponse = await prepareDocumentIssuanceFn({
+          documentType,
+          sourceRecordId: preloadedContext.sourceRecordId || sourceRecordId,
+          idempotencyKey: effectiveIdempotencyKey,
+          designSnapshot: preloadedContext.designSnapshot,
+          sourceSnapshot: preloadedContext.sourceSnapshot,
+          ...(reissueOf ? { reissueOf } : {}),
+          ...(supersedesIssuanceId ? { supersedesIssuanceId } : {}),
+          ...(typeof reuseExisting === "boolean" ? { reuseExisting } : {}),
+          ...(forceReissue ? { forceReissue: true } : {}),
+        });
+      }
 
       const preparedData = prepareResponse?.data || prepareResponse;
       const issuance = preparedData?.issuance;
@@ -350,6 +371,11 @@ export const createDocumentIssuanceOrchestrator = ({
         }
 
         onProgress?.({ ...ISSUANCE_PROGRESS_STEPS.RENDERING_QR });
+
+        // In reuse-first mode, load frontend design + source context only when actually issuing a new PDF.
+        if (!preloadedContext) {
+          preloadedContext = await generator.prepareOfficialContext(recordOrId);
+        }
 
         // If another admin modified or switched the active default design while our
         // local design cache was warm, refresh the context once before rendering.

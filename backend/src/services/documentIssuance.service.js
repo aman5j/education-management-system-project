@@ -1658,6 +1658,15 @@ export const createDocumentIssuanceService = ({
       }
     }
 
+    // Optimization P5-A: Fail fast before allocating any Pending issuance or sequence number
+    // when a generic Document Studio design lacks a visible official Verification QR placeholder.
+    if (documentType !== "certificate" && context.hasVisibleQrPlaceholder === false) {
+      throw createHttpError(
+        409,
+        "The Active Default design does not contain a visible Verification QR placeholder ({{verification.qr}}). Open Document Studio, add Verification QR to the template, and save it before issuing an official document."
+      );
+    }
+
     const validatedSupersedesId = supersedesIssuanceId
       ? await validateParentReference({
           instituteId,
