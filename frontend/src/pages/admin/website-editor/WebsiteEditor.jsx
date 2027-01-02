@@ -26,6 +26,7 @@ import {
   FiExternalLink,
   FiSearch,
   FiSmartphone,
+  FiCalendar,
 } from "react-icons/fi";
 
 import websiteEditorService from "../../../services/websiteEditorService";
@@ -36,6 +37,7 @@ import AboutSectionControls from "./components/AboutSectionControls";
 import SiteSettingsControls from "./components/SiteSettingsControls";
 import WebsitePoliciesControls from "./components/WebsitePoliciesControls";
 import PaymentDetailsManagement from "./payment-details/PaymentDetailsManagement";
+import AcademicCalendarControls from "./components/AcademicCalendarControls";
 import MenuControls from "./components/MenuControls";
 import BannerControls from "./components/BannerControls";
 import CategoryHighlightsControls from "./components/CategoryHighlightsControls";
@@ -260,6 +262,14 @@ const editorSections = [
     icon: FiSmartphone,
     group: "Advanced",
     desc: "Manage bank accounts, UPI IDs and QR payment details",
+  },
+  {
+    id: "academic-calendar",
+    label: "Academic Calendar",
+    phase: 26,
+    icon: FiCalendar,
+    group: "Advanced",
+    desc: "Upload, preview, replace and delete your academic calendar PDF",
   },
   { id: "media", label: "Media Library", phase: 19, icon: FiImage, group: "Advanced", desc: "All uploaded images in one place" },
   {
@@ -1845,6 +1855,8 @@ const WebsiteEditor = () => {
         return <WebsitePoliciesControls />;
       case "payment-details":
         return <PaymentDetailsManagement embedded />;
+      case "academic-calendar":
+        return <AcademicCalendarControls />;
       default:
         return (
           <div className="we-coming-soon">

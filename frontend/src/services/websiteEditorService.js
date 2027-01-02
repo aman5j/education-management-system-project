@@ -882,6 +882,65 @@ async getPublicCourseById(courseId) {
       : new Blob([blob], { type: contentType });
   },
 
+
+
+  // Academic Calendar Management
+
+  async getWebsiteAcademicCalendar() {
+    const response = await api.get(
+      "/website-editor/academic-calendar",
+      { silent: true }
+    );
+
+    return (
+      response.data?.data?.academicCalendar || {
+        available: false,
+        fileName: "",
+        fileSizeBytes: 0,
+        updatedAt: null,
+      }
+    );
+  },
+
+  async uploadWebsiteAcademicCalendar(file) {
+    const formData = new FormData();
+
+    formData.append("pdf", file);
+
+    const response = await api.put(
+      "/website-editor/academic-calendar/pdf",
+      formData,
+      {
+        headers: { "Content-Type": undefined },
+        silent: true,
+      }
+    );
+
+    return response.data?.data?.academicCalendar || null;
+  },
+
+  async getWebsiteAcademicCalendarPdf() {
+    const response = await api.get(
+      "/website-editor/academic-calendar/pdf",
+      {
+        responseType: "blob",
+        silent: true,
+      }
+    );
+
+    return response.data;
+  },
+
+  async deleteWebsiteAcademicCalendar() {
+    const response = await api.delete(
+      "/website-editor/academic-calendar",
+      { silent: true }
+    );
+
+    return response.data;
+  },
+
+
 };
 
 export default websiteEditorService;
