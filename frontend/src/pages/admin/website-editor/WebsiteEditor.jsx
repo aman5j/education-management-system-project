@@ -35,6 +35,7 @@ import AboutSectionControls from "./components/AboutSectionControls";
 
 import SiteSettingsControls from "./components/SiteSettingsControls";
 import WebsitePoliciesControls from "./components/WebsitePoliciesControls";
+import PaymentDetailsManagement from "./payment-details/PaymentDetailsManagement";
 import MenuControls from "./components/MenuControls";
 import BannerControls from "./components/BannerControls";
 import CategoryHighlightsControls from "./components/CategoryHighlightsControls";
@@ -1842,6 +1843,8 @@ const WebsiteEditor = () => {
         return <SiteSettingsControls />;
       case "policies":
         return <WebsitePoliciesControls />;
+      case "payment-details":
+        return <PaymentDetailsManagement embedded />;
       default:
         return (
           <div className="we-coming-soon">
@@ -1954,22 +1957,7 @@ const WebsiteEditor = () => {
                       className={`we-nav-item ${
                         activeSection === section.id ? "active" : ""
                       }`}
-                      // onClick={() => openSection(section.id)}
-                      onClick={() => {
-                        if (section.id === "payment-details") {
-                          if (hasUnsavedChanges) {
-                            notification.warning(
-                              "Please save or discard your Website Editor changes before opening Payment Details."
-                            );
-                            return;
-                          }
-
-                          navigate("/admin/website-editor/payment-details");
-                          return;
-                        }
-
-                        openSection(section.id);
-                      }}
+                      onClick={() => openSection(section.id)}
                     >
                       <span className="we-nav-icon">
                         <Icon />
@@ -1984,27 +1972,29 @@ const WebsiteEditor = () => {
           </>
         )}
 
-        <div className="website-editor-sidebar-actions">
-          <button
-            type="button"
-            className="we-discard-button"
-            onClick={handleDiscard}
-            disabled={saving}
-          >
-            <FiX />
-            Discard
-          </button>
+        {!(panelOpen && activeSection === "payment-details") && (
+          <div className="website-editor-sidebar-actions">
+            <button
+              type="button"
+              className="we-discard-button"
+              onClick={handleDiscard}
+              disabled={saving}
+            >
+              <FiX />
+              Discard
+            </button>
 
-          <button
-            type="button"
-            className="we-save-button"
-            onClick={handleSaveDraft}
-            disabled={saving || uploadingLogo}
-          >
-            {saving ? <FiRefreshCw className="we-spin" /> : <FiSave />}
-            {saving ? "Saving..." : "Save Draft"}
-          </button>
-        </div>
+            <button
+              type="button"
+              className="we-save-button"
+              onClick={handleSaveDraft}
+              disabled={saving || uploadingLogo}
+            >
+              {saving ? <FiRefreshCw className="we-spin" /> : <FiSave />}
+              {saving ? "Saving..." : "Save Draft"}
+            </button>
+          </div>
+        )}
       </aside>
 
       <main className="website-editor-main">

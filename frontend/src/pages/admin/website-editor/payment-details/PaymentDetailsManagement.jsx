@@ -196,7 +196,9 @@ function PaymentQrImage({
   );
 }
 
-export default function PaymentDetailsManagement() {
+export default function PaymentDetailsManagement({
+  embedded = false,
+}) {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -449,7 +451,11 @@ export default function PaymentDetailsManagement() {
   };
 
   return (
-    <div className="we-payment-management">
+    <div
+      className={`we-payment-management ${
+        embedded ? "we-payment-management--embedded" : ""
+      }`}
+    >
       <div className="we-payment-management-card">
         <div className="we-payment-management-header">
           <h2>Manage Payment Details</h2>

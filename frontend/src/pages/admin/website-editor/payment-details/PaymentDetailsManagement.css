@@ -513,3 +513,93 @@
     flex: 1;
   }
 }
+
+/* ==========================================================
+   Website Editor embedded Payment Details panel
+   Keeps the existing standalone management layout intact.
+   ========================================================== */
+
+.we-payment-management--embedded {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.we-payment-management--embedded
+.we-payment-management-card {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.we-payment-management--embedded
+.we-payment-management-header {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 15px;
+  margin-bottom: 14px;
+}
+
+.we-payment-management--embedded
+.we-payment-management-header h2 {
+  font-size: 16px;
+}
+
+.we-payment-management--embedded
+.we-payment-add-button {
+  width: 100%;
+  min-height: 40px;
+}
+
+.we-payment-management--embedded
+.we-payment-loading,
+.we-payment-management--embedded
+.we-payment-empty {
+  min-height: 200px;
+}
+
+.we-payment-management--embedded
+.we-payment-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.we-payment-management--embedded
+.we-payment-table {
+  min-width: 850px;
+}
+
+.we-payment-management--embedded
+.we-payment-table th,
+.we-payment-management--embedded
+.we-payment-table td {
+  padding: 10px 8px;
+}
+
+.we-payment-management--embedded
+.we-payment-modal {
+  width: min(640px, calc(100vw - 32px));
+}
+
+@media (max-width: 480px) {
+  .we-payment-management--embedded
+  .we-payment-management-header h2 {
+    font-size: 15px;
+  }
+
+  .we-payment-management--embedded
+  .we-payment-modal {
+    width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+  }
+}
