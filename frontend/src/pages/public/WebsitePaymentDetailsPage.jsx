@@ -25,6 +25,93 @@ import WebsiteFooterSection from "../admin/website-editor/components/WebsiteFoot
 
 import "./WebsitePaymentDetailsPage.css";
 
+function PaymentQrImage({
+  qrCodeUrl,
+  file = null,
+  className = "",
+  alt = "Payment QR code",
+}) {
+  const [imageUrl, setImageUrl] = useState("");
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl = "";
+
+    const loadImage = async () => {
+      try {
+        setFailed(false);
+        setImageUrl("");
+
+        if (file) {
+          objectUrl = URL.createObjectURL(file);
+        } else if (qrCodeUrl) {
+          const blob =
+            await websiteEditorService.getPaymentQrImage(
+              getAssetUrl(qrCodeUrl)
+            );
+
+          if (!blob || !blob.size) {
+            throw new Error("QR image is empty.");
+          }
+
+          if (!blob.type.startsWith("image/")) {
+            throw new Error("Invalid QR image response.");
+          }
+
+          objectUrl = URL.createObjectURL(blob);
+        } else {
+          return;
+        }
+
+        if (active) {
+          setImageUrl(objectUrl);
+        }
+      } catch (error) {
+        if (active) {
+          setFailed(true);
+        }
+      }
+    };
+
+    loadImage();
+
+    return () => {
+      active = false;
+
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [qrCodeUrl, file]);
+
+  if (failed) {
+    return (
+      <span className={className}>
+        QR image unavailable
+      </span>
+    );
+  }
+
+  if (!imageUrl) {
+    return (
+      <span className={className}>
+        Loading QR image...
+      </span>
+    );
+  }
+
+  return (
+    <img
+      className={className}
+      src={imageUrl}
+      alt={alt}
+      loading="eager"
+      decoding="async"
+    />
+  );
+}
+
 export default function WebsitePaymentDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [paymentDetails, setPaymentDetails] = useState([]);
@@ -266,17 +353,9 @@ export default function WebsitePaymentDetailsPage() {
                       </header>
 
                       <div className="we-public-payment-qr-body">
-                        <img
-                          src={getAssetUrl(record.qrCodeUrl)}
+                        <PaymentQrImage
+                          qrCodeUrl={record.qrCodeUrl}
                           alt="Institute payment QR code"
-                          loading="eager"
-                          decoding="async"
-                          onError={(event) => {
-                            event.currentTarget.style.display = "none";
-                            notification.error(
-                              "Unable to load the institute QR code image."
-                            );
-                          }}
                         />
                         <p>
                           Scan this QR code using your payment

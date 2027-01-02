@@ -109,6 +109,93 @@ const buildPayload = (form) => {
   return payload;
 };
 
+function PaymentQrImage({
+  qrCodeUrl,
+  file = null,
+  className = "",
+  alt = "Payment QR code",
+}) {
+  const [imageUrl, setImageUrl] = useState("");
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl = "";
+
+    const loadImage = async () => {
+      try {
+        setFailed(false);
+        setImageUrl("");
+
+        if (file) {
+          objectUrl = URL.createObjectURL(file);
+        } else if (qrCodeUrl) {
+          const blob =
+            await websiteEditorService.getPaymentQrImage(
+              getAssetUrl(qrCodeUrl)
+            );
+
+          if (!blob || !blob.size) {
+            throw new Error("QR image is empty.");
+          }
+
+          if (!blob.type.startsWith("image/")) {
+            throw new Error("Invalid QR image response.");
+          }
+
+          objectUrl = URL.createObjectURL(blob);
+        } else {
+          return;
+        }
+
+        if (active) {
+          setImageUrl(objectUrl);
+        }
+      } catch (error) {
+        if (active) {
+          setFailed(true);
+        }
+      }
+    };
+
+    loadImage();
+
+    return () => {
+      active = false;
+
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [qrCodeUrl, file]);
+
+  if (failed) {
+    return (
+      <span className={className}>
+        QR image unavailable
+      </span>
+    );
+  }
+
+  if (!imageUrl) {
+    return (
+      <span className={className}>
+        Loading QR image...
+      </span>
+    );
+  }
+
+  return (
+    <img
+      className={className}
+      src={imageUrl}
+      alt={alt}
+      loading="eager"
+      decoding="async"
+    />
+  );
+}
+
 export default function PaymentDetailsManagement() {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -168,7 +255,7 @@ export default function PaymentDetailsManagement() {
       isActive: record.isActive !== false,
       qrCode: null,
       existingQrCodeUrl: record.hasQrCode
-        ? getAssetUrl(record.qrCodeUrl)
+        ? record.qrCodeUrl
         : "",
     });
 
@@ -454,9 +541,9 @@ export default function PaymentDetailsManagement() {
 
                     <td>
                       {record.hasQrCode ? (
-                        <img
+                        <PaymentQrImage
                           className="we-payment-table-qr"
-                          src={getAssetUrl(record.qrCodeUrl)}
+                          qrCodeUrl={record.qrCodeUrl}
                           alt="Payment QR code"
                         />
                       ) : (
@@ -688,14 +775,22 @@ export default function PaymentDetailsManagement() {
 
                   {form.qrCode ? (
                     <div className="we-payment-qr-preview">
-                      <span>Selected image: {form.qrCode.name}</span>
+                      <PaymentQrImage
+                        file={form.qrCode}
+                        alt="Selected payment QR code"
+                      />
+
+                      <span>
+                        Selected image: {form.qrCode.name}
+                      </span>
                     </div>
                   ) : form.existingQrCodeUrl ? (
                     <div className="we-payment-qr-preview">
-                      <img
-                        src={form.existingQrCodeUrl}
+                      <PaymentQrImage
+                        qrCodeUrl={form.existingQrCodeUrl}
                         alt="Existing QR code"
                       />
+
                       <span>Existing QR code</span>
                     </div>
                   ) : null}

@@ -828,7 +828,16 @@ async getPublicCourseById(courseId) {
     return response.data?.data?.paymentDetails || [];
   },
 
+  // Fetch payment QR image using the existing EMS Axios
+  // authentication and institute session handling.
+  async getPaymentQrImage(imageUrl) {
+    const response = await api.get(imageUrl, {
+      responseType: "blob",
+      silent: true,
+    });
 
+    return response.data;
+  },
 
 };
 
