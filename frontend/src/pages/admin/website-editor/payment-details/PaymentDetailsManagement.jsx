@@ -6,7 +6,7 @@ import {
   FiTrash2,
   FiX,
   FiSave,
-  FiLandmark,
+  FiCreditCard,
   FiSmartphone,
   FiGrid,
   FiRefreshCw,
@@ -43,7 +43,7 @@ const PAYMENT_OPTIONS = [
     id: "bank",
     title: "Bank Account",
     description: "Add bank account details for traditional transfers",
-    Icon: FiLandmark,
+    Icon: FiCreditCard,
   },
   {
     id: "upi",
@@ -584,7 +584,7 @@ export default function PaymentDetailsManagement() {
               {form.paymentTypes.includes("bank") && (
                 <section className="we-payment-form-section">
                   <h3>
-                    <FiLandmark />
+                    <FiCreditCard />
                     Bank Account Details
                   </h3>
 
