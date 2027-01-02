@@ -831,12 +831,55 @@ async getPublicCourseById(courseId) {
   // Fetch payment QR image using the existing EMS Axios
   // authentication and institute session handling.
   async getPaymentQrImage(imageUrl) {
-    const response = await api.get(imageUrl, {
+    if (!imageUrl || typeof imageUrl !== "string") {
+      throw new Error("Invalid QR image URL.");
+    }
+
+    let pathname;
+
+    try {
+      pathname = new URL(
+        imageUrl,
+        "http://localhost"
+      ).pathname;
+    } catch {
+      throw new Error("Invalid QR image URL.");
+    }
+
+    // Remove the API prefix because the existing Axios
+    // instance already applies its configured /api base URL.
+    pathname = pathname.replace(/^\/api(?=\/|$)/i, "");
+
+    // Only allow the existing payment QR endpoints.
+    if (
+      !/^\/website-editor\/(?:public\/)?payment-details\/[a-f\d]{24}\/qr-code$/i.test(
+        pathname
+      )
+    ) {
+      throw new Error("Invalid payment QR endpoint.");
+    }
+
+    const response = await api.get(pathname, {
       responseType: "blob",
       silent: true,
     });
 
-    return response.data;
+    const blob = response.data;
+
+    const contentType =
+      blob?.type ||
+      response.headers?.["content-type"] ||
+      "";
+
+    if (!blob || !blob.size || !contentType.startsWith("image/")) {
+      throw new Error("Invalid QR image response.");
+    }
+
+    // Preserve the image MIME type if the browser Blob
+    // does not expose it correctly.
+    return blob.type
+      ? blob
+      : new Blob([blob], { type: contentType });
   },
 
 };

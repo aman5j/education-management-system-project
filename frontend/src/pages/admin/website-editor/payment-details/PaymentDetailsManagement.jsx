@@ -14,7 +14,6 @@ import {
 } from "react-icons/fi";
 
 import websiteEditorService from "../../../../services/websiteEditorService";
-import { getAssetUrl } from "../../../../utils/assetUrl";
 import notification, {
   getApiErrorMessage,
 } from "../../../../utils/notification";
@@ -132,7 +131,7 @@ function PaymentQrImage({
         } else if (qrCodeUrl) {
           const blob =
             await websiteEditorService.getPaymentQrImage(
-              getAssetUrl(qrCodeUrl)
+              qrCodeUrl
             );
 
           if (!blob || !blob.size) {
