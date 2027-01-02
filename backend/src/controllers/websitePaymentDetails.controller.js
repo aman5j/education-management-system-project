@@ -483,14 +483,24 @@ export const getWebsitePaymentQrCode = async (
     const { id } = req.params;
 
     if (!instituteId) {
-      return sendError(res, 403, "Institute context is required.");
+      return sendError(
+        res,
+        403,
+        "Institute context is required."
+      );
     }
 
     if (!mongoose.isValidObjectId(id)) {
-      return sendError(res, 400, "Invalid payment detail ID.");
+      return sendError(
+        res,
+        400,
+        "Invalid payment detail ID."
+      );
     }
 
-    const isPublic = req.path.includes("/public/");
+    // Identify public requests using the complete mounted route.
+    const requestPath = `${req.baseUrl || ""}${req.path || ""}`;
+    const isPublic = requestPath.includes("/public/");
 
     const query = {
       _id: id,
@@ -502,29 +512,58 @@ export const getWebsitePaymentQrCode = async (
       query.isActive = true;
     }
 
+    // IMPORTANT:
+    // Do not use lean() here. Keep Mongoose Buffer casting
+    // for reliable retrieval of the stored binary image.
     const record = await WebsitePaymentDetail.findOne(query)
-      .select("+qrCodeData qrCodeContentType qrCodeSize")
-      .lean();
+      .select("+qrCodeData qrCodeContentType qrCodeSize");
 
     if (
-      !record?.qrCodeData ||
+      !record ||
+      !record.qrCodeData ||
+      !record.qrCodeContentType
+    ) {
+      return sendError(
+        res,
+        404,
+        "QR code image not found."
+      );
+    }
+
+    if (
       !["image/png", "image/jpeg"].includes(
         record.qrCodeContentType
       )
     ) {
-      return sendError(res, 404, "QR code image not found.");
+      return sendError(
+        res,
+        415,
+        "Unsupported QR image format."
+      );
     }
 
     const buffer = Buffer.from(record.qrCodeData);
 
-    const detected = detectQrMimeType(buffer);
+    if (!buffer.length) {
+      return sendError(
+        res,
+        404,
+        "QR code image is empty."
+      );
+    }
 
-    if (detected !== record.qrCodeContentType) {
-      return sendError(res, 500, "Stored QR image is invalid.");
+    const detectedMimeType = detectQrMimeType(buffer);
+
+    if (detectedMimeType !== record.qrCodeContentType) {
+      return sendError(
+        res,
+        500,
+        "Stored QR image is invalid."
+      );
     }
 
     res.set({
-      "Content-Type": record.qrCodeContentType,
+      "Content-Type": detectedMimeType,
       "Content-Length": String(buffer.length),
       "Content-Disposition": "inline",
       "Cache-Control": "private, max-age=300",

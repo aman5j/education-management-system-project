@@ -269,7 +269,14 @@ export default function WebsitePaymentDetailsPage() {
                         <img
                           src={getAssetUrl(record.qrCodeUrl)}
                           alt="Institute payment QR code"
-                          loading="lazy"
+                          loading="eager"
+                          decoding="async"
+                          onError={(event) => {
+                            event.currentTarget.style.display = "none";
+                            notification.error(
+                              "Unable to load the institute QR code image."
+                            );
+                          }}
                         />
                         <p>
                           Scan this QR code using your payment
