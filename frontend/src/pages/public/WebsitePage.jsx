@@ -80,6 +80,15 @@ export default function WebsitePage() {
   // Phase 17: Footer
   const [footerSettings, setFooterSettings] = useState({});
 
+  // Phase 26: Public Academic Calendar
+  const [academicCalendar, setAcademicCalendar] = useState({
+    available: false,
+    fileName: "",
+    fileSizeBytes: 0,
+    updatedAt: null,
+    downloadUrl: "",
+  });
+
   useEffect(() => {
     let active = true;
 
@@ -104,6 +113,7 @@ export default function WebsitePage() {
           testimonialData,
           contactData,
           footerData,
+          academicCalendarData,
         ] = await Promise.all([
           websiteEditorService.getPublicHeaderSettings(),
           websiteEditorService.getPublicMenuSettings(),
@@ -127,6 +137,7 @@ export default function WebsitePage() {
 
           contactUsService.getPublicContactData(),
           websiteEditorService.getPublicFooterSettings(),
+          websiteEditorService.getPublicWebsiteAcademicCalendar(),
         ]);
 
         if (!active) return;
@@ -312,6 +323,19 @@ export default function WebsitePage() {
 
         // Phase 17: Public Footer settings
         setFooterSettings(footerData?.settings || {});
+
+        // Phase 26: Public Academic Calendar
+        setAcademicCalendar(
+          academicCalendarData?.available === true
+            ? academicCalendarData
+            : {
+                available: false,
+                fileName: "",
+                fileSizeBytes: 0,
+                updatedAt: null,
+                downloadUrl: "",
+              }
+        );
       } catch (error) {
         if (active) {
           notification.error(
@@ -377,6 +401,7 @@ export default function WebsitePage() {
         contact={institute}
         contactCourses={contactCourses}
         footerSettings={footerSettings}
+        academicCalendar={academicCalendar}
         interactiveContact
         publicSite
         showPreviewPlaceholder={false}

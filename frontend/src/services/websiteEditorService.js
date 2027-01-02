@@ -828,6 +828,24 @@ async getPublicCourseById(courseId) {
     return response.data?.data?.paymentDetails || [];
   },
 
+  // Public Academic Calendar
+  async getPublicWebsiteAcademicCalendar() {
+    const response = await api.get(
+      "/website-editor/public/academic-calendar",
+      { silent: true }
+    );
+
+    return (
+      response.data?.data?.academicCalendar || {
+        available: false,
+        fileName: "",
+        fileSizeBytes: 0,
+        updatedAt: null,
+        downloadUrl: "",
+      }
+    );
+  },
+
   // Fetch payment QR image using the existing EMS Axios
   // authentication and institute session handling.
   async getPaymentQrImage(imageUrl) {

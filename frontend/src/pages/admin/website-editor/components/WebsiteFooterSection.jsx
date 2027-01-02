@@ -16,6 +16,7 @@ import {
 } from "react-icons/fa6";
 
 import "./../Footer.phase17.css";
+import { getAssetUrl } from "../../../../utils/assetUrl";
 
 // Fixed developer credit. Not editable in Website Editor.
 const DEVELOPER_NAME = "IndiaTech Samadhaan";
@@ -109,6 +110,8 @@ export default function WebsiteFooterSection({
   institute = {},
   logoUrl = "",
   socialLinks = [],
+  academicCalendar = null,
+  publicSite = false,
 }) {
   const currentYear = new Date().getFullYear();
 
@@ -156,6 +159,28 @@ export default function WebsiteFooterSection({
         },
       ];
 
+  const hasAcademicCalendarLink = existingUsefulLinks.some(
+    (link) =>
+      link.url ===
+        "/api/website-editor/public/academic-calendar/download" ||
+      link.label?.trim().toLowerCase() ===
+        "download academic calendar"
+  );
+
+  const publicFooterLinks =
+    publicSite && academicCalendar?.available === true
+      ? hasAcademicCalendarLink
+        ? usefulLinks
+        : [
+            ...usefulLinks,
+            {
+              label: "Download Academic Calendar",
+              url: getAssetUrl(academicCalendar.downloadUrl),
+              openInNewTab: false,
+            },
+          ]
+      : usefulLinks;
+
   return (
     <footer className="we-site-footer">
       <div className="we-site-footer-container">
@@ -188,7 +213,7 @@ export default function WebsiteFooterSection({
           {/* Column 2: Main Heading 1 */}
           <FooterLinks
             heading={settings.columnOneHeading || "Useful Links"}
-            links={usefulLinks}
+            links={publicFooterLinks}
           />
 
           {/* Column 3: Main Heading 2 */}

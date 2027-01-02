@@ -49,6 +49,7 @@ export default function WebsitePreview({
   interactiveContact = false,
   contactCourses = [],
   footerSettings = null,
+  academicCalendar = null,
 }) {
   const [activeBannerIndex, setActiveBannerIndex] = useState(0);
 
@@ -274,6 +275,8 @@ const visibleCourseCategories = Array.isArray(courseCategories)
           institute={institute || {}}
           logoUrl={logoUrl}
           socialLinks={header?.socialLinks || []}
+          academicCalendar={academicCalendar}
+          publicSite={publicSite}
         />
 
 
