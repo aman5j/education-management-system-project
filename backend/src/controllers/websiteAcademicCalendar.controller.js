@@ -1,7 +1,13 @@
-
 import WebsiteAcademicCalendar from "../models/WebsiteAcademicCalendar.js";
 
-const MAX_PDF_SIZE = 10 * 1024 * 1024;
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+const ALLOWED_TYPES = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
 
 const sendError = (res, status, message) =>
   res.status(status).json({
@@ -13,35 +19,57 @@ const getInstituteId = (req) =>
   req.institute?.instituteId;
 
 const sanitizeFileName = (value) => {
-  const name = String(value || "academic-calendar.pdf")
+  return String(value || "academic-calendar")
     .split(/[\\/]/)
     .pop()
     .replace(/[\r\n]/g, "")
     .replace(/[^a-zA-Z0-9._-]/g, "_")
-    .slice(0, 170);
-
-  if (!name || !name.toLowerCase().endsWith(".pdf")) {
-    return "academic-calendar.pdf";
-  }
-
-  return name;
+    .slice(0, 180);
 };
 
-const isValidPdf = (buffer) => {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 100) {
+const isValidDocument = (buffer, contentType) => {
+  if (!Buffer.isBuffer(buffer) || !buffer.length) {
     return false;
   }
 
-  const header = buffer.subarray(0, 8).toString("ascii");
+  if (contentType === "application/pdf") {
+    if (buffer.length < 100) return false;
 
-  const tail = buffer
-    .subarray(Math.max(0, buffer.length - 2048))
-    .toString("latin1");
+    const header = buffer.subarray(0, 8).toString("ascii");
+    const tail = buffer
+      .subarray(Math.max(0, buffer.length - 2048))
+      .toString("latin1");
 
-  return (
-    header.startsWith("%PDF-") &&
-    tail.includes("%%EOF")
-  );
+    return header.startsWith("%PDF-") && tail.includes("%%EOF");
+  }
+
+  if (contentType === "image/jpeg") {
+    return (
+      buffer.length >= 3 &&
+      buffer[0] === 0xff &&
+      buffer[1] === 0xd8 &&
+      buffer[2] === 0xff
+    );
+  }
+
+  if (contentType === "image/png") {
+    return (
+      buffer.length >= 8 &&
+      buffer.subarray(0, 8).equals(
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      )
+    );
+  }
+
+  if (contentType === "image/webp") {
+    return (
+      buffer.length >= 12 &&
+      buffer.toString("ascii", 0, 4) === "RIFF" &&
+      buffer.toString("ascii", 8, 12) === "WEBP"
+    );
+  }
+
+  return false;
 };
 
 const toCalendarMetadata = (record) => {
@@ -50,6 +78,7 @@ const toCalendarMetadata = (record) => {
       available: false,
       fileName: "",
       fileSizeBytes: 0,
+      contentType: "",
       updatedAt: null,
       previewUrl: "",
       downloadUrl: "",
@@ -60,92 +89,66 @@ const toCalendarMetadata = (record) => {
     available: true,
     fileName: record.originalFileName,
     fileSizeBytes: record.fileSizeBytes,
+    contentType: record.contentType,
     updatedAt: record.updatedAt,
-    previewUrl:
-      "/api/website-editor/academic-calendar/pdf",
-    downloadUrl:
-      "/api/website-editor/public/academic-calendar/download",
+    previewUrl: "/api/website-editor/academic-calendar/pdf",
+    downloadUrl: "/api/website-editor/public/academic-calendar/download",
   };
 };
 
-// ADMIN: Get uploaded calendar information.
-export const getWebsiteAcademicCalendar = async (
-  req,
-  res,
-  next
-) => {
+// ADMIN: Get uploaded calendar metadata.
+export const getWebsiteAcademicCalendar = async (req, res, next) => {
   try {
     const instituteId = getInstituteId(req);
 
     if (!instituteId) {
-      return sendError(
-        res,
-        403,
-        "Institute context is required."
-      );
+      return sendError(res, 403, "Institute context is required.");
     }
 
-    const record = await WebsiteAcademicCalendar.findOne({
-      instituteId,
-    })
+    const record = await WebsiteAcademicCalendar.findOne({ instituteId })
       .select("-pdfData")
       .lean();
 
     return res.status(200).json({
       success: true,
-      data: {
-        academicCalendar: toCalendarMetadata(record),
-      },
+      data: { academicCalendar: toCalendarMetadata(record) },
     });
   } catch (error) {
     next(error);
   }
 };
 
-// ADMIN: Upload or replace the academic calendar PDF.
-export const uploadWebsiteAcademicCalendar = async (
-  req,
-  res,
-  next
-) => {
+// ADMIN: Upload or replace PDF/image.
+export const uploadWebsiteAcademicCalendar = async (req, res, next) => {
   try {
     const instituteId = getInstituteId(req);
 
     if (!instituteId) {
-      return sendError(
-        res,
-        403,
-        "Institute context is required."
-      );
+      return sendError(res, 403, "Institute context is required.");
     }
 
     if (!req.file?.buffer) {
+      return sendError(res, 400, "Please select a valid Academic Calendar file.");
+    }
+
+    if (req.file.size > MAX_FILE_SIZE) {
+      return sendError(res, 413, "Academic Calendar file cannot exceed 10 MB.");
+    }
+
+    const contentType = req.file.mimetype;
+
+    if (
+      !ALLOWED_TYPES.includes(contentType) ||
+      !isValidDocument(req.file.buffer, contentType)
+    ) {
       return sendError(
         res,
         400,
-        "Please select an academic calendar PDF."
+        "The uploaded file is not a valid PDF, JPG, PNG or WEBP document."
       );
     }
 
-    if (req.file.size > MAX_PDF_SIZE) {
-      return sendError(
-        res,
-        413,
-        "Academic Calendar PDF cannot exceed 10 MB."
-      );
-    }
-
-    if (!isValidPdf(req.file.buffer)) {
-      return sendError(
-        res,
-        400,
-        "The uploaded file is not a valid PDF document."
-      );
-    }
-
-    const fileName = sanitizeFileName(
-      req.file.originalname
-    );
+    const fileName = sanitizeFileName(req.file.originalname);
 
     const record = await WebsiteAcademicCalendar.findOneAndUpdate(
       { instituteId },
@@ -153,13 +156,11 @@ export const uploadWebsiteAcademicCalendar = async (
         $set: {
           pdfData: req.file.buffer,
           originalFileName: fileName,
-          contentType: "application/pdf",
+          contentType,
           fileSizeBytes: req.file.size,
           uploadedBy: req.user._id,
         },
-        $setOnInsert: {
-          instituteId,
-        },
+        $setOnInsert: { instituteId },
       },
       {
         new: true,
@@ -172,30 +173,20 @@ export const uploadWebsiteAcademicCalendar = async (
     return res.status(200).json({
       success: true,
       message: "Academic Calendar uploaded successfully.",
-      data: {
-        academicCalendar: toCalendarMetadata(record),
-      },
+      data: { academicCalendar: toCalendarMetadata(record) },
     });
   } catch (error) {
     next(error);
   }
 };
 
-// ADMIN: Delete the current academic calendar.
-export const deleteWebsiteAcademicCalendar = async (
-  req,
-  res,
-  next
-) => {
+// ADMIN: Delete current calendar.
+export const deleteWebsiteAcademicCalendar = async (req, res, next) => {
   try {
     const instituteId = getInstituteId(req);
 
     if (!instituteId) {
-      return sendError(
-        res,
-        403,
-        "Institute context is required."
-      );
+      return sendError(res, 403, "Institute context is required.");
     }
 
     const deleted = await WebsiteAcademicCalendar.findOneAndDelete({
@@ -203,11 +194,7 @@ export const deleteWebsiteAcademicCalendar = async (
     });
 
     if (!deleted) {
-      return sendError(
-        res,
-        404,
-        "Academic Calendar was not found."
-      );
+      return sendError(res, 404, "Academic Calendar was not found.");
     }
 
     return res.status(200).json({
@@ -219,47 +206,30 @@ export const deleteWebsiteAcademicCalendar = async (
   }
 };
 
-// ADMIN: Preview the stored PDF.
-export const getWebsiteAcademicCalendarPdf = async (
-  req,
-  res,
-  next
-) => {
+// ADMIN: Preview stored PDF/image.
+export const getWebsiteAcademicCalendarPdf = async (req, res, next) => {
   try {
     const instituteId = getInstituteId(req);
 
     if (!instituteId) {
-      return sendError(
-        res,
-        403,
-        "Institute context is required."
-      );
+      return sendError(res, 403, "Institute context is required.");
     }
 
-    const record = await WebsiteAcademicCalendar.findOne({
-      instituteId,
-    }).select("+pdfData");
+    const record = await WebsiteAcademicCalendar.findOne({ instituteId })
+      .select("+pdfData");
 
     if (!record?.pdfData) {
-      return sendError(
-        res,
-        404,
-        "Academic Calendar PDF was not found."
-      );
+      return sendError(res, 404, "Academic Calendar file was not found.");
     }
 
     const buffer = Buffer.from(record.pdfData);
 
-    if (!isValidPdf(buffer)) {
-      return sendError(
-        res,
-        500,
-        "Stored Academic Calendar PDF is invalid."
-      );
+    if (!isValidDocument(buffer, record.contentType)) {
+      return sendError(res, 500, "Stored Academic Calendar file is invalid.");
     }
 
     res.set({
-      "Content-Type": "application/pdf",
+      "Content-Type": record.contentType,
       "Content-Length": String(buffer.length),
       "Content-Disposition": "inline",
       "Cache-Control": "private, no-store",
@@ -272,88 +242,56 @@ export const getWebsiteAcademicCalendarPdf = async (
   }
 };
 
-// PUBLIC: Return availability and safe metadata only.
-export const getPublicWebsiteAcademicCalendar = async (
-  req,
-  res,
-  next
-) => {
+// PUBLIC: Return availability and safe metadata.
+export const getPublicWebsiteAcademicCalendar = async (req, res, next) => {
   try {
     const instituteId = getInstituteId(req);
 
     if (!instituteId) {
-      return sendError(
-        res,
-        403,
-        "Institute context is required."
-      );
+      return sendError(res, 403, "Institute context is required.");
     }
 
-    const record = await WebsiteAcademicCalendar.findOne({
-      instituteId,
-    })
-      .select("originalFileName fileSizeBytes updatedAt")
+    const record = await WebsiteAcademicCalendar.findOne({ instituteId })
+      .select("originalFileName fileSizeBytes contentType updatedAt")
       .lean();
 
     return res.status(200).json({
       success: true,
-      data: {
-        academicCalendar: toCalendarMetadata(record),
-      },
+      data: { academicCalendar: toCalendarMetadata(record) },
     });
   } catch (error) {
     next(error);
   }
 };
 
-// PUBLIC: Download the current institute PDF.
-export const downloadPublicWebsiteAcademicCalendar = async (
-  req,
-  res,
-  next
-) => {
+// PUBLIC: Download current institute PDF/image.
+export const downloadPublicWebsiteAcademicCalendar = async (req, res, next) => {
   try {
     const instituteId = getInstituteId(req);
 
     if (!instituteId) {
-      return sendError(
-        res,
-        403,
-        "Institute context is required."
-      );
+      return sendError(res, 403, "Institute context is required.");
     }
 
-    const record = await WebsiteAcademicCalendar.findOne({
-      instituteId,
-    }).select("+pdfData");
+    const record = await WebsiteAcademicCalendar.findOne({ instituteId })
+      .select("+pdfData");
 
     if (!record?.pdfData) {
-      return sendError(
-        res,
-        404,
-        "Academic Calendar is not available."
-      );
+      return sendError(res, 404, "Academic Calendar is not available.");
     }
 
     const buffer = Buffer.from(record.pdfData);
 
-    if (!isValidPdf(buffer)) {
-      return sendError(
-        res,
-        500,
-        "Stored Academic Calendar PDF is invalid."
-      );
+    if (!isValidDocument(buffer, record.contentType)) {
+      return sendError(res, 500, "Stored Academic Calendar file is invalid.");
     }
 
-    const fileName = sanitizeFileName(
-      record.originalFileName
-    );
+    const fileName = sanitizeFileName(record.originalFileName);
 
     res.set({
-      "Content-Type": "application/pdf",
+      "Content-Type": record.contentType,
       "Content-Length": String(buffer.length),
-      "Content-Disposition":
-        `attachment; filename="${fileName}"`,
+      "Content-Disposition": `attachment; filename="${fileName}"`,
       "Cache-Control": "public, no-cache",
       "X-Content-Type-Options": "nosniff",
     });

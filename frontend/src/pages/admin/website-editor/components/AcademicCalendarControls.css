@@ -355,3 +355,31 @@
     height: 95vh;
   }
 }
+
+
+
+
+
+
+.we-academic-calendar-image-preview {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: #e5e7eb;
+}
+
+.we-academic-calendar-image-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
+}

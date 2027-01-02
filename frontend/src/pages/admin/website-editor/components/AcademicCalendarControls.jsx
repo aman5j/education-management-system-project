@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -10,6 +9,7 @@ import {
   FiFileText,
   FiDownload,
   FiX,
+  FiImage,
 } from "react-icons/fi";
 
 import websiteEditorService from "../../../../services/websiteEditorService";
@@ -22,9 +22,15 @@ import "./AcademicCalendarControls.css";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
+const ALLOWED_TYPES = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
+
 const formatFileSize = (bytes) => {
   if (!bytes) return "0 KB";
-
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 };
 
@@ -33,9 +39,21 @@ const formatDate = (value) => {
 
   const date = new Date(value);
 
-  if (Number.isNaN(date.getTime())) return "Not available";
+  return Number.isNaN(date.getTime())
+    ? "Not available"
+    : date.toLocaleString();
+};
 
-  return date.toLocaleString();
+const isImage = (contentType) =>
+  typeof contentType === "string" &&
+  contentType.startsWith("image/");
+
+const getFileTypeLabel = (contentType) => {
+  if (contentType === "application/pdf") return "PDF";
+  if (contentType === "image/jpeg") return "JPEG Image";
+  if (contentType === "image/png") return "PNG Image";
+  if (contentType === "image/webp") return "WEBP Image";
+  return "File";
 };
 
 export default function AcademicCalendarControls() {
@@ -93,28 +111,26 @@ export default function AcademicCalendarControls() {
 
   const handleFileSelection = async (event) => {
     const file = event.target.files?.[0];
-
     event.target.value = "";
 
     if (!file) return;
 
-    if (
-      file.type !== "application/pdf" &&
-      !file.name.toLowerCase().endsWith(".pdf")
-    ) {
-      notification.warning("Please select a PDF file.");
+    if (!ALLOWED_TYPES.includes(file.type)) {
+      notification.warning(
+        "Please select a PDF, JPG, JPEG, PNG or WEBP file."
+      );
       return;
     }
 
     if (file.size > MAX_FILE_SIZE) {
       notification.warning(
-        "Academic Calendar PDF cannot exceed 10 MB."
+        "Academic Calendar file cannot exceed 10 MB."
       );
       return;
     }
 
-    if (file.size < 100) {
-      notification.warning("The selected PDF file is invalid.");
+    if (!file.size) {
+      notification.warning("The selected file is empty.");
       return;
     }
 
@@ -123,10 +139,10 @@ export default function AcademicCalendarControls() {
         ? "Replace Academic Calendar?"
         : "Upload Academic Calendar?",
       text: hasCalendar
-        ? "The existing Academic Calendar will be replaced with this PDF."
-        : "The selected PDF will become your institute's Academic Calendar.",
+        ? "The existing Academic Calendar will be replaced with this file."
+        : "The selected file will become your institute's Academic Calendar.",
       icon: "question",
-      confirmText: hasCalendar ? "Replace PDF" : "Upload PDF",
+      confirmText: hasCalendar ? "Replace File" : "Upload File",
       cancelText: "Cancel",
     });
 
@@ -136,12 +152,9 @@ export default function AcademicCalendarControls() {
 
     try {
       const data =
-        await websiteEditorService.uploadWebsiteAcademicCalendar(
-          file
-        );
+        await websiteEditorService.uploadWebsiteAcademicCalendar(file);
 
       setCalendar(data);
-
       clearPreview();
 
       notification.success(
@@ -169,20 +182,18 @@ export default function AcademicCalendarControls() {
         await websiteEditorService.getWebsiteAcademicCalendarPdf();
 
       if (!blob || !blob.size) {
-        throw new Error("Academic Calendar PDF is empty.");
+        throw new Error("Academic Calendar file is empty.");
       }
 
-      if (
-        blob.type &&
-        blob.type !== "application/pdf" &&
-        blob.type !== "application/octet-stream"
-      ) {
-        throw new Error("Invalid PDF response.");
+      const contentType =
+        blob.type || calendar?.contentType || "";
+
+      if (!ALLOWED_TYPES.includes(contentType)) {
+        throw new Error("Invalid Academic Calendar file response.");
       }
 
-      const objectUrl = URL.createObjectURL(
-        new Blob([blob], { type: "application/pdf" })
-      );
+      const previewBlob = new Blob([blob], { type: contentType });
+      const objectUrl = URL.createObjectURL(previewBlob);
 
       previewUrlRef.current = objectUrl;
       setPreviewUrl(objectUrl);
@@ -202,7 +213,7 @@ export default function AcademicCalendarControls() {
     const link = document.createElement("a");
 
     link.href = previewUrl;
-    link.download = calendar?.fileName || "academic-calendar.pdf";
+    link.download = calendar?.fileName || "academic-calendar";
 
     document.body.appendChild(link);
     link.click();
@@ -213,7 +224,7 @@ export default function AcademicCalendarControls() {
     const confirmed = await notification.confirm({
       title: "Delete Academic Calendar?",
       text:
-        "This will permanently remove the current Academic Calendar PDF from your institute.",
+        "This will permanently remove the current Academic Calendar file from your institute.",
       icon: "warning",
       confirmText: "Delete Calendar",
       cancelText: "Cancel",
@@ -263,7 +274,7 @@ export default function AcademicCalendarControls() {
           <h3>Academic Calendar</h3>
           <p>
             Upload and manage your institute's academic
-            calendar PDF.
+            calendar as a PDF or image.
           </p>
         </div>
       </div>
@@ -272,7 +283,7 @@ export default function AcademicCalendarControls() {
         <div className="we-academic-calendar-card-header">
           <div>
             <h4>Calendar Document</h4>
-            <p>One current PDF per institute.</p>
+            <p>One current file per institute.</p>
           </div>
 
           {hasCalendar && (
@@ -286,7 +297,11 @@ export default function AcademicCalendarControls() {
           <>
             <div className="we-academic-calendar-file">
               <div className="we-academic-calendar-file-icon">
-                <FiFileText />
+                {isImage(calendar.contentType) ? (
+                  <FiImage />
+                ) : (
+                  <FiFileText />
+                )}
               </div>
 
               <div className="we-academic-calendar-file-info">
@@ -295,7 +310,8 @@ export default function AcademicCalendarControls() {
                 </strong>
 
                 <span>
-                  PDF · {formatFileSize(calendar.fileSizeBytes)}
+                  {getFileTypeLabel(calendar.contentType)} ·{" "}
+                  {formatFileSize(calendar.fileSizeBytes)}
                 </span>
               </div>
             </div>
@@ -324,7 +340,7 @@ export default function AcademicCalendarControls() {
                 ) : (
                   <FiEye />
                 )}
-                Preview PDF
+                Preview
               </button>
 
               <button
@@ -334,7 +350,7 @@ export default function AcademicCalendarControls() {
                 disabled={busy}
               >
                 <FiUpload />
-                Replace PDF
+                Replace File
               </button>
 
               <button
@@ -360,8 +376,7 @@ export default function AcademicCalendarControls() {
 
             <p>
               Upload your institute's academic calendar in
-              PDF format. Students and visitors will be able
-              to access it from your public website.
+              PDF, JPG, PNG or WEBP format.
             </p>
 
             <button
@@ -379,7 +394,7 @@ export default function AcademicCalendarControls() {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".pdf,application/pdf"
+          accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
           onChange={handleFileSelection}
           disabled={busy}
           hidden
@@ -390,9 +405,9 @@ export default function AcademicCalendarControls() {
         <FiFileText />
 
         <p>
-          Supported format: PDF. Maximum size: 10 MB.
-          Uploading a new file replaces the existing
-          Academic Calendar.
+          Supported formats: PDF, JPG, JPEG, PNG and WEBP.
+          Maximum size: 10 MB. Uploading a new file replaces
+          the existing Academic Calendar.
         </p>
       </div>
 
@@ -401,12 +416,17 @@ export default function AcademicCalendarControls() {
           className="we-academic-calendar-modal"
           role="dialog"
           aria-modal="true"
-          aria-label="Academic Calendar PDF preview"
+          aria-label="Academic Calendar preview"
         >
           <div className="we-academic-calendar-modal-content">
             <div className="we-academic-calendar-modal-header">
               <div>
-                <FiFileText />
+                {isImage(calendar?.contentType) ? (
+                  <FiImage />
+                ) : (
+                  <FiFileText />
+                )}
+
                 <strong>
                   {calendar?.fileName || "Academic Calendar"}
                 </strong>
@@ -416,8 +436,8 @@ export default function AcademicCalendarControls() {
                 <button
                   type="button"
                   onClick={handleDownload}
-                  title="Download PDF"
-                  aria-label="Download PDF"
+                  title="Download file"
+                  aria-label="Download file"
                 >
                   <FiDownload />
                 </button>
@@ -433,11 +453,20 @@ export default function AcademicCalendarControls() {
               </div>
             </div>
 
-            <iframe
-              className="we-academic-calendar-pdf-frame"
-              src={previewUrl}
-              title="Academic Calendar PDF"
-            />
+            {isImage(calendar?.contentType) ? (
+              <div className="we-academic-calendar-image-preview">
+                <img
+                  src={previewUrl}
+                  alt="Academic Calendar preview"
+                />
+              </div>
+            ) : (
+              <iframe
+                className="we-academic-calendar-pdf-frame"
+                src={previewUrl}
+                title="Academic Calendar PDF"
+              />
+            )}
           </div>
         </div>
       )}

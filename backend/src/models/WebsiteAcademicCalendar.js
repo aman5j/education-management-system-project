@@ -1,8 +1,14 @@
-
 import mongoose from "mongoose";
 
 export const MAX_ACADEMIC_CALENDAR_PDF_SIZE =
   10 * 1024 * 1024;
+
+export const ACADEMIC_CALENDAR_ALLOWED_TYPES = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
 
 const websiteAcademicCalendarSchema = new mongoose.Schema(
   {
@@ -13,6 +19,8 @@ const websiteAcademicCalendarSchema = new mongoose.Schema(
       immutable: true,
     },
 
+    // Existing field retained for database compatibility.
+    // Stores the uploaded PDF or image binary.
     pdfData: {
       type: Buffer,
       required: true,
@@ -28,15 +36,14 @@ const websiteAcademicCalendarSchema = new mongoose.Schema(
 
     contentType: {
       type: String,
-      enum: ["application/pdf"],
-      default: "application/pdf",
+      enum: ACADEMIC_CALENDAR_ALLOWED_TYPES,
       required: true,
     },
 
     fileSizeBytes: {
       type: Number,
       required: true,
-      min: 100,
+      min: 1,
       max: MAX_ACADEMIC_CALENDAR_PDF_SIZE,
     },
 
@@ -53,7 +60,6 @@ const websiteAcademicCalendarSchema = new mongoose.Schema(
   }
 );
 
-// Only one current academic calendar per institute.
 websiteAcademicCalendarSchema.index(
   { instituteId: 1 },
   {
