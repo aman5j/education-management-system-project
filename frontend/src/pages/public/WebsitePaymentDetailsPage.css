@@ -1,0 +1,252 @@
+
+.we-public-payment-page {
+  min-height: 100vh;
+  background: #fff;
+  color: #172033;
+}
+
+.we-public-payment-hero {
+  padding: 48px 20px 30px;
+  text-align: center;
+  background: linear-gradient(
+    135deg,
+    #f0e3ff 0%,
+    #f9f1ff 55%,
+    #fff 100%
+  );
+}
+
+.we-public-payment-eyebrow {
+  display: inline-block;
+  padding: 7px 17px;
+  border-radius: 30px;
+  background: rgba(153, 112, 226, 0.16);
+  color: #e45c55;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.we-public-payment-hero h1 {
+  margin: 12px 0 5px;
+  color: #172033;
+  font-size: clamp(28px, 4vw, 38px);
+  font-weight: 750;
+}
+
+.we-public-payment-hero p {
+  margin: 0;
+  color: #777b8c;
+  font-size: 14px;
+}
+
+.we-public-payment-content {
+  width: min(100% - 40px, 1160px);
+  min-height: 300px;
+  margin: 0 auto;
+  padding: 12px 0 70px;
+}
+
+.we-public-payment-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 14px;
+}
+
+.we-public-payment-entry {
+  display: contents;
+}
+
+.we-public-payment-card {
+  overflow: hidden;
+  min-width: 0;
+  border: 1px solid #e6e7ee;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 3px 12px rgba(30, 30, 60, 0.035);
+}
+
+.we-public-payment-card header {
+  min-height: 55px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 20px;
+  border-bottom: 1px solid #e7e7ef;
+  background: #f6f7fb;
+}
+
+.we-public-payment-card header svg {
+  flex-shrink: 0;
+  color: #ef765e;
+  font-size: 17px;
+}
+
+.we-public-payment-card header h2 {
+  margin: 0;
+  color: #252c3a;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.we-public-payment-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 20px;
+}
+
+.we-public-payment-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.we-public-payment-field > label {
+  color: #687080;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.we-public-payment-value {
+  min-height: 39px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border: 1px solid #e8e9ef;
+  border-radius: 5px;
+  background: #f7f8fb;
+  color: #263143;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.we-public-payment-value > span {
+  min-width: 0;
+}
+
+.we-public-payment-copy {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #e1e4eb;
+  border-radius: 5px;
+  background: #fff;
+  color: #687487;
+  cursor: pointer;
+}
+
+.we-public-payment-copy:hover {
+  border-color: #8b75cf;
+  color: #7655bf;
+}
+
+.we-public-payment-qr-body {
+  min-height: 245px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 22px;
+  text-align: center;
+}
+
+.we-public-payment-qr-body img {
+  width: min(190px, 100%);
+  aspect-ratio: 1;
+  object-fit: contain;
+  padding: 6px;
+  border: 1px solid #e6e7ee;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.we-public-payment-qr-body p {
+  margin: 0;
+  color: #777f8e;
+  font-size: 12px;
+}
+
+.we-public-payment-state {
+  min-height: 290px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  color: #7b8493;
+}
+
+.we-public-payment-state > svg {
+  width: 32px;
+  height: 32px;
+}
+
+.we-public-payment-state h2,
+.we-public-payment-state p {
+  margin: 0;
+}
+
+.we-public-payment-state h2 {
+  color: #283247;
+  font-size: 19px;
+}
+
+.we-public-payment-state p {
+  max-width: 480px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.we-public-payment-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  color: #7655bf;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.we-public-payment-spin {
+  animation: we-public-payment-rotate 1s linear infinite;
+}
+
+@keyframes we-public-payment-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 760px) {
+  .we-public-payment-hero {
+    padding: 38px 16px 26px;
+  }
+
+  .we-public-payment-content {
+    width: calc(100% - 28px);
+    padding-bottom: 42px;
+  }
+
+  .we-public-payment-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .we-public-payment-card header {
+    padding: 13px 15px;
+  }
+
+  .we-public-payment-card-body {
+    padding: 18px 15px;
+  }
+}

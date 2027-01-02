@@ -133,6 +133,29 @@ export default function WebsiteFooterSection({
       )}`
     : "";
 
+  const existingUsefulLinks = Array.isArray(
+    settings.columnOneLinks
+  )
+    ? settings.columnOneLinks
+    : [];
+
+  const hasPaymentDetailsLink = existingUsefulLinks.some(
+    (link) =>
+      link.url === "/website/payment-details" ||
+      link.label?.trim().toLowerCase() === "payment details"
+  );
+
+  const usefulLinks = hasPaymentDetailsLink
+    ? existingUsefulLinks
+    : [
+        ...existingUsefulLinks,
+        {
+          label: "Payment Details",
+          url: "/website/payment-details",
+          openInNewTab: false,
+        },
+      ];
+
   return (
     <footer className="we-site-footer">
       <div className="we-site-footer-container">
@@ -165,7 +188,7 @@ export default function WebsiteFooterSection({
           {/* Column 2: Main Heading 1 */}
           <FooterLinks
             heading={settings.columnOneHeading || "Useful Links"}
-            links={settings.columnOneLinks || []}
+            links={usefulLinks}
           />
 
           {/* Column 3: Main Heading 2 */}

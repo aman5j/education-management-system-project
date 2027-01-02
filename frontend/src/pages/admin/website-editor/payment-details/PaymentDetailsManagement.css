@@ -1,0 +1,515 @@
+
+.we-payment-management {
+  width: 100%;
+  min-height: 100%;
+  padding: 20px;
+  background: #f5f7fb;
+  color: #253044;
+}
+
+.we-payment-management-card {
+  width: 100%;
+  padding: 24px;
+  background: #fff;
+  border: 1px solid #e5e9ef;
+  border-radius: 5px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.we-payment-management-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-bottom: 20px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #e5e9ef;
+}
+
+.we-payment-management-header h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.we-payment-add-button,
+.we-payment-submit-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 4px;
+  background: #174f45;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.we-payment-add-button:hover,
+.we-payment-submit-button:hover {
+  background: #103c34;
+}
+
+.we-payment-loading,
+.we-payment-empty {
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  color: #718096;
+  text-align: center;
+}
+
+.we-payment-empty > svg {
+  width: 36px;
+  height: 36px;
+  color: #94a3b8;
+}
+
+.we-payment-empty h3,
+.we-payment-empty p {
+  margin: 0;
+}
+
+.we-payment-empty h3 {
+  color: #334155;
+}
+
+.we-payment-empty p {
+  max-width: 430px;
+  font-size: 13px;
+}
+
+.we-payment-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.we-payment-table {
+  width: 100%;
+  min-width: 1050px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.we-payment-table th,
+.we-payment-table td {
+  padding: 12px 10px;
+  border: 1px solid #e5e7eb;
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.we-payment-table th {
+  background: #eaf0f1;
+  color: #374151;
+  font-weight: 700;
+}
+
+.we-payment-table tbody tr:hover {
+  background: #fafbfc;
+}
+
+.we-payment-table-qr {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  border: 1px solid #e5e7eb;
+  border-radius: 5px;
+  padding: 3px;
+  background: #fff;
+}
+
+.we-payment-status {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.we-payment-status.is-active {
+  background: #d9f2e6;
+  color: #126b48;
+}
+
+.we-payment-status.is-inactive {
+  background: #fee2e2;
+  color: #b42318;
+}
+
+.we-payment-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.we-payment-actions button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  color: #fff;
+  cursor: pointer;
+}
+
+.we-payment-edit {
+  background: #1479d1;
+}
+
+.we-payment-delete {
+  background: #dc3545;
+}
+
+.we-payment-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.48);
+}
+
+.we-payment-modal {
+  width: min(100%, 640px);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 12px 45px rgba(0, 0, 0, 0.2);
+}
+
+.we-payment-modal-header {
+  flex-shrink: 0;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.we-payment-modal-header h2 {
+  margin: 0;
+  color: #343a40;
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.we-payment-modal-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: #777;
+  font-size: 19px;
+  cursor: pointer;
+}
+
+.we-payment-modal-body {
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.we-payment-field-label {
+  display: block;
+  margin-bottom: 10px;
+  color: #596273;
+  font-size: 12px;
+}
+
+.we-payment-field-label span,
+.we-payment-form-section label span {
+  color: #dc3545;
+}
+
+.we-payment-type-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.we-payment-type-card {
+  width: 100%;
+  min-height: 66px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #e0e4e8;
+  border-radius: 6px;
+  background: #f9fafb;
+  color: #4b5563;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.we-payment-type-card:hover {
+  border-color: #91a8a2;
+}
+
+.we-payment-type-card.selected {
+  border-color: #2997e8;
+  background: #f1f8ff;
+}
+
+.we-payment-type-card input {
+  width: 15px;
+  height: 15px;
+  accent-color: #2997e8;
+}
+
+.we-payment-type-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+}
+
+.we-payment-type-card > span {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.we-payment-type-card strong {
+  color: #303b46;
+  font-size: 12px;
+}
+
+.we-payment-type-card small {
+  color: #87909a;
+  font-size: 11px;
+}
+
+.we-payment-hint {
+  margin: 9px 0 16px;
+  color: #9099a3;
+  font-size: 11px;
+}
+
+.we-payment-form-section {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid #e0e4e8;
+  border-radius: 6px;
+}
+
+.we-payment-form-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e5e7eb;
+  color: #1681cf;
+  font-size: 13px;
+}
+
+.we-payment-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 18px;
+}
+
+.we-payment-form-grid label,
+.we-payment-single-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #626c78;
+  font-size: 12px;
+}
+
+.we-payment-form-grid label.full-width {
+  grid-column: 1 / -1;
+}
+
+.we-payment-form-grid input,
+.we-payment-single-field input:not([type="file"]) {
+  width: 100%;
+  height: 38px;
+  padding: 8px 10px;
+  border: 1px solid #ced4da;
+  border-radius: 4px;
+  outline: none;
+  color: #303b46;
+  background: #fff;
+  font: inherit;
+}
+
+.we-payment-form-grid input:focus,
+.we-payment-single-field input:focus {
+  border-color: #2997e8;
+  box-shadow: 0 0 0 2px rgba(41, 151, 232, 0.1);
+}
+
+.we-payment-single-field small {
+  color: #9299a1;
+  font-size: 11px;
+}
+
+.we-payment-single-field input[type="file"] {
+  width: 100%;
+  padding: 9px;
+  border: 1px solid #ced4da;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.we-payment-qr-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.we-payment-qr-preview img {
+  width: 90px;
+  height: 90px;
+  object-fit: contain;
+  padding: 4px;
+  border: 1px solid #e5e7eb;
+  border-radius: 5px;
+}
+
+.we-payment-active-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 18px;
+  cursor: pointer;
+}
+
+.we-payment-active-toggle input {
+  margin-top: 3px;
+  accent-color: #1479d1;
+}
+
+.we-payment-active-toggle span {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.we-payment-active-toggle strong {
+  color: #303b46;
+  font-size: 12px;
+}
+
+.we-payment-active-toggle small {
+  color: #9299a1;
+  font-size: 11px;
+}
+
+.we-payment-modal-footer {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  padding: 12px 16px;
+  border-top: 1px solid #e5e7eb;
+  background: #fff;
+}
+
+.we-payment-cancel-button {
+  min-height: 40px;
+  padding: 9px 20px;
+  border: 0;
+  border-radius: 4px;
+  background: #b98e5d;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.we-payment-submit-button {
+  min-height: 40px;
+  font-size: 12px;
+}
+
+.we-payment-submit-button:disabled,
+.we-payment-cancel-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.we-payment-spin {
+  animation: we-payment-rotate 1s linear infinite;
+}
+
+@keyframes we-payment-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .we-payment-management {
+    padding: 10px;
+  }
+
+  .we-payment-management-card {
+    padding: 14px;
+  }
+
+  .we-payment-management-header {
+    align-items: stretch;
+  }
+
+  .we-payment-management-header h2 {
+    font-size: 17px;
+  }
+
+  .we-payment-add-button {
+    width: 100%;
+  }
+
+  .we-payment-modal-overlay {
+    padding: 8px;
+  }
+
+  .we-payment-modal {
+    max-height: calc(100vh - 16px);
+  }
+
+  .we-payment-modal-body {
+    padding: 12px;
+  }
+
+  .we-payment-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .we-payment-form-grid label.full-width {
+    grid-column: auto;
+  }
+
+  .we-payment-modal-footer {
+    flex-wrap: wrap;
+  }
+
+  .we-payment-submit-button,
+  .we-payment-cancel-button {
+    flex: 1;
+  }
+}

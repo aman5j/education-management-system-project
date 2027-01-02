@@ -771,6 +771,65 @@ async getPublicCourseById(courseId) {
   },
 
 
+
+
+  // Website Payment Details
+
+  async getWebsitePaymentDetails() {
+    const response = await api.get(
+      "/website-editor/payment-details",
+      { silent: true }
+    );
+
+    return response.data?.data?.paymentDetails || [];
+  },
+
+  async createWebsitePaymentDetail(payload) {
+    const response = await api.post(
+      "/website-editor/payment-details",
+      payload,
+      {
+        headers: { "Content-Type": undefined },
+        silent: true,
+      }
+    );
+
+    return response.data?.data?.paymentDetail || null;
+  },
+
+  async updateWebsitePaymentDetail(id, payload) {
+    const response = await api.put(
+      `/website-editor/payment-details/${encodeURIComponent(id)}`,
+      payload,
+      {
+        headers: { "Content-Type": undefined },
+        silent: true,
+      }
+    );
+
+    return response.data?.data?.paymentDetail || null;
+  },
+
+  async deleteWebsitePaymentDetail(id) {
+    const response = await api.delete(
+      `/website-editor/payment-details/${encodeURIComponent(id)}`,
+      { silent: true }
+    );
+
+    return response.data;
+  },
+
+  async getPublicWebsitePaymentDetails() {
+    const response = await api.get(
+      "/website-editor/public/payment-details",
+      { silent: true }
+    );
+
+    return response.data?.data?.paymentDetails || [];
+  },
+
+
+
 };
 
 export default websiteEditorService;

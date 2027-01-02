@@ -25,6 +25,7 @@ import {
   FiRefreshCw,
   FiExternalLink,
   FiSearch,
+  FiSmartphone,
 } from "react-icons/fi";
 
 import websiteEditorService from "../../../services/websiteEditorService";
@@ -250,6 +251,14 @@ const editorSections = [
     icon: FiFileText,
     group: "Advanced",
     desc: "Manage Privacy Policy, Terms & Conditions and Refund Policy",
+  },
+  {
+    id: "payment-details",
+    label: "Payment Details",
+    phase: 25,
+    icon: FiSmartphone,
+    group: "Advanced",
+    desc: "Manage bank accounts, UPI IDs and QR payment details",
   },
   { id: "media", label: "Media Library", phase: 19, icon: FiImage, group: "Advanced", desc: "All uploaded images in one place" },
   {
@@ -1945,7 +1954,22 @@ const WebsiteEditor = () => {
                       className={`we-nav-item ${
                         activeSection === section.id ? "active" : ""
                       }`}
-                      onClick={() => openSection(section.id)}
+                      // onClick={() => openSection(section.id)}
+                      onClick={() => {
+                        if (section.id === "payment-details") {
+                          if (hasUnsavedChanges) {
+                            notification.warning(
+                              "Please save or discard your Website Editor changes before opening Payment Details."
+                            );
+                            return;
+                          }
+
+                          navigate("/admin/website-editor/payment-details");
+                          return;
+                        }
+
+                        openSection(section.id);
+                      }}
                     >
                       <span className="we-nav-icon">
                         <Icon />

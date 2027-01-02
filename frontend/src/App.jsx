@@ -70,6 +70,11 @@ const WebsitePage = lazy(() => import("./pages/public/WebsitePage"));
 const CourseDetailsPage = lazy(() => import("./pages/public/CourseDetailsPage"));
 const PublicCoursesPage = lazy(() => import("./pages/public/PublicCoursesPage"));
 const WebsitePolicyPage = lazy(() => import("./pages/public/WebsitePolicyPage"));
+const WebsitePaymentDetailsPage = lazy(
+  () =>
+    import("./pages/public/WebsitePaymentDetailsPage")
+);
+
 
 // Lazy-loaded Staff routes
 const StaffDashboard = lazy(() => import("./pages/staff/StaffDashboard"));
@@ -97,6 +102,13 @@ const AlertNoticeManagement = lazy(() => import("./pages/admin/alertNotices/Aler
 const WebsiteEditor = lazy(() => import("./pages/admin/website-editor/WebsiteEditor"));
 const WebsitePreviewPage = lazy(() => import("./pages/admin/website-editor/components/WebsitePreviewPage"));
 const CourseEnquiries = lazy(() => import("./pages/admin/enquiries/CourseEnquiries"));
+const PaymentDetailsManagement = lazy(
+  () =>
+    import(
+      "./pages/admin/website-editor/payment-details/PaymentDetailsManagement"
+    )
+);
+
 
 const Admissions = lazy(() => import("./pages/admin/admissions/Admissions"));
 const AddAdmission = lazy(() => import("./pages/admin/admissions/AddAdmission"));
@@ -170,6 +182,8 @@ const AddLecture = lazy(() => import("./pages/admin/lectures/AddLecture"));
 const EditLecture = lazy(() => import("./pages/admin/lectures/EditLecture"));
 const ViewLecture = lazy(() => import("./pages/admin/lectures/ViewLecture"));
 const LectureReports = lazy(() => import("./pages/admin/lectures/LectureReports"));
+
+
 
 const RouteLoadingFallback = () => (
   <div
@@ -361,6 +375,11 @@ const App = () => {
         element={<WebsitePage />}
       />
 
+      <Route
+        path="/website/payment-details"
+        element={<WebsitePaymentDetailsPage />}
+      />
+
       {/* Public Institute Policies */}
       <Route
         path="/website/privacy-policy"
@@ -476,6 +495,15 @@ const App = () => {
           element={
             <PermissionRoute permission="website.view">
               <WebsiteEditor />
+            </PermissionRoute>
+          }
+        />
+
+        <Route
+          path="website-editor/payment-details"
+          element={
+            <PermissionRoute permission="website.view">
+              <PaymentDetailsManagement />
             </PermissionRoute>
           }
         />
